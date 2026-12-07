@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="gem" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#d6c2ff"/>
+      <stop offset="1" stop-color="#5b2f9e"/>
+    </linearGradient>
+  </defs>
+  <path d="M32 4 L44 36 L32 60 L20 36 Z" fill="url(#gem)" stroke="#1c1030" stroke-width="2"/>
+  <path d="M26 44 L44 36 L32 60 L18 50 Z" fill="#4a247f" opacity="0.6"/>
+  <path d="M20 36 L44 36 L32 20 Z" fill="#b79aff" opacity="0.65"/>
+  <path d="M46 26 L52 42 L46 56 L40 42 Z" fill="#8c66d8" stroke="#1c1030" stroke-width="1.5"/>
+  <path d="M16 40 L22 50 L18 58 L12 48 Z" fill="#6c46ae" stroke="#1c1030" stroke-width="1.5"/>
+</svg>

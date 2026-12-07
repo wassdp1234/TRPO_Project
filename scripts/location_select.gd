@@ -1,0 +1,185 @@
+extends Control
+## Экран выбора локации: показывает путь из трёх локаций и текущую цель.
+
+func _ready() -> void:
+	Audio.play_music("menu", 0.6)
+	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	if not GameState.run_active:
+		get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
+		return
+	_build()
+
+
+func _build() -> void:
+	_add_gradient()
+	var backdrop := Control.new()
+	backdrop.set_script(load("res://scripts/menu_backdrop.gd"))
+	UIKit.set_full_rect(backdrop)
+	backdrop.modulate = Color(0.7, 0.7, 0.85, 0.5)
+	add_child(backdrop)
+
+	var margin := MarginContainer.new()
+	UIKit.set_full_rect(margin)
+	margin.add_theme_constant_override("margin_left", 30)
+	margin.add_theme_constant_override("margin_right", 30)
+	margin.add_theme_constant_override("margin_top", 18)
+	margin.add_theme_constant_override("margin_bottom", 18)
+	add_child(margin)
+
+	var v := UIKit.vbox(8)
+	margin.add_child(v)
+
+	var top := UIKit.hbox(10)
+	v.add_child(top)
+	var back := UIKit.button("← В МЕНЮ", 13, UIKit.MUTED, Vector2(150, 38))
+	back.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	back.pressed.connect(_back)
+	top.add_child(back)
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(spacer)
+	var char_cfg := GameState.get_character()
+	var meta := UIKit.label("%s  ·  УР. %d  ·  ЗОЛОТО %d  ·  ПРЕДМЕТЫ %d/%d" % [
+		str(char_cfg.get("name", "")), GameState.level, GameState.gold,
+		GameState.items.size(), GameState.MAX_ITEMS], 12, UIKit.MUTED)
+	meta.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	meta.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	top.add_child(meta)
+
+	v.add_child(UIKit.title("ПУТЬ К БАШНЕ", 38, UIKit.ACCENT))
+	v.add_child(UIKit.label("Три локации, три хранителя. Каждая следующая — злее предыдущей.", 13, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+
+	var row := UIKit.hbox(16)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(row)
+	for i in DB.LOCATIONS.size():
+		row.add_child(_make_card(i))
+
+	var current: Dictionary = GameState.get_location()
+	var start := UIKit.button("ВОЙТИ: %s" % str(current.get("name", "")), 18, UIKit.ACCENT, Vector2(430, 52))
+	start.pressed.connect(_start)
+	var start_row := UIKit.hbox(0)
+	start_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	start_row.add_child(start)
+	v.add_child(start_row)
+	v.add_child(UIKit.label("Цель: %s" % str(current.get("goal_text", "")), 12, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+
+
+func _make_card(index: int) -> Control:
+	var loc := DB.location(index)
+	var current_index := GameState.location_index
+	var state := "current"
+	if index < current_index:
+		state = "done"
+	elif index > current_index:
+		state = "locked"
+
+	var accent: Color = loc.get("palette", {}).get("accent", UIKit.ACCENT) if state != "locked" else Color(0.35, 0.33, 0.4)
+	var bg := Color(0.08, 0.07, 0.11, 0.95) if state != "locked" else Color(0.055, 0.05, 0.07, 0.9)
+
+	var card := UIKit.panel(bg, accent if state != "locked" else Color(0.2, 0.19, 0.24), 8, 2 if state == "current" else 1)
+	card.custom_minimum_size = Vector2(360, 430)
+	card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+
+	var content := UIKit.vbox(8)
+	card.add_child(content)
+
+	var strip := ColorRect.new()
+	strip.color = accent
+	strip.custom_minimum_size = Vector2(0, 3)
+	content.add_child(strip)
+
+	var tag_text := str(loc.get("tag", ""))
+	if state == "done":
+		tag_text += "  ·  ПЕЧАТЬ СНЯТА"
+	elif state == "locked":
+		tag_text += "  ·  ЗАКРЫТО"
+	elif state == "current":
+		tag_text += "  ·  ТЕКУЩАЯ"
+	content.add_child(UIKit.label(tag_text, 11, accent, HORIZONTAL_ALIGNMENT_CENTER))
+	content.add_child(UIKit.label(str(loc.get("name", "")), 26, accent, HORIZONTAL_ALIGNMENT_CENTER))
+
+	var mini := _make_location_preview(loc, state != "locked")
+	content.add_child(mini)
+
+	var story := UIKit.label(str(loc.get("story", "")), 12, UIKit.TEXT)
+	story.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	content.add_child(story)
+
+	var mod_text := "МОДИФИКАТОР: %s" % str(loc.get("modifier_text", ""))
+	var mod_label := UIKit.label(mod_text, 12, UIKit.ACCENT if state != "locked" else UIKit.MUTED)
+	mod_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	content.add_child(mod_label)
+
+	var spacer := Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	content.add_child(spacer)
+
+	var boss_cfg := DB.boss(str(loc.get("boss", "colossus")))
+	var boss_row := UIKit.hbox(8)
+	content.add_child(boss_row)
+	var boss_tex := TextureRect.new()
+	if ResourceLoader.exists(str(boss_cfg.get("sprite", ""))):
+		boss_tex.texture = load(str(boss_cfg.get("sprite", "")))
+	boss_tex.custom_minimum_size = Vector2(56, 56)
+	boss_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	boss_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	boss_tex.modulate = Color(1, 1, 1, 1) if state != "locked" else Color(0.4, 0.4, 0.45, 0.8)
+	boss_row.add_child(boss_tex)
+	var boss_v := UIKit.vbox(1)
+	boss_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	boss_row.add_child(boss_v)
+	boss_v.add_child(UIKit.label("ХРАНИТЕЛЬ", 10, UIKit.MUTED))
+	boss_v.add_child(UIKit.label(str(boss_cfg.get("name", "")), 14, boss_cfg.get("color", UIKit.ACCENT)))
+
+	var goal_panel := UIKit.panel(Color(0.05, 0.045, 0.07, 0.8), Color(0.24, 0.21, 0.3), 5)
+	content.add_child(goal_panel)
+	var goal_text := UIKit.label("ЦЕЛЬ: %s" % str(loc.get("goal_text", "")), 11, UIKit.MUTED)
+	goal_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	goal_panel.add_child(goal_text)
+	return card
+
+
+func _make_location_preview(loc: Dictionary, active: bool) -> Control:
+	var rect := Control.new()
+	rect.custom_minimum_size = Vector2(0, 104)
+	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var painter := Control.new()
+	painter.set_script(load("res://scripts/location_preview.gd"))
+	UIKit.set_full_rect(painter)
+	painter.set("palette", loc.get("palette", {}))
+	painter.set("props", loc.get("props", []))
+	painter.set("seed_value", hash(str(loc.get("id", "loc"))))
+	painter.modulate = Color(1, 1, 1, 1) if active else Color(0.5, 0.5, 0.55, 1)
+	rect.add_child(painter)
+	return rect
+
+
+func _start() -> void:
+	Audio.click()
+	get_tree().change_scene_to_file("res://scenes/game.tscn")
+
+
+func _back() -> void:
+	Audio.click()
+	get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
+
+
+func _add_gradient() -> void:
+	var grad := Gradient.new()
+	grad.offsets = PackedFloat32Array([0.0, 0.6, 1.0])
+	grad.colors = PackedColorArray([Color(0.03, 0.027, 0.045), Color(0.07, 0.05, 0.09), Color(0.15, 0.07, 0.07)])
+	var tex := GradientTexture2D.new()
+	tex.gradient = grad
+	tex.width = 16
+	tex.height = 256
+	tex.fill_from = Vector2(0, 0)
+	tex.fill_to = Vector2(0, 1)
+	var rect := TextureRect.new()
+	rect.texture = tex
+	rect.stretch_mode = TextureRect.STRETCH_SCALE
+	rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	UIKit.set_full_rect(rect)
+	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(rect)

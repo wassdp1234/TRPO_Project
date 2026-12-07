@@ -1,0 +1,7 @@
+# Godot 4+ specific ignores
+.godot/
+/android/
+
+# .NET generator build artifacts
+tools/audio_gen/bin/
+tools/audio_gen/obj/

@@ -1,0 +1,834 @@
+extends CanvasLayer
+## Боевой HUD, экраны паузы/инвентаря, выбора улучшений, смерти и победы.
+
+const CROSSHAIR_SCRIPT := preload("res://scripts/crosshair.gd")
+
+var game: Node
+
+var _root: Control
+var _crosshair: Control
+var _vignette: ColorRect
+
+var _char_label: Label
+var _hp_label: Label
+var _hp_bar: ProgressBar
+var _xp_label: Label
+var _xp_bar: ProgressBar
+var _objective_label: Label
+var _objective_bar: ProgressBar
+var _objective_panel: PanelContainer
+var _location_label: Label
+var _gold_label: Label
+var _items_label: Label
+var _items_row: HBoxContainer
+
+var _toast_panel: PanelContainer
+var _toast_label: Label
+var _toast_tween: Tween
+var _banner_box: VBoxContainer
+var _banner_title: Label
+var _banner_sub: Label
+var _banner_tween: Tween
+
+var _boss_box: PanelContainer
+var _boss_name: Label
+var _boss_sub: Label
+var _boss_bar: ProgressBar
+
+var _levelup_layer: Control
+var _levelup_cards: HBoxContainer
+var _levelup_options: Array = []
+var _levelup_open := false
+
+var _pause_layer: Control
+var _pause_open := false
+var _stats_grid: GridContainer
+var _items_box: VBoxContainer
+var _items_title: Label
+var _craft_button: Button
+var _restriction_label: Label
+var _pause_char_label: Label
+var _passive_label: Label
+
+var _intro_layer: Control
+var _intro_name: Label
+var _intro_sub: Label
+var _intro_lore: Label
+var _intro_open := false
+
+var _death_layer: Control
+var _death_open := false
+var _victory_layer: Control
+var _victory_open := false
+
+
+func setup(game_ref: Node) -> void:
+	game = game_ref
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	layer = 10
+	_build_main()
+	_build_levelup()
+	_build_pause()
+	_build_boss_intro()
+
+	GameState.xp_changed.connect(_on_xp_changed)
+	GameState.gold_changed.connect(_on_gold_changed)
+	GameState.items_changed.connect(_on_items_changed)
+	GameState.leveled_up.connect(_on_leveled_up)
+	GameState.message.connect(_on_message)
+	if game.player != null:
+		game.player.health_changed.connect(_on_health_changed)
+		update_hp(game.player.hp, game.player.max_hp)
+
+	_on_xp_changed(GameState.xp, GameState.xp_need())
+	_on_gold_changed(GameState.gold)
+	_refresh_top_items()
+	_location_label.text = str(game.location.get("name", ""))
+
+	Input.set_mouse_mode(Input.MOUSE_MODE_HIDDEN)
+	_crosshair.visible = true
+
+	if GameState.pending_levelups > 0:
+		await get_tree().create_timer(0.6).timeout
+		if is_inside_tree():
+			_show_levelup()
+
+
+## ---------------------------------------------------------------------------
+## ПОСТРОЕНИЕ
+## ---------------------------------------------------------------------------
+
+func _build_main() -> void:
+	_root = Control.new()
+	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UIKit.set_full_rect(_root)
+	add_child(_root)
+
+	# --- Левый верх: персонаж, HP, опыт ---
+	var left := UIKit.panel(UIKit.PANEL, UIKit.BORDER, 8)
+	_place(left, 0, 0, 0, 0, 16, 16, 372, 152)
+	_root.add_child(left)
+	var lv := UIKit.vbox(4)
+	left.add_child(lv)
+	_char_label = UIKit.label("", 13, UIKit.ACCENT)
+	lv.add_child(_char_label)
+	_hp_label = UIKit.label("", 12, UIKit.MUTED)
+	lv.add_child(_hp_label)
+	_hp_bar = UIKit.bar(UIKit.HP, 16.0)
+	lv.add_child(_hp_bar)
+	_xp_label = UIKit.label("", 11, UIKit.MUTED)
+	lv.add_child(_xp_label)
+	_xp_bar = UIKit.bar(UIKit.XP, 8.0)
+	lv.add_child(_xp_bar)
+
+	# --- Центр сверху: цель ---
+	var obj := UIKit.panel(UIKit.PANEL, UIKit.BORDER, 8)
+	_place(obj, 0.5, 0, 0.5, 0, -220, 16, 220, 82)
+	_root.add_child(obj)
+	_objective_panel = obj
+	var ov := UIKit.vbox(4)
+	obj.add_child(ov)
+	_objective_label = UIKit.label("", 15, UIKit.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
+	ov.add_child(_objective_label)
+	_objective_bar = UIKit.bar(UIKit.ACCENT, 8.0)
+	ov.add_child(_objective_bar)
+
+	# --- Правый верх: локация, золото, предметы ---
+	var right := UIKit.panel(UIKit.PANEL, UIKit.BORDER, 8)
+	_place(right, 1, 0, 1, 0, -336, 16, -16, 160)
+	_root.add_child(right)
+	var rv := UIKit.vbox(4)
+	right.add_child(rv)
+	_location_label = UIKit.label("", 12, UIKit.MUTED, HORIZONTAL_ALIGNMENT_RIGHT)
+	rv.add_child(_location_label)
+	_gold_label = UIKit.label("", 18, UIKit.GOLD, HORIZONTAL_ALIGNMENT_RIGHT)
+	rv.add_child(_gold_label)
+	_items_label = UIKit.label("", 11, UIKit.MUTED, HORIZONTAL_ALIGNMENT_RIGHT)
+	rv.add_child(_items_label)
+	_items_row = UIKit.hbox(3)
+	_items_row.alignment = BoxContainer.ALIGNMENT_END
+	rv.add_child(_items_row)
+
+	# --- Подсказки снизу ---
+	var hints := UIKit.label(
+		"WASD — движение   ·   ЛКМ — огонь по курсору   ·   SPACE — рывок\nE — лавка   ·   TAB — инвентарь   ·   ESC — пауза",
+		12, UIKit.MUTED)
+	hints.add_theme_constant_override("outline_size", 3)
+	hints.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+	_place(hints, 0, 1, 0, 1, 18, -58, 720, -14)
+	_root.add_child(hints)
+
+	# --- Тост ---
+	_toast_panel = UIKit.panel(Color(0.06, 0.05, 0.09, 0.92), UIKit.BORDER, 8)
+	_place(_toast_panel, 0.5, 1, 0.5, 1, -430, -158, 430, -94)
+	_toast_panel.visible = false
+	_root.add_child(_toast_panel)
+	_toast_label = UIKit.label("", 14, UIKit.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
+	_toast_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_toast_panel.add_child(_toast_label)
+
+	# --- Баннер локации ---
+	_banner_box = UIKit.vbox(2)
+	_place(_banner_box, 0.5, 0, 0.5, 0, -460, 128, 460, 240)
+	_root.add_child(_banner_box)
+	_banner_title = UIKit.title("", 38, UIKit.TEXT)
+	_banner_box.add_child(_banner_title)
+	_banner_sub = UIKit.label("", 16, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+	_banner_box.add_child(_banner_sub)
+	_banner_box.visible = false
+
+	# --- Полоса босса ---
+	_boss_box = UIKit.panel(Color(0.1, 0.05, 0.08, 0.92), Color(0.65, 0.25, 0.2), 8)
+	_place(_boss_box, 0.5, 0, 0.5, 0, -250, 16, 250, 98)
+	_boss_box.visible = false
+	_root.add_child(_boss_box)
+	var bv := UIKit.vbox(3)
+	_boss_box.add_child(bv)
+	_boss_name = UIKit.label("", 18, Color(1.0, 0.55, 0.4), HORIZONTAL_ALIGNMENT_CENTER)
+	bv.add_child(_boss_name)
+	_boss_sub = UIKit.label("", 11, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+	bv.add_child(_boss_sub)
+	_boss_bar = UIKit.bar(Color(0.85, 0.25, 0.2), 14.0)
+	bv.add_child(_boss_bar)
+
+	# --- Вспышка урона ---
+	_vignette = ColorRect.new()
+	_vignette.color = Color(0.7, 0.05, 0.08, 0.0)
+	UIKit.set_full_rect(_vignette)
+	_vignette.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(_vignette)
+
+	# --- Прицел ---
+	_crosshair = Control.new()
+	_crosshair.set_script(CROSSHAIR_SCRIPT)
+	UIKit.set_full_rect(_crosshair)
+	_crosshair.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(_crosshair)
+
+
+func _build_levelup() -> void:
+	_levelup_layer = _make_overlay(0.8)
+	_levelup_layer.visible = false
+	_root.add_child(_levelup_layer)
+	var center := CenterContainer.new()
+	UIKit.set_full_rect(center)
+	_levelup_layer.add_child(center)
+	var panel := UIKit.panel(UIKit.PANEL, UIKit.ACCENT, 10, 2)
+	panel.custom_minimum_size = Vector2(1020, 0)
+	center.add_child(panel)
+	var v := UIKit.vbox(12)
+	panel.add_child(v)
+	v.add_child(UIKit.title("НОВЫЙ УРОВЕНЬ", 36, UIKit.ACCENT))
+	v.add_child(UIKit.label("Выбери усиление — клавиши 1, 2, 3", 14, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	_levelup_cards = UIKit.hbox(14)
+	_levelup_cards.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_child(_levelup_cards)
+
+
+func _build_pause() -> void:
+	_pause_layer = _make_overlay(0.82)
+	_pause_layer.visible = false
+	_root.add_child(_pause_layer)
+	var center := CenterContainer.new()
+	UIKit.set_full_rect(center)
+	_pause_layer.add_child(center)
+	var panel := UIKit.panel(UIKit.PANEL, UIKit.BORDER, 10, 2)
+	panel.custom_minimum_size = Vector2(1060, 0)
+	center.add_child(panel)
+	var v := UIKit.vbox(8)
+	panel.add_child(v)
+
+	var head := UIKit.hbox(0)
+	v.add_child(head)
+	var title := UIKit.label("ПАУЗА / ИНВЕНТАРЬ", 28, UIKit.TEXT)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(title)
+	var close_hint := UIKit.label("TAB / ESC — продолжить", 12, UIKit.MUTED)
+	close_hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	head.add_child(close_hint)
+	v.add_child(UIKit.label("", 2, UIKit.BORDER))
+
+	_pause_char_label = UIKit.label("", 13, UIKit.ACCENT)
+	v.add_child(_pause_char_label)
+
+	var content := UIKit.hbox(24)
+	v.add_child(content)
+
+	var left := UIKit.vbox(6)
+	left.custom_minimum_size = Vector2(500, 0)
+	content.add_child(left)
+	left.add_child(UIKit.label("ХАРАКТЕРИСТИКИ", 15, UIKit.ACCENT))
+	_stats_grid = GridContainer.new()
+	_stats_grid.columns = 2
+	_stats_grid.add_theme_constant_override("h_separation", 24)
+	_stats_grid.add_theme_constant_override("v_separation", 3)
+	left.add_child(_stats_grid)
+	left.add_child(UIKit.spacer(6))
+	var passive_panel := UIKit.panel(UIKit.PANEL_2, UIKit.BORDER, 6)
+	left.add_child(passive_panel)
+	_passive_label = UIKit.label("", 12, UIKit.MUTED)
+	_passive_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	passive_panel.add_child(_passive_label)
+
+	var right := UIKit.vbox(6)
+	right.custom_minimum_size = Vector2(510, 0)
+	content.add_child(right)
+	var item_head := UIKit.hbox(0)
+	right.add_child(item_head)
+	_items_title = UIKit.label("ПРЕДМЕТЫ", 15, UIKit.ACCENT)
+	_items_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	item_head.add_child(_items_title)
+	var craft_hint := UIKit.label("2 предмета одной редкости → 1 лучше", 11, UIKit.MUTED)
+	craft_hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	item_head.add_child(craft_hint)
+
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(510, 286)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	right.add_child(scroll)
+	_items_box = UIKit.vbox(4)
+	_items_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(_items_box)
+
+	var craft_row := UIKit.hbox(10)
+	right.add_child(craft_row)
+	_craft_button = UIKit.button("СКРАФТИТЬ", 14, UIKit.ACCENT_2, Vector2(200, 38))
+	_craft_button.pressed.connect(_on_craft_pressed)
+	craft_row.add_child(_craft_button)
+	_restriction_label = UIKit.label("", 11, UIKit.MUTED)
+	_restriction_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_restriction_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	craft_row.add_child(_restriction_label)
+
+	var footer := UIKit.hbox(10)
+	v.add_child(footer)
+	var abandon := UIKit.button("СДАТЬСЯ", 14, UIKit.DANGER, Vector2(160, 40))
+	abandon.pressed.connect(func(): game.go_to_menu())
+	footer.add_child(abandon)
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	footer.add_child(spacer)
+	var resume := UIKit.button("ПРОДОЛЖИТЬ", 15, UIKit.ACCENT, Vector2(220, 40))
+	resume.pressed.connect(_close_pause)
+	footer.add_child(resume)
+
+
+func _build_boss_intro() -> void:
+	_intro_layer = _make_overlay(0.68)
+	_intro_layer.visible = false
+	_root.add_child(_intro_layer)
+	var center := CenterContainer.new()
+	UIKit.set_full_rect(center)
+	_intro_layer.add_child(center)
+	var v := UIKit.vbox(6)
+	v.custom_minimum_size = Vector2(900, 0)
+	center.add_child(v)
+	var top := UIKit.label("ХРАНИТЕЛЬ ЛОКАЦИИ", 14, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+	v.add_child(top)
+	_intro_name = UIKit.title("", 54, Color(1.0, 0.6, 0.35))
+	v.add_child(_intro_name)
+	_intro_sub = UIKit.label("", 18, UIKit.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
+	v.add_child(_intro_sub)
+	v.add_child(UIKit.spacer(6))
+	_intro_lore = UIKit.label("", 15, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+	_intro_lore.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(_intro_lore)
+
+
+func _make_overlay(dim_alpha: float) -> Control:
+	var layer := Control.new()
+	UIKit.set_full_rect(layer)
+	layer.mouse_filter = Control.MOUSE_FILTER_STOP
+	layer.add_child(UIKit.dimmer(dim_alpha))
+	return layer
+
+
+func _place(c: Control, al: float, at: float, ar: float, ab: float, x1: float, y1: float, x2: float, y2: float) -> void:
+	c.anchor_left = al
+	c.anchor_top = at
+	c.anchor_right = ar
+	c.anchor_bottom = ab
+	c.offset_left = x1
+	c.offset_top = y1
+	c.offset_right = x2
+	c.offset_bottom = y2
+
+
+## ---------------------------------------------------------------------------
+## ОБНОВЛЕНИЕ HUD
+## ---------------------------------------------------------------------------
+
+func update_hp(current: float, maximum: float) -> void:
+	_hp_label.text = "HP  %d / %d" % [int(ceil(current)), int(maximum)]
+	_hp_bar.max_value = maxf(1.0, maximum)
+	_hp_bar.value = maxf(0.0, current)
+	UIKit.set_bar_color(_hp_bar, UIKit.HP if current > maximum * 0.3 else Color(0.85, 0.2, 0.18))
+
+
+func _on_health_changed(current: float, maximum: float) -> void:
+	update_hp(current, maximum)
+
+
+func _on_xp_changed(current: int, need: int) -> void:
+	_char_label.text = "%s  ·  УР. %d" % [str(GameState.get_character().get("name", "")), GameState.level]
+	_xp_label.text = "ОПЫТ  %d / %d" % [current, need]
+	_xp_bar.max_value = maxf(1.0, float(need))
+	_xp_bar.value = float(current)
+
+
+func _on_gold_changed(amount: int) -> void:
+	_gold_label.text = "ЗОЛОТО  %d" % amount
+
+
+func _on_items_changed() -> void:
+	_refresh_top_items()
+	if _pause_open:
+		_refresh_pause()
+
+
+func _refresh_top_items() -> void:
+	if _items_row == null:
+		return
+	_clear(_items_row)
+	var views := GameState.inventory_views()
+	for i in GameState.MAX_ITEMS:
+		var slot := PanelContainer.new()
+		slot.custom_minimum_size = Vector2(20, 20)
+		var sb := UIKit.stylebox(Color(0.08, 0.07, 0.1, 0.85), Color(0.25, 0.22, 0.3), 3, 1)
+		sb.content_margin_left = 0
+		sb.content_margin_right = 0
+		sb.content_margin_top = 0
+		sb.content_margin_bottom = 0
+		if i < views.size():
+			var view: Dictionary = views[i]
+			sb.bg_color = view["color"]
+			sb.border_color = DB.RARITY_COLORS[int(view["rarity"])]
+			slot.tooltip_text = "%s\n%s" % [view["name"], view["desc"]]
+		slot.add_theme_stylebox_override("panel", sb)
+		_items_row.add_child(slot)
+	if _items_label != null:
+		_items_label.text = "ПРЕДМЕТЫ  %d / %d" % [views.size(), GameState.MAX_ITEMS]
+
+
+func update_objective(text: String, ratio: float) -> void:
+	_objective_label.text = text
+	_objective_bar.value = clampf(ratio, 0.0, 1.0) * 100.0
+
+
+func hide_objective() -> void:
+	if _objective_panel != null:
+		_objective_panel.visible = false
+
+
+func show_objective() -> void:
+	if _objective_panel != null:
+		_objective_panel.visible = true
+
+
+func banner(title_text: String, subtitle: String, color: Color = UIKit.ACCENT) -> void:
+	_banner_title.text = title_text
+	_banner_title.add_theme_color_override("font_color", color)
+	_banner_sub.text = subtitle
+	_banner_box.visible = true
+	_banner_box.modulate.a = 1.0
+	if _banner_tween != null and _banner_tween.is_valid():
+		_banner_tween.kill()
+	_banner_tween = create_tween()
+	_banner_tween.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	_banner_tween.tween_interval(2.6)
+	_banner_tween.tween_property(_banner_box, "modulate:a", 0.0, 0.6)
+	_banner_tween.tween_callback(func(): _banner_box.visible = false)
+
+
+func toast(text: String) -> void:
+	if text.strip_edges().is_empty():
+		return
+	_toast_label.text = text
+	_toast_panel.visible = true
+	_toast_panel.modulate.a = 1.0
+	if _toast_tween != null and _toast_tween.is_valid():
+		_toast_tween.kill()
+	_toast_tween = create_tween()
+	_toast_tween.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	_toast_tween.tween_interval(2.4)
+	_toast_tween.tween_property(_toast_panel, "modulate:a", 0.0, 0.45)
+	_toast_tween.tween_callback(func(): _toast_panel.visible = false)
+
+
+func flash_damage() -> void:
+	_vignette.color.a = 0.26
+	var tw := create_tween()
+	tw.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	tw.tween_property(_vignette, "color:a", 0.0, 0.45)
+
+
+func show_boss_bar(name_text: String, max_hp: float, subtitle: String = "") -> void:
+	_boss_name.text = str(name_text)
+	_boss_sub.text = str(subtitle).to_upper()
+	_boss_bar.max_value = maxf(1.0, max_hp)
+	_boss_bar.value = max_hp
+	_boss_box.visible = true
+
+
+func update_boss_hp(current: float, maximum: float) -> void:
+	_boss_bar.max_value = maxf(1.0, maximum)
+	_boss_bar.value = maxf(0.0, current)
+
+
+func hide_boss_bar() -> void:
+	_boss_box.visible = false
+
+
+func boss_intro(cfg: Dictionary) -> void:
+	_intro_open = true
+	get_tree().paused = true
+	_set_os_cursor(true)
+	_crosshair.visible = false
+	_intro_name.text = str(cfg.get("name", "ХРАНИТЕЛЬ"))
+	_intro_name.add_theme_color_override("font_color", cfg.get("color", Color(1, 0.6, 0.35)))
+	_intro_sub.text = str(cfg.get("subtitle", ""))
+	_intro_lore.text = str(cfg.get("lore", ""))
+	_intro_layer.visible = true
+	_intro_layer.modulate.a = 0.0
+	var tw := create_tween()
+	tw.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	tw.tween_property(_intro_layer, "modulate:a", 1.0, 0.35)
+	tw.tween_interval(1.5)
+	tw.tween_property(_intro_layer, "modulate:a", 0.0, 0.5)
+	tw.tween_callback(_finish_intro)
+
+
+func _finish_intro() -> void:
+	_intro_layer.visible = false
+	_intro_open = false
+	_resume_if_possible()
+
+
+## ---------------------------------------------------------------------------
+## УЛУЧШЕНИЯ
+## ---------------------------------------------------------------------------
+
+func _on_leveled_up(_new_level: int) -> void:
+	if game != null and (game.game_over or game.boss_finished):
+		return
+	if _levelup_open:
+		return
+	call_deferred("_show_levelup")
+
+
+func _show_levelup() -> void:
+	if _levelup_open or GameState.pending_levelups <= 0:
+		return
+	if _death_open or _victory_open:
+		return
+	_levelup_open = true
+	_levelup_layer.visible = true
+	get_tree().paused = true
+	_set_os_cursor(true)
+	_crosshair.visible = false
+	Audio.sfx("levelup", -4.0)
+	_rebuild_levelup_cards()
+
+
+func _rebuild_levelup_cards() -> void:
+	_clear(_levelup_cards)
+	_levelup_options = GameState.get_level_options()
+	var char_cfg := GameState.get_character()
+	var mult := float(char_cfg.get("mods", {}).get("upgrade_mult", 1.0))
+	for i in _levelup_options.size():
+		var upg: Dictionary = _levelup_options[i]
+		var btn := Button.new()
+		btn.custom_minimum_size = Vector2(300, 220)
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.add_theme_stylebox_override("normal", UIKit.stylebox(UIKit.PANEL_2, upg.get("color", UIKit.ACCENT), 8, 1))
+		btn.add_theme_stylebox_override("hover", UIKit.stylebox(UIKit.PANEL_2.lightened(0.1), upg.get("color", UIKit.ACCENT), 8, 2))
+		btn.add_theme_stylebox_override("pressed", UIKit.stylebox(UIKit.PANEL, upg.get("color", UIKit.ACCENT), 8, 2))
+		btn.pressed.connect(_choose_upgrade.bind(i))
+		_levelup_cards.add_child(btn)
+
+		var box := UIKit.vbox(10)
+		box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		box.set_anchors_preset(Control.PRESET_FULL_RECT)
+		box.offset_left = 18
+		box.offset_right = -18
+		box.offset_top = 18
+		box.offset_bottom = -18
+		btn.add_child(box)
+
+		var stat_text := DB.stats_description(upg.get("stats", {}))
+		if mult > 1.0:
+			stat_text += "\n\n×%.1f для твоего пути" % mult
+		var name_label := UIKit.label(str(upg.get("name", "?")), 24, upg.get("color", UIKit.ACCENT), HORIZONTAL_ALIGNMENT_CENTER)
+		name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		box.add_child(name_label)
+		var desc := UIKit.label(stat_text, 15, UIKit.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
+		desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		desc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		desc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		box.add_child(desc)
+		var hint := UIKit.label("[%d]" % (i + 1), 14, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+		hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		box.add_child(hint)
+
+
+func _choose_upgrade(index: int) -> void:
+	if not _levelup_open or index < 0 or index >= _levelup_options.size():
+		return
+	GameState.apply_upgrade(_levelup_options[index])
+	Audio.sfx("levelup", -6.0, 1.12, 0.02)
+	_levelup_open = false
+	_levelup_layer.visible = false
+	if GameState.pending_levelups > 0:
+		_show_levelup()
+	else:
+		_resume_if_possible()
+
+
+func _input(event: InputEvent) -> void:
+	if not (event is InputEventKey) or not event.pressed or event.echo:
+		return
+	if _levelup_open:
+		match event.physical_keycode:
+			KEY_1, KEY_KP_1:
+				_choose_upgrade(0)
+			KEY_2, KEY_KP_2:
+				_choose_upgrade(1)
+			KEY_3, KEY_KP_3:
+				_choose_upgrade(2)
+		get_viewport().set_input_as_handled()
+		return
+	if _death_open or _victory_open or _intro_open:
+		return
+	if event.is_action_pressed("pause") or event.is_action_pressed("inventory"):
+		if _pause_open:
+			_close_pause()
+		else:
+			_open_pause()
+		get_viewport().set_input_as_handled()
+
+
+## ---------------------------------------------------------------------------
+## ПАУЗА
+## ---------------------------------------------------------------------------
+
+func _open_pause() -> void:
+	if _levelup_open or _death_open or _victory_open or _intro_open:
+		return
+	_pause_open = true
+	get_tree().paused = true
+	_set_os_cursor(true)
+	_crosshair.visible = false
+	_refresh_pause()
+	_pause_layer.visible = true
+
+
+func _close_pause() -> void:
+	_pause_open = false
+	_pause_layer.visible = false
+	_resume_if_possible()
+
+
+func _refresh_pause() -> void:
+	_pause_char_label.text = "%s  ·  УР. %d  ·  %s" % [
+		str(GameState.get_character().get("name", "")),
+		GameState.level,
+		str(GameState.get_weapon().get("name", "")),
+	]
+	var st := GameState.stats
+	var weapon := GameState.get_weapon()
+	var atk_rate := float(st.get("attack_speed", 1.0)) / maxf(0.1, float(weapon.get("cooldown", 0.5)))
+	var rows := [
+		["Здоровье", "%d / %d" % [int(game.player.hp), int(game.player.max_hp)]],
+		["Урон за выстрел", "%.1f" % (float(st.get("damage", 0.0)) * float(weapon.get("damage", 1.0)))],
+		["Примерный DPS", "%.0f" % GameState.dps_estimate()],
+		["Скорость", "%.0f" % float(st.get("speed", 0.0))],
+		["Выстрелов в секунду", "%.2f" % atk_rate],
+		["Шанс крита", "%.0f%% (×%.1f)" % [float(st.get("crit", 0.0)) * 100.0, float(st.get("crit_mult", 1.8))]],
+		["Вампиризм", "%.1f" % float(st.get("lifesteal", 0.0))],
+		["Броня", "%.1f" % float(st.get("armor", 0.0))],
+		["Бонус опыта", "+%.0f%%" % float(st.get("xp_pct", 0.0))],
+		["Бонус золота", "+%.0f%%" % float(st.get("gold_pct", 0.0))],
+		["Шанс лута", "%.0f%%" % (float(st.get("loot_chance", 0.0)) * 100.0)],
+		["Радиус подбора", "%.0f" % float(st.get("magnet", 0.0))],
+	]
+	_clear(_stats_grid)
+	for row in rows:
+		var k := UIKit.label(str(row[0]), 13, UIKit.MUTED)
+		var v := UIKit.label(str(row[1]), 13, UIKit.TEXT, HORIZONTAL_ALIGNMENT_RIGHT)
+		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_stats_grid.add_child(k)
+		_stats_grid.add_child(v)
+
+	_passive_label.text = "ПАССИВНО: %s" % str(GameState.get_character().get("passive", ""))
+
+	_clear(_items_box)
+	var views := GameState.inventory_views()
+	_items_title.text = "ПРЕДМЕТЫ  %d / %d" % [views.size(), GameState.MAX_ITEMS]
+	if views.is_empty():
+		var empty := UIKit.label("Инвентарь пуст.\nПредметы выпадают из врагов, лежат в локации и продаются в лавке.", 13, UIKit.MUTED)
+		empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_items_box.add_child(empty)
+	for view in views:
+		var row_panel := UIKit.panel(UIKit.PANEL_2, Color(0.27, 0.23, 0.33), 5)
+		_items_box.add_child(row_panel)
+		var row := UIKit.hbox(10)
+		row_panel.add_child(row)
+		var swatch := ColorRect.new()
+		swatch.color = view["color"]
+		swatch.custom_minimum_size = Vector2(14, 14)
+		swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(swatch)
+		var texts := UIKit.vbox(1)
+		texts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(texts)
+		texts.add_child(UIKit.label(str(view["name"]), 13, DB.RARITY_COLORS[int(view["rarity"])]))
+		texts.add_child(UIKit.label(str(view["desc"]), 11, UIKit.MUTED))
+
+	var can_craft := GameState.character_allows_items() and _has_craft_pair()
+	_craft_button.disabled = not can_craft
+	if not GameState.character_allows_items():
+		_restriction_label.text = "Аскет не использует предметы — они обращаются в опыт."
+	elif GameState.character_id == "scavenger":
+		_restriction_label.text = "Мародёр не покупает и не подбирает найденное: только выбитое из врагов."
+	else:
+		_restriction_label.text = "Скрафтить можно два предмета одной редкости (обычные или редкие)."
+
+
+func _has_craft_pair() -> bool:
+	var c0 := 0
+	var c1 := 0
+	for it in GameState.items:
+		var rarity := int(it["rarity"])
+		if rarity == 0:
+			c0 += 1
+		elif rarity == 1:
+			c1 += 1
+	return c0 >= 2 or c1 >= 2
+
+
+func _on_craft_pressed() -> void:
+	var result := GameState.craft_item()
+	if result.is_empty():
+		toast("Нужны два предмета одной редкости")
+		Audio.sfx("click", -10.0, 0.85)
+		return
+	toast("Создано: %s — %s" % [result["name"], result["desc"]])
+	Audio.sfx("craft", -5.0)
+	_refresh_pause()
+	_refresh_top_items()
+
+
+## ---------------------------------------------------------------------------
+## СМЕРТЬ / ПОБЕДА
+## ---------------------------------------------------------------------------
+
+func show_death(location: Dictionary) -> void:
+	if _death_open:
+		return
+	_death_open = true
+	_set_os_cursor(true)
+	_crosshair.visible = false
+	get_tree().paused = true
+	if _death_layer != null:
+		_death_layer.queue_free()
+	_death_layer = _make_overlay(0.86)
+	_root.add_child(_death_layer)
+	var center := CenterContainer.new()
+	UIKit.set_full_rect(center)
+	_death_layer.add_child(center)
+	var panel := UIKit.panel(Color(0.12, 0.06, 0.08, 0.97), Color(0.55, 0.18, 0.18), 10, 2)
+	panel.custom_minimum_size = Vector2(720, 0)
+	center.add_child(panel)
+	var v := UIKit.vbox(10)
+	panel.add_child(v)
+	v.add_child(UIKit.title("ТЫ ПАЛ", 54, Color(0.92, 0.35, 0.32)))
+	v.add_child(UIKit.label("%s  ·  %s" % [str(location.get("name", "")), str(location.get("tag", ""))], 15, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	v.add_child(UIKit.label(
+		"Пепел не отпускает просто так.\nУровень %d · золото %d · убито врагов %d" % [
+			GameState.level, GameState.gold, GameState.total_kills],
+		15, UIKit.TEXT, HORIZONTAL_ALIGNMENT_CENTER))
+	v.add_child(UIKit.label("Прогресс внутри локации откатится к её началу. Персонаж и предметы сохранятся.", 12, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	var row := UIKit.hbox(12)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_child(row)
+	var retry := UIKit.button("ПОВТОРИТЬ ЛОКАЦИЮ", 15, UIKit.ACCENT, Vector2(260, 46))
+	retry.pressed.connect(func(): game.retry_location())
+	row.add_child(retry)
+	var menu := UIKit.button("В ГЛАВНОЕ МЕНЮ", 14, UIKit.MUTED, Vector2(220, 46))
+	menu.pressed.connect(func(): game.go_to_menu())
+	row.add_child(menu)
+
+
+func show_victory(location: Dictionary, boss_cfg: Dictionary, gold: int, xp: int, items: Array, is_last: bool) -> void:
+	_victory_open = true
+	_set_os_cursor(true)
+	_crosshair.visible = false
+	get_tree().paused = true
+	if _victory_layer != null:
+		_victory_layer.queue_free()
+	_victory_layer = _make_overlay(0.84)
+	_root.add_child(_victory_layer)
+	var center := CenterContainer.new()
+	UIKit.set_full_rect(center)
+	_victory_layer.add_child(center)
+	var panel := UIKit.panel(Color(0.1, 0.09, 0.06, 0.97), Color(0.7, 0.55, 0.25), 10, 2)
+	panel.custom_minimum_size = Vector2(900, 0)
+	center.add_child(panel)
+	var v := UIKit.vbox(8)
+	panel.add_child(v)
+
+	v.add_child(UIKit.title("ПЕЧАТЬ СНЯТА", 44, UIKit.ACCENT))
+	v.add_child(UIKit.label("%s  ·  %s" % [str(location.get("name", "")), str(location.get("tag", ""))], 13, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	v.add_child(UIKit.spacer(2))
+	v.add_child(UIKit.label(str(boss_cfg.get("name", "")), 24, boss_cfg.get("color", UIKit.ACCENT), HORIZONTAL_ALIGNMENT_CENTER))
+	var lore := UIKit.label(str(boss_cfg.get("lore", "")), 14, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+	lore.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(lore)
+	v.add_child(UIKit.spacer(4))
+	v.add_child(UIKit.label("НАГРАДА:  +%d золота   ·   +%d опыта   ·   +%d %s" % [
+		gold, xp, items.size(), DB.plural(items.size(), "предмет", "предмета", "предметов")], 17, UIKit.GOLD, HORIZONTAL_ALIGNMENT_CENTER))
+	if not items.is_empty():
+		var names := ", ".join(items)
+		var item_label := UIKit.label("Добыча: %s" % names, 13, UIKit.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
+		item_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		v.add_child(item_label)
+	if is_last:
+		v.add_child(UIKit.label("Три печати сняты. Башня Обета ждёт ответа.", 15, UIKit.TEXT, HORIZONTAL_ALIGNMENT_CENTER))
+	else:
+		var next_loc := DB.location(GameState.location_index + 1)
+		v.add_child(UIKit.label("Дальше: %s — %s" % [str(next_loc.get("name", "")), str(next_loc.get("modifier_text", ""))], 14, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	v.add_child(UIKit.spacer(6))
+	var row := UIKit.hbox(10)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_child(row)
+	var go := UIKit.button("К ФИНАЛУ" if is_last else "ПРОДОЛЖИТЬ ПУТЬ", 16, UIKit.ACCENT, Vector2(320, 48))
+	go.pressed.connect(func(): game.continue_after_boss())
+	row.add_child(go)
+
+
+func _on_message(text: String) -> void:
+	toast(text)
+
+
+## ---------------------------------------------------------------------------
+## СЛУЖЕБНОЕ
+## ---------------------------------------------------------------------------
+
+func _clear(container: Node) -> void:
+	if container == null:
+		return
+	for child in container.get_children():
+		container.remove_child(child)
+		child.queue_free()
+
+
+func _set_os_cursor(visible_mode: bool) -> void:
+	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE if visible_mode else Input.MOUSE_MODE_HIDDEN)
+
+
+func _resume_if_possible() -> void:
+	if _levelup_open or _pause_open or _death_open or _victory_open or _intro_open:
+		return
+	get_tree().paused = false
+	_crosshair.visible = true
+	_set_os_cursor(false)

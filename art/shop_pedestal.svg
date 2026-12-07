@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="96" viewBox="0 0 64 96">
+  <defs>
+    <linearGradient id="ped" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#6d665f"/>
+      <stop offset="1" stop-color="#292624"/>
+    </linearGradient>
+    <radialGradient id="pedglow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#ffe8a8"/>
+      <stop offset="1" stop-color="#e0a54a" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <ellipse cx="32" cy="86" rx="26" ry="7" fill="#000" opacity="0.35"/>
+  <path d="M18 42 L46 42 L52 82 L12 82 Z" fill="url(#ped)" stroke="#15100c" stroke-width="2"/>
+  <path d="M10 82 L54 82 L58 90 L6 90 Z" fill="#4a423c" stroke="#15100c" stroke-width="2"/>
+  <ellipse cx="32" cy="42" rx="16" ry="6" fill="#8a7f72" stroke="#15100c" stroke-width="2"/>
+  <ellipse cx="32" cy="36" rx="18" ry="14" fill="url(#pedglow)" opacity="0.7"/>
+  <path d="M24 36 Q32 24 40 36 Q32 46 24 36 Z" fill="#e0a54a" opacity="0.8"/>
+  <circle cx="32" cy="34" r="4" fill="#fff3c4"/>
+  <path d="M18 54 L24 54 M18 60 L22 60" stroke="#8a7f72" stroke-width="2" opacity="0.6"/>
+</svg>

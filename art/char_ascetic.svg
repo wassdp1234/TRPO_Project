@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="robe2" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#efe6c9"/>
+      <stop offset="1" stop-color="#b8a878"/>
+    </linearGradient>
+    <radialGradient id="spark" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#fffbe0"/>
+      <stop offset="0.5" stop-color="#f5d76e"/>
+      <stop offset="1" stop-color="#f5d76e" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <path d="M18 30 L46 30 L52 60 L12 60 Z" fill="url(#robe2)" stroke="#3c3320" stroke-width="2"/>
+  <rect x="22" y="54" width="7" height="8" rx="2" fill="#8d7a52"/>
+  <rect x="35" y="54" width="7" height="8" rx="2" fill="#8d7a52"/>
+  <path d="M22 38 Q32 34 42 38" fill="none" stroke="#c9a94f" stroke-width="3"/>
+  <path d="M32 38 L32 56" stroke="#c9a94f" stroke-width="2"/>
+  <circle cx="32" cy="18" r="10" fill="#e8cfae" stroke="#3c3320" stroke-width="2"/>
+  <path d="M26 15 q3 -3 6 0 M35 15 q3 -3 6 0" fill="none" stroke="#3c3320" stroke-width="1.6"/>
+  <circle cx="32" cy="11" r="2" fill="#f0c85a"/>
+  <path d="M20 33 Q10 38 15 47" fill="none" stroke="#e8cfae" stroke-width="5" stroke-linecap="round"/>
+  <path d="M44 33 Q54 38 49 47" fill="none" stroke="#e8cfae" stroke-width="5" stroke-linecap="round"/>
+  <circle cx="32" cy="44" r="13" fill="url(#spark)" opacity="0.9"/>
+  <circle cx="32" cy="44" r="3.2" fill="#fffbe0"/>
+  <circle cx="32" cy="44" r="29" fill="none" stroke="#f5d76e" stroke-width="1" opacity="0.25"/>
+</svg>

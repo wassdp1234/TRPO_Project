@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+  <defs>
+    <radialGradient id="bolt" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.4" stop-color="#9dffd9"/>
+      <stop offset="1" stop-color="#2f9e7a" stop-opacity="0.15"/>
+    </radialGradient>
+  </defs>
+  <path d="M16 2 L24 12 L20 14 L27 30 L16 20 L12 24 L4 8 L12 12 Z" fill="url(#bolt)" stroke="#0d3d30" stroke-width="1.4"/>
+  <circle cx="16" cy="16" r="15" fill="none" stroke="#9dffd9" stroke-width="1" opacity="0.35"/>
+</svg>

@@ -288,7 +288,8 @@ func apply_upgrade(upgrade: Dictionary) -> void:
 
 
 func get_level_options() -> Array[Dictionary]:
-	return DB.random_upgrades(rng, 3)
+	var melee := bool(get_weapon().get("melee", false))
+	return DB.random_upgrades(rng, 3, melee)
 
 
 ## ---------------------------------------------------------------------------
@@ -399,6 +400,8 @@ func recalc_stats() -> void:
 		"pierce": 0.0,
 		"dash_haste_pct": 0.0,
 		"regen": 0.0,
+		"melee_radius_pct": 0.0,
+		"melee_damage_pct": 0.0,
 	}
 
 	var char_cfg := DB.character(character_id)
@@ -458,10 +461,14 @@ func dps_estimate() -> float:
 	var dmg := float(stats.get("damage", 1.0)) * float(weapon.get("damage", 1.0))
 	var crit := float(stats.get("crit", 0.0))
 	var crit_mult := float(stats.get("crit_mult", 1.8))
+	var crit_avg := 1.0 + crit * (crit_mult - 1.0)
+	if bool(weapon.get("melee", false)):
+		var melee_dmg := dmg * (1.0 + float(stats.get("melee_damage_pct", 0.0)) / 100.0)
+		return melee_dmg * crit_avg / cooldown
 	var extra := float(stats.get("multishot", 0))
 	var per_shot := 1.0 / (1.0 + 0.6 * extra)
 	var shots := 1.0 + extra
-	return dmg * per_shot * shots * (1.0 + crit * (crit_mult - 1.0)) / cooldown
+	return dmg * per_shot * shots * crit_avg / cooldown
 
 
 func inventory_views() -> Array[Dictionary]:

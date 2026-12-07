@@ -155,7 +155,7 @@ func _build_main() -> void:
 
 	# --- Подсказки снизу ---
 	var hints := UIKit.label(
-		"WASD / стик — движение   ·   ЛКМ / RT — огонь   ·   SPACE / A — рывок\nE / X — лавка   ·   TAB / SELECT — инвентарь   ·   ESC / START — пауза",
+		"WASD / стик — движение   ·   ЛКМ / RT — атака   ·   SPACE / A — рывок\nE / X — лавка   ·   TAB / SELECT — инвентарь   ·   ESC / START — пауза",
 		12, UIKit.MUTED)
 	hints.add_theme_constant_override("outline_size", 3)
 	hints.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
@@ -681,27 +681,35 @@ func _refresh_pause() -> void:
 	]
 	var st := GameState.stats
 	var weapon := GameState.get_weapon()
+	var melee := bool(weapon.get("melee", false))
 	var atk_rate := float(st.get("attack_speed", 1.0)) / maxf(0.1, float(weapon.get("cooldown", 0.5)))
 	var multishot_extra := int(st.get("multishot", 0))
 	var per_projectile := float(st.get("damage", 0.0)) * float(weapon.get("damage", 1.0)) / (1.0 + 0.6 * float(multishot_extra))
 	var rows := [
 		["Здоровье", "%d / %d" % [int(game.player.hp), int(game.player.max_hp)]],
-		["Урон снаряда", "%.1f" % per_projectile],
 		["Примерный DPS", "%.0f" % GameState.dps_estimate()],
 		["Скорость", "%.0f" % float(st.get("speed", 0.0))],
-		["Выстрелов в секунду", "%.2f" % atk_rate],
-		["Снарядов за выстрел", "%d" % (1 + multishot_extra)],
-		["Пробитие", "%d" % (int(weapon.get("pierce", 0)) + int(st.get("pierce", 0)))],
-		["Регенерация", "%.1f HP/с" % float(st.get("regen", 0.0))],
-		["Перезарядка рывка", "%.2f с" % (1.5 / maxf(0.35, float(st.get("dash_haste", 1.0))))],
-		["Шанс крита", "%.0f%% (×%.1f)" % [float(st.get("crit", 0.0)) * 100.0, float(st.get("crit_mult", 1.8))]],
-		["Вампиризм", "%.1f" % float(st.get("lifesteal", 0.0))],
-		["Броня", "%.1f" % float(st.get("armor", 0.0))],
-		["Бонус опыта", "+%.0f%%" % float(st.get("xp_pct", 0.0))],
-		["Бонус золота", "+%.0f%%" % float(st.get("gold_pct", 0.0))],
-		["Шанс лута", "%.0f%%" % (float(st.get("loot_chance", 0.0)) * 100.0)],
-		["Радиус подбора", "%.0f" % float(st.get("magnet", 0.0))],
 	]
+	if melee:
+		var hit_damage := float(st.get("damage", 0.0)) * float(weapon.get("damage", 1.0)) * (1.0 + float(st.get("melee_damage_pct", 0.0)) / 100.0)
+		var hit_radius := float(weapon.get("melee_radius", 120.0)) * (1.0 + float(st.get("melee_radius_pct", 0.0)) / 100.0)
+		rows.append(["Урон удара", "%.1f" % hit_damage])
+		rows.append(["Радиус удара", "%.0f" % hit_radius])
+		rows.append(["Атак в секунду", "%.2f" % atk_rate])
+	else:
+		rows.append(["Урон снаряда", "%.1f" % per_projectile])
+		rows.append(["Выстрелов в секунду", "%.2f" % atk_rate])
+		rows.append(["Снарядов за выстрел", "%d" % (1 + multishot_extra)])
+		rows.append(["Пробитие", "%d" % (int(weapon.get("pierce", 0)) + int(st.get("pierce", 0)))])
+	rows.append(["Регенерация", "%.1f HP/с" % float(st.get("regen", 0.0))])
+	rows.append(["Перезарядка рывка", "%.2f с" % (1.5 / maxf(0.35, float(st.get("dash_haste", 1.0))))])
+	rows.append(["Шанс крита", "%.0f%% (×%.1f)" % [float(st.get("crit", 0.0)) * 100.0, float(st.get("crit_mult", 1.8))]])
+	rows.append(["Вампиризм", "%.1f" % float(st.get("lifesteal", 0.0))])
+	rows.append(["Броня", "%.1f" % float(st.get("armor", 0.0))])
+	rows.append(["Бонус опыта", "+%.0f%%" % float(st.get("xp_pct", 0.0))])
+	rows.append(["Бонус золота", "+%.0f%%" % float(st.get("gold_pct", 0.0))])
+	rows.append(["Шанс лута", "%.0f%%" % (float(st.get("loot_chance", 0.0)) * 100.0)])
+	rows.append(["Радиус подбора", "%.0f" % float(st.get("magnet", 0.0))])
 	_clear(_stats_grid)
 	for row in rows:
 		var k := UIKit.label(str(row[0]), 13, UIKit.MUTED)

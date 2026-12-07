@@ -10,6 +10,7 @@ const TELEGRAPH_SCENE := preload("res://scenes/telegraph.tscn")
 const BLAST_SCENE := preload("res://scenes/blast.tscn")
 const SHOP_SCENE := preload("res://scenes/shop.tscn")
 const HUD_SCENE := preload("res://scenes/hud.tscn")
+const MELEE_ARC_SCRIPT := preload("res://scripts/melee_arc.gd")
 
 const ARENA_SIZE := Vector2(2400, 1600)
 
@@ -634,6 +635,12 @@ func spawn_blast(pos: Vector2, radius: float, color: Color, duration: float = 0.
 
 func spawn_impact(pos: Vector2, color: Color) -> void:
 	spawn_blast(pos, randf_range(14.0, 24.0), color, 0.2)
+
+
+func spawn_melee_arc(pos: Vector2, radius: float, color: Color, duration: float = 0.24, angle: float = 0.0) -> void:
+	var arc: Node2D = MELEE_ARC_SCRIPT.new()
+	fx_root.add_child(arc)
+	arc.call("setup", pos, radius, color, duration, angle)
 
 
 func spawn_muzzle(pos: Vector2, color: Color) -> void:

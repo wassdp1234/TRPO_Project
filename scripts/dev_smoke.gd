@@ -14,6 +14,8 @@ func _ready() -> void:
 	GameState.recalc_stats()
 	_test_characters()
 	_test_upgrades()
+	_test_upgrade_filters()
+	await _test_melee()
 	_test_meta()
 	_test_persistence()
 	_test_settings_and_controls()
@@ -65,12 +67,52 @@ func _test_characters() -> void:
 func _test_upgrades() -> void:
 	print("-- Новые улучшения --")
 	GameState.start_run("knight")
-	GameState.apply_upgrade({"name": "тест", "stats": {"multishot": 1.0, "pierce": 1.0, "dash_haste_pct": 10.0, "regen": 0.4}})
+	GameState.apply_upgrade({"name": "тест", "stats": {"multishot": 1.0, "pierce": 1.0, "dash_haste_pct": 10.0, "regen": 0.4, "melee_radius_pct": 10.0, "melee_damage_pct": 10.0}})
 	_check(int(GameState.stats.get("multishot", 0)) == 1, "Улучшение добавляет снаряд")
 	_check(int(GameState.stats.get("pierce", 0)) == 1, "Улучшение добавляет пробитие")
 	_check(float(GameState.stats.get("dash_haste", 1.0)) > 1.0, "Улучшение ускоряет рывок")
 	_check(float(GameState.stats.get("regen", 0.0)) > 0.0, "Улучшение добавляет регенерацию")
+	_check(float(GameState.stats.get("melee_radius_pct", 0.0)) > 0.0, "Улучшение расширяет удар")
+	_check(float(GameState.stats.get("melee_damage_pct", 0.0)) > 0.0, "Улучшение усиливает удар")
 	GameState.abandon_run()
+
+
+func _test_upgrade_filters() -> void:
+	print("-- Пул улучшений --")
+	var melee_pool := DB.random_upgrades(GameState.rng, 99, true)
+	var melee_bad := 0
+	for upg in melee_pool:
+		if bool(upg.get("ranged_only", false)):
+			melee_bad += 1
+	_check(melee_bad == 0, "Стражу не выпадают улучшения для снарядов")
+	var ranged_pool := DB.random_upgrades(GameState.rng, 99, false)
+	var ranged_bad := 0
+	for upg in ranged_pool:
+		if bool(upg.get("melee_only", false)):
+			ranged_bad += 1
+	_check(ranged_bad == 0, "Стрелкам не выпадают улучшения ближнего боя")
+	_check(melee_pool.size() == ranged_pool.size(), "Оба пула содержат одинаковое число улучшений")
+
+
+func _test_melee() -> void:
+	print("-- Ближний бой Стража --")
+	GameState.start_run("knight")
+	GameState.start_location(0)
+	var game: Node = load("res://scenes/game.tscn").instantiate()
+	add_child(game)
+	await get_tree().create_timer(1.0).timeout
+	_check(bool(game.player.weapon.get("melee", false)), "Страж использует ближний бой")
+	var near: Node = game.spawn_enemy("brute", game.player.global_position + Vector2(80, 0), {})
+	var far: Node = game.spawn_enemy("slime", game.player.global_position + Vector2(420, 0), {})
+	await get_tree().process_frame
+	game.player.attack_cd = 0.0
+	game.player._attack()
+	_check(not bool(near.alive) or near.hp < near.max_hp, "Удар задевает врага рядом")
+	_check(far.hp >= far.max_hp, "Удар не достаёт дальнего врага")
+	_check(game.projectiles_root.get_child_count() == 0, "Ближний бой не создаёт снаряды")
+	game.queue_free()
+	GameState.abandon_run()
+	await get_tree().process_frame
 
 
 func _test_meta() -> void:

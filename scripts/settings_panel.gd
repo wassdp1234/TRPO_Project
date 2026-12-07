@@ -73,7 +73,7 @@ func _build() -> void:
 
 	v.add_child(UIKit.spacer(4))
 	var hint := UIKit.label(
-		"Геймпад: левый стик — движение, A — рывок, RT — огонь, правый стик — прицел, X — лавка.",
+		"Геймпад: левый стик — движение, A — рывок, RT — атака, правый стик — прицел, X — лавка.",
 		11, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(hint)

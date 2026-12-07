@@ -126,6 +126,10 @@ func _update_aim() -> void:
 func _attack() -> void:
 	if attack_cd > 0.0:
 		return
+	var cfg: Dictionary = weapon
+	if bool(cfg.get("melee", false)):
+		_melee_attack()
+		return
 	var manual := using_stick or Input.is_action_pressed("attack") or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
 	var target := _nearest_enemy(560.0)
 	if not manual and target == null:
@@ -135,7 +139,6 @@ func _attack() -> void:
 		if to_target.length() > 580.0:
 			return
 
-	var cfg: Dictionary = weapon
 	var base_damage := float(stats.get("damage", 10.0)) * float(cfg.get("damage", 1.0))
 	var crit_chance := float(stats.get("crit", 0.05))
 	var crit_mult := float(stats.get("crit_mult", 1.8))
@@ -172,6 +175,46 @@ func _attack() -> void:
 	muzzle_t = 0.08
 	Audio.sfx("shoot", -11.0, float(cfg.get("sfx_pitch", 1.0)), 0.05)
 	game.spawn_muzzle(global_position + aim_dir * 26.0, cfg.get("color", Color.WHITE))
+
+
+func _melee_attack() -> void:
+	var cfg: Dictionary = weapon
+	var radius := float(cfg.get("melee_radius", 120.0)) * (1.0 + float(stats.get("melee_radius_pct", 0.0)) / 100.0)
+	var manual := Input.is_action_pressed("attack") or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+	var targets := _enemies_in_radius(radius)
+	if not manual and targets.is_empty():
+		return
+	var base_damage := float(stats.get("damage", 10.0)) * float(cfg.get("damage", 1.0))
+	base_damage *= 1.0 + float(stats.get("melee_damage_pct", 0.0)) / 100.0
+	var crit_chance := float(stats.get("crit", 0.05))
+	var crit_mult := float(stats.get("crit_mult", 1.8))
+	for enemy in targets:
+		var crit := randf() < crit_chance
+		var damage := base_damage * (crit_mult if crit else 1.0)
+		var dir: Vector2 = (enemy.global_position - global_position).normalized()
+		enemy.take_damage(damage, crit, dir)
+	attack_cd = maxf(0.12, float(cfg.get("cooldown", 0.65)) / maxf(0.2, float(stats.get("attack_speed", 1.0))))
+	muzzle_t = 0.08
+	var color: Color = cfg.get("color", Color.WHITE)
+	game.spawn_melee_arc(global_position, radius, color, 0.24, aim_dir.angle())
+	Audio.sfx("shoot", -14.0, float(cfg.get("sfx_pitch", 0.8)), 0.04)
+	if not targets.is_empty():
+		game.shake(1.8)
+
+
+func _enemies_in_radius(radius: float) -> Array:
+	var result: Array = []
+	for node in get_tree().get_nodes_in_group("enemies"):
+		if not is_instance_valid(node):
+			continue
+		if node.has_method("is_targetable") and not node.is_targetable():
+			continue
+		var enemy_radius := 0.0
+		if "radius" in node:
+			enemy_radius = float(node.get("radius"))
+		if global_position.distance_to(node.global_position) <= radius + enemy_radius:
+			result.append(node)
+	return result
 
 
 func _nearest_enemy(max_range: float) -> Node2D:
@@ -258,3 +301,6 @@ func _draw() -> void:
 	draw_circle(Vector2.ZERO, 25.0, Color(0, 0, 0, 0.33))
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	draw_arc(Vector2.ZERO, 26.0, 0.0, TAU, 32, Color(1, 1, 1, 0.05), 1.5)
+	if bool(weapon.get("melee", false)):
+		var radius := float(weapon.get("melee_radius", 125.0)) * (1.0 + float(stats.get("melee_radius_pct", 0.0)) / 100.0)
+		draw_arc(Vector2.ZERO, radius, 0.0, TAU, 72, Color(1.0, 0.82, 0.5, 0.06), 1.5)

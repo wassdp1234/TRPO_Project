@@ -33,6 +33,8 @@ const STAT_NAMES := {
 	"pierce": "пробития",
 	"dash_haste_pct": "скорости рывка",
 	"regen": "HP/с",
+	"melee_radius_pct": "радиуса удара",
+	"melee_damage_pct": "урона в ближнем бою",
 }
 
 ## ---------------------------------------------------------------------------
@@ -42,10 +44,10 @@ const CHARACTERS := {
 	"knight": {
 		"id": "knight",
 		"name": "СТРАЖ",
-		"role": "Тяжёлый клинок",
+		"role": "Ближний бой · вихрь",
 		"story": "Последний из гарнизона, что стоял у врат. Его броня помнит больше ударов, чем он сам.",
-		"desc": "Тяжёлые снаряды бьют сильнее и пробивают цели насквозь. Медленнее остальных.",
-		"passive": "Тяжёлый удар: снаряды крупнее, +2 пробития.",
+		"desc": "Бьёт клинком по всем врагам вокруг себя. Урон выше, но нужно подходить вплотную.",
+		"passive": "Вихрь стали: удар по радиусу вокруг героя, +15% урона, +45 HP.",
 		"sprite": "res://art/char_knight.svg",
 		"color": Color(0.9, 0.66, 0.35),
 		"mods": {
@@ -56,15 +58,12 @@ const CHARACTERS := {
 		},
 		"weapon": {
 			"name": "Тяжёлый клинок",
-			"texture": "slash",
-			"damage": 1.35,
-			"cooldown": 0.82,
-			"speed": 430.0,
-			"range": 300.0,
-			"radius": 17.0,
-			"pierce": 2,
+			"melee": true,
+			"damage": 1.6,
+			"cooldown": 0.7,
+			"melee_radius": 125.0,
 			"color": Color(1.0, 0.82, 0.5),
-			"sfx_pitch": 0.85,
+			"sfx_pitch": 0.75,
 		},
 	},
 	"ranger": {
@@ -230,8 +229,10 @@ const UPGRADES := [
 	{"id": "wisdom", "name": "Опыт", "stats": {"xp_pct": 12.0}, "color": Color(0.5, 0.8, 1.0)},
 	{"id": "plating", "name": "Пластины", "stats": {"armor": 1.5}, "color": Color(0.7, 0.75, 0.8)},
 	{"id": "power", "name": "Мощь", "stats": {"damage": 3.0}, "color": Color(1.0, 0.5, 0.35)},
-	{"id": "volley", "name": "Веер", "stats": {"multishot": 1.0}, "color": Color(0.95, 0.6, 1.0)},
-	{"id": "pierce", "name": "Пробитие", "stats": {"pierce": 1.0}, "color": Color(0.65, 0.9, 1.0)},
+	{"id": "volley", "name": "Веер", "stats": {"multishot": 1.0}, "color": Color(0.95, 0.6, 1.0), "ranged_only": true},
+	{"id": "pierce", "name": "Пробитие", "stats": {"pierce": 1.0}, "color": Color(0.65, 0.9, 1.0), "ranged_only": true},
+	{"id": "wide", "name": "Размах", "stats": {"melee_radius_pct": 12.0}, "color": Color(1.0, 0.75, 0.4), "melee_only": true},
+	{"id": "crush", "name": "Сокрушение", "stats": {"melee_damage_pct": 10.0}, "color": Color(1.0, 0.45, 0.3), "melee_only": true},
 	{"id": "dash", "name": "Быстрый рывок", "stats": {"dash_haste_pct": 12.0}, "color": Color(0.55, 1.0, 0.75)},
 	{"id": "renew", "name": "Обновление", "stats": {"regen": 0.4}, "color": Color(0.45, 0.95, 0.55)},
 ]
@@ -535,8 +536,14 @@ func random_item_id(rng: RandomNumberGenerator) -> String:
 	var ids: Array = ITEMS.keys()
 	return ids[rng.randi_range(0, ids.size() - 1)]
 
-func random_upgrades(rng: RandomNumberGenerator, count: int) -> Array[Dictionary]:
-	var pool: Array = UPGRADES.duplicate()
+func random_upgrades(rng: RandomNumberGenerator, count: int, melee: bool = false) -> Array[Dictionary]:
+	var pool: Array = []
+	for entry in UPGRADES:
+		if melee and bool(entry.get("ranged_only", false)):
+			continue
+		if not melee and bool(entry.get("melee_only", false)):
+			continue
+		pool.append(entry)
 	var result: Array[Dictionary] = []
 	while result.size() < count and not pool.is_empty():
 		var idx := rng.randi_range(0, pool.size() - 1)

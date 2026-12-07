@@ -86,6 +86,21 @@ func _capture_game() -> void:
 	await get_tree().create_timer(3.6).timeout
 	await _shot("04_gameplay.png")
 
+	# Ближний бой Стража: кольцо удара вокруг героя.
+	if is_instance_valid(game) and game.player != null:
+		var hero = game.player
+		var victim_a: Node = game.spawn_enemy("slime", hero.global_position + Vector2(78, -18), {})
+		var victim_b: Node = game.spawn_enemy("runner", hero.global_position + Vector2(-62, 46), {})
+		await get_tree().create_timer(0.25).timeout
+		hero.attack_cd = 0.0
+		hero._attack()
+		await get_tree().create_timer(0.05).timeout
+		await _shot("15_knight_melee.png")
+		if is_instance_valid(victim_a):
+			victim_a.queue_free()
+		if is_instance_valid(victim_b):
+			victim_b.queue_free()
+
 	# Уровень и выбор улучшений
 	GameState.add_xp(24.0)
 	await get_tree().create_timer(1.0).timeout

@@ -29,6 +29,10 @@ const STAT_NAMES := {
 	"gold_pct": "золота",
 	"armor": "брони",
 	"loot_bonus": "шанса лута",
+	"multishot": "снарядов",
+	"pierce": "пробития",
+	"dash_haste_pct": "скорости рывка",
+	"regen": "HP/с",
 }
 
 ## ---------------------------------------------------------------------------
@@ -226,6 +230,10 @@ const UPGRADES := [
 	{"id": "wisdom", "name": "Опыт", "stats": {"xp_pct": 12.0}, "color": Color(0.5, 0.8, 1.0)},
 	{"id": "plating", "name": "Пластины", "stats": {"armor": 1.5}, "color": Color(0.7, 0.75, 0.8)},
 	{"id": "power", "name": "Мощь", "stats": {"damage": 3.0}, "color": Color(1.0, 0.5, 0.35)},
+	{"id": "volley", "name": "Веер", "stats": {"multishot": 1.0}, "color": Color(0.95, 0.6, 1.0)},
+	{"id": "pierce", "name": "Пробитие", "stats": {"pierce": 1.0}, "color": Color(0.65, 0.9, 1.0)},
+	{"id": "dash", "name": "Быстрый рывок", "stats": {"dash_haste_pct": 12.0}, "color": Color(0.55, 1.0, 0.75)},
+	{"id": "renew", "name": "Обновление", "stats": {"regen": 0.4}, "color": Color(0.45, 0.95, 0.55)},
 ]
 
 ## ---------------------------------------------------------------------------
@@ -471,6 +479,10 @@ func stat_line(key: String, value: float) -> String:
 			return "+%.1f %s" % [value, suffix]
 		"max_hp", "magnet", "damage":
 			return "+%.0f %s" % [value, suffix]
+		"multishot", "pierce":
+			return "+%d %s" % [int(round(value)), suffix]
+		"regen":
+			return "+%.1f %s" % [value, suffix]
 		"loot_bonus":
 			return "+%.0f%% %s" % [value * 100.0, suffix]
 		_:

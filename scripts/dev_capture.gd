@@ -9,9 +9,14 @@ var _current: Node
 
 
 func _ready() -> void:
+	GameState.persist_enabled = false
+	Meta.persist_enabled = false
+	Meta.ash = 0
+	Meta.ranks = {}
 	DirAccess.make_dir_recursive_absolute(OUT_DIR)
 	await get_tree().process_frame
 	await _capture_scene("res://scenes/main_menu.tscn", "01_main_menu.png", 0.8)
+	await _capture_ui_panels()
 	_prepare_run()
 	await _capture_scene("res://scenes/character_select.tscn", "02_character_select.png", 0.6)
 	await _capture_scene("res://scenes/location_select.tscn", "03_location_select.png", 0.6)
@@ -30,6 +35,27 @@ func _prepare_run() -> void:
 	GameState.add_item("eye", 1, "drop")
 	GameState.add_item("crystal", 0, "drop")
 	GameState.start_location(0)
+
+
+func _capture_ui_panels() -> void:
+	_free_current()
+	var menu: Node = load("res://scenes/main_menu.tscn").instantiate()
+	_current = menu
+	get_tree().root.add_child(menu)
+	await get_tree().create_timer(0.4).timeout
+	menu.call("_on_settings")
+	await get_tree().create_timer(0.25).timeout
+	await _shot("13_settings.png")
+	var settings_panel: Node = menu.get("_settings_panel")
+	if settings_panel != null:
+		settings_panel.call("close_panel")
+	Meta.ash = 120
+	menu.call("_on_meta")
+	await get_tree().create_timer(0.25).timeout
+	await _shot("14_ash_memory.png")
+	menu.call("_close_meta")
+	_free_current()
+	await get_tree().process_frame
 
 
 func _capture_scene(path: String, file_name: String, wait: float) -> void:

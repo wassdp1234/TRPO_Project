@@ -461,6 +461,9 @@ func on_boss_defeated(dead_boss: Node2D) -> void:
 	game_over = true
 	var pos := dead_boss.global_position if is_instance_valid(dead_boss) else arena_size * 0.5
 	var index := GameState.location_index
+	var is_last := index >= DB.LOCATIONS.size() - 1
+	var ash_reward := 20 + index * 20 + (100 if is_last else 0)
+	Meta.earn(ash_reward)
 	var raw_gold := 90 + index * 55
 	var raw_xp := 55.0 + index * 25.0
 	var gold_before := GameState.gold
@@ -489,7 +492,7 @@ func on_boss_defeated(dead_boss: Node2D) -> void:
 	await get_tree().create_timer(1.2).timeout
 	if not is_inside_tree():
 		return
-	hud.show_victory(location, boss_cfg, gained_gold, gained_xp, gained_items, index >= DB.LOCATIONS.size() - 1)
+	hud.show_victory(location, boss_cfg, gained_gold, gained_xp, gained_items, is_last, ash_reward)
 	get_tree().paused = true
 
 
@@ -578,6 +581,8 @@ func _clear_projectiles() -> void:
 ## ---------------------------------------------------------------------------
 
 func shake(amount: float) -> void:
+	if not Settings.screen_shake:
+		return
 	shake_amount = clampf(maxf(shake_amount, amount), 0.0, 22.0)
 
 
@@ -697,14 +702,23 @@ func go_to_menu() -> void:
 	get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
 
 
+## Выйти в меню, сохранив забег. Прогресс внутри локации откатится к её началу.
+func to_menu_keep_run() -> void:
+	get_tree().paused = false
+	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
+
+
 func continue_after_boss() -> void:
 	get_tree().paused = false
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	if GameState.location_index >= DB.LOCATIONS.size() - 1:
+		GameState.clear_saved_run()
 		get_tree().change_scene_to_file("res://scenes/ending.tscn")
 	else:
 		GameState.location_index += 1
 		GameState.recalc_stats()
+		GameState.save_run()
 		get_tree().change_scene_to_file("res://scenes/location_select.tscn")
 
 

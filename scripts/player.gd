@@ -18,9 +18,12 @@ var invuln := 0.0
 var flash := 0.0
 var alive := true
 var aim_dir := Vector2.RIGHT
+var aim_stick := Vector2.ZERO
+var using_stick := false
 var moving := false
 var bob_t := 0.0
 var muzzle_t := 0.0
+var regen_emit := 0.0
 
 var sprite: Sprite2D
 var camera: Camera2D
@@ -64,17 +67,29 @@ func _physics_process(delta: float) -> void:
 
 	var input := Input.get_vector("move_left", "move_right", "move_up", "move_down")
 	moving = input.length() > 0.12
-	if moving:
-		aim_dir = input.normalized() if not Input.is_action_pressed("attack") else aim_dir
+	aim_stick = Input.get_vector("aim_left", "aim_right", "aim_up", "aim_down", 0.24)
+	using_stick = aim_stick.length() > 0.24
+	if using_stick:
+		aim_stick = aim_stick.normalized()
+	if moving and not Input.is_action_pressed("attack") and not using_stick:
+		aim_dir = input.normalized()
 
 	if Input.is_action_just_pressed("dash") and dash_cd <= 0.0:
 		dash_dir = input.normalized() if moving else aim_dir
 		dash_time = 0.16
-		dash_cd = 1.5
+		dash_cd = 1.5 / maxf(0.35, float(stats.get("dash_haste", 1.0)))
 		invuln = maxf(invuln, 0.28)
 		Audio.sfx("dash", -7.0)
 		if game != null:
 			game.spawn_ghost(sprite.texture, global_position, sprite.scale, sprite.modulate)
+
+	var regen := float(stats.get("regen", 0.0))
+	if regen > 0.0 and hp < max_hp:
+		hp = minf(max_hp, hp + regen * delta)
+		regen_emit = maxf(0.0, regen_emit - delta)
+		if regen_emit <= 0.0:
+			regen_emit = 0.25
+			health_changed.emit(hp, max_hp)
 
 	var speed := float(stats.get("speed", 230.0))
 	if dash_time > 0.0:
@@ -92,7 +107,10 @@ func _physics_process(delta: float) -> void:
 
 
 func _update_aim() -> void:
-	if Input.is_action_pressed("attack"):
+	if using_stick:
+		aim_dir = aim_stick
+		return
+	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		var mouse := get_global_mouse_position()
 		var to_mouse := mouse - global_position
 		if to_mouse.length() > 4.0:
@@ -108,7 +126,7 @@ func _update_aim() -> void:
 func _attack() -> void:
 	if attack_cd > 0.0:
 		return
-	var manual := Input.is_action_pressed("attack")
+	var manual := using_stick or Input.is_action_pressed("attack") or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
 	var target := _nearest_enemy(560.0)
 	if not manual and target == null:
 		return
@@ -118,33 +136,42 @@ func _attack() -> void:
 			return
 
 	var cfg: Dictionary = weapon
-	var damage := float(stats.get("damage", 10.0)) * float(cfg.get("damage", 1.0))
-	var crit := randf() < float(stats.get("crit", 0.05))
-	if crit:
-		damage *= float(stats.get("crit_mult", 1.8))
-	var dir := aim_dir.rotated(randf_range(-0.022, 0.022))
+	var base_damage := float(stats.get("damage", 10.0)) * float(cfg.get("damage", 1.0))
+	var crit_chance := float(stats.get("crit", 0.05))
+	var crit_mult := float(stats.get("crit_mult", 1.8))
+	var extra := int(stats.get("multishot", 0))
+	var shots := 1 + extra
+	var damage_scale := 1.0 / (1.0 + 0.6 * float(extra))
 	var texture_name := str(cfg.get("texture", "orb"))
 	var texture_path := "res://art/proj_%s.svg" % texture_name
 	var speed := float(cfg.get("speed", 500.0))
 	var proj_range := float(cfg.get("range", 520.0))
-	game.spawn_projectile({
-		"pos": global_position + dir * 22.0,
-		"dir": dir,
-		"team": "player",
-		"damage": damage,
-		"crit": crit,
-		"speed": speed,
-		"radius": float(cfg.get("radius", 9.0)),
-		"pierce": int(cfg.get("pierce", 0)),
-		"texture": texture_path,
-		"color": cfg.get("color", Color.WHITE),
-		"ttl": proj_range / maxf(1.0, speed) + 0.05,
-		"spin": 7.0 if texture_name == "slash" else 0.0,
-	})
+	var pierce := int(cfg.get("pierce", 0)) + int(stats.get("pierce", 0))
+	for i in shots:
+		var offset := (float(i) - float(extra) * 0.5) * 0.075
+		var dir := aim_dir.rotated(offset + randf_range(-0.022, 0.022))
+		var crit := randf() < crit_chance
+		var damage := base_damage * damage_scale
+		if crit:
+			damage *= crit_mult
+		game.spawn_projectile({
+			"pos": global_position + dir * 22.0,
+			"dir": dir,
+			"team": "player",
+			"damage": damage,
+			"crit": crit,
+			"speed": speed,
+			"radius": float(cfg.get("radius", 9.0)),
+			"pierce": pierce,
+			"texture": texture_path,
+			"color": cfg.get("color", Color.WHITE),
+			"ttl": proj_range / maxf(1.0, speed) + 0.05,
+			"spin": 7.0 if texture_name == "slash" else 0.0,
+		})
 	attack_cd = maxf(0.08, float(cfg.get("cooldown", 0.5)) / maxf(0.2, float(stats.get("attack_speed", 1.0))))
 	muzzle_t = 0.08
 	Audio.sfx("shoot", -11.0, float(cfg.get("sfx_pitch", 1.0)), 0.05)
-	game.spawn_muzzle(global_position + dir * 26.0, cfg.get("color", Color.WHITE))
+	game.spawn_muzzle(global_position + aim_dir * 26.0, cfg.get("color", Color.WHITE))
 
 
 func _nearest_enemy(max_range: float) -> Node2D:

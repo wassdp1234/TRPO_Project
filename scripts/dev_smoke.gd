@@ -7,9 +7,19 @@ var failures: Array[String] = []
 
 func _ready() -> void:
 	await get_tree().process_frame
+	GameState.persist_enabled = false
+	Meta.persist_enabled = false
+	Meta.ash = 0
+	Meta.ranks = {}
+	GameState.recalc_stats()
 	_test_characters()
+	_test_upgrades()
+	_test_meta()
+	_test_persistence()
+	_test_settings_and_controls()
 	for index in DB.LOCATIONS.size():
 		await _test_location(index)
+	await _test_ui()
 	print("")
 	if failures.is_empty():
 		print("SMOKE OK: все проверки пройдены")
@@ -50,6 +60,146 @@ func _test_characters() -> void:
 	GameState.start_run("ranger")
 	_check(GameState.character_allows_shop(), "Следопыт может торговать")
 	GameState.abandon_run()
+
+
+func _test_upgrades() -> void:
+	print("-- Новые улучшения --")
+	GameState.start_run("knight")
+	GameState.apply_upgrade({"name": "тест", "stats": {"multishot": 1.0, "pierce": 1.0, "dash_haste_pct": 10.0, "regen": 0.4}})
+	_check(int(GameState.stats.get("multishot", 0)) == 1, "Улучшение добавляет снаряд")
+	_check(int(GameState.stats.get("pierce", 0)) == 1, "Улучшение добавляет пробитие")
+	_check(float(GameState.stats.get("dash_haste", 1.0)) > 1.0, "Улучшение ускоряет рывок")
+	_check(float(GameState.stats.get("regen", 0.0)) > 0.0, "Улучшение добавляет регенерацию")
+	GameState.abandon_run()
+
+
+func _test_meta() -> void:
+	print("-- Пепел памяти --")
+	var path := "user://test_meta.cfg"
+	Meta.ash = 100
+	Meta.ranks = {}
+	GameState.start_run("knight")
+	var base_hp := float(GameState.stats.get("max_hp", 0.0))
+	_check(Meta.buy("vitality"), "Покупка вечного улучшения проходит")
+	_check(Meta.get_rank("vitality") == 1, "Ранг вечного улучшения растёт")
+	_check(Meta.ash == 80, "Пепел списывается")
+	GameState.recalc_stats()
+	_check(float(GameState.stats.get("max_hp", 0.0)) > base_hp, "Вечное улучшение влияет на статы")
+	_check(Meta.save_data(path), "Пепел сохраняется в файл")
+	Meta.ash = 0
+	Meta.ranks = {}
+	_check(Meta.load_data(path), "Пепел загружается из файла")
+	_check(Meta.ash == 80 and Meta.get_rank("vitality") == 1, "Данные пепла восстановлены")
+	Meta.clear_data(path)
+	Meta.ash = 0
+	Meta.ranks = {}
+	GameState.abandon_run()
+	_check(not FileAccess.file_exists(path), "Тестовый файл пепла удалён")
+
+
+func _test_persistence() -> void:
+	print("-- Сохранение забега --")
+	var path := "user://test_run.cfg"
+	GameState.start_run("ranger")
+	GameState.add_gold(70.0)
+	GameState.add_xp(30.0)
+	GameState.add_item("fang", 0, "drop")
+	GameState.location_index = 1
+	GameState.recalc_stats()
+	var saved_level := GameState.level
+	var saved_gold := GameState.gold
+	var saved_items := GameState.items.size()
+	_check(GameState.save_run(path), "Забег сохраняется в файл")
+
+	GameState.start_run("knight")
+	_check(GameState.load_run(path), "Сохранение загружается")
+	_check(GameState.character_id == "ranger", "Персонаж восстановлен")
+	_check(GameState.level == saved_level, "Уровень восстановлен")
+	_check(GameState.gold == saved_gold, "Золото восстановлено")
+	_check(GameState.items.size() == saved_items, "Предметы восстановлены")
+	_check(GameState.location_index == 1, "Локация восстановлена")
+
+	GameState.clear_saved_run(path)
+	_check(not GameState.has_saved_run(path), "Файл сохранения удаляется")
+	GameState.abandon_run()
+
+
+func _test_settings_and_controls() -> void:
+	print("-- Настройки и ввод --")
+	_check(AudioServer.get_bus_index("Music") != -1, "Аудиошина музыки создана")
+	_check(AudioServer.get_bus_index("SFX") != -1, "Аудиошина звуков создана")
+	for action in ["move_left", "dash", "attack", "aim_left", "pause", "interact"]:
+		_check(InputMap.has_action(action), "Действие %s зарегистрировано" % action)
+	_check(_has_joypad_event("dash"), "У рывка есть кнопка геймпада")
+	_check(_has_joypad_event("aim_left"), "У прицела есть ось геймпада")
+	_check(_has_joypad_event("pause"), "У паузы есть кнопка геймпада")
+
+
+func _has_joypad_event(action: String) -> bool:
+	for event in InputMap.action_get_events(action):
+		if event is InputEventJoypadButton or event is InputEventJoypadMotion:
+			return true
+	return false
+
+
+func _test_ui() -> void:
+	print("-- Интерфейс --")
+	var menu: Node = load("res://scenes/main_menu.tscn").instantiate()
+	add_child(menu)
+	await get_tree().process_frame
+	var menu_settings: Node = menu.get("_settings_panel")
+	_check(menu_settings != null, "Главное меню создаёт панель настроек")
+	if menu_settings != null:
+		menu.call("_on_settings")
+		await get_tree().process_frame
+		_check(bool(menu_settings.get("visible")), "Настройки открываются из меню")
+		menu_settings.call("close_panel")
+		_check(not bool(menu_settings.get("visible")), "Настройки закрываются")
+	var menu_meta: Node = menu.get("_meta_layer")
+	_check(menu_meta != null, "Главное меню создаёт экран пепла")
+	if menu_meta != null:
+		menu.call("_on_meta")
+		await get_tree().process_frame
+		_check(bool(menu_meta.get("visible")), "Экран пепла открывается")
+		menu.call("_close_meta")
+	menu.queue_free()
+	await get_tree().process_frame
+
+	GameState.start_run("knight")
+	var character_scene: Node = load("res://scenes/character_select.tscn").instantiate()
+	add_child(character_scene)
+	await get_tree().process_frame
+	_check(character_scene.get_child_count() > 0, "Экран выбора персонажа строится")
+	character_scene.queue_free()
+	await get_tree().process_frame
+
+	var location_scene: Node = load("res://scenes/location_select.tscn").instantiate()
+	add_child(location_scene)
+	await get_tree().process_frame
+	_check(location_scene.get_child_count() > 0, "Экран выбора локации строится")
+	location_scene.queue_free()
+	await get_tree().process_frame
+
+	GameState.start_run("knight")
+	GameState.start_location(0)
+	var game: Node = load("res://scenes/game.tscn").instantiate()
+	add_child(game)
+	await get_tree().create_timer(1.0).timeout
+	game.hud.call("_open_pause")
+	_check(bool(game.hud.get("_pause_open")), "Пауза открывается")
+	game.hud.call("_open_settings")
+	await get_tree().process_frame
+	var pause_settings: Node = game.hud.get("_settings_panel")
+	_check(pause_settings != null and bool(pause_settings.get("visible")), "Настройки открываются из паузы")
+	if pause_settings != null:
+		pause_settings.call("close_panel")
+	_check(not bool(game.hud.get("_settings_open")), "Настройки закрываются в паузе")
+	_check(bool(game.hud.get("_pause_open")), "Пауза остаётся открытой")
+	game.hud.call("_close_pause")
+	_check(not bool(get_tree().paused), "Игра снимается с паузы")
+	game.queue_free()
+	GameState.abandon_run()
+	await get_tree().process_frame
 
 
 func _test_location(index: int) -> void:

@@ -102,6 +102,11 @@ func interact() -> bool:
 		if game != null:
 			game.toast("Лавка пуста")
 		return true
+	if GameState.items.size() >= GameState.MAX_ITEMS:
+		if game != null:
+			game.toast("Инвентарь полон: освободи место или скрафти предмет")
+		Audio.sfx("click", -12.0, 0.8)
+		return true
 	var price := int(offers[idx].get("price", 30))
 	if GameState.gold < price:
 		if game != null:

@@ -51,6 +51,9 @@ func _build() -> void:
 	for id in DB.CHARACTER_ORDER:
 		var cfg: Dictionary = DB.character(str(id))
 		row.add_child(_make_card(cfg))
+	if not Input.get_connected_joypads().is_empty() and row.get_child_count() > 0:
+		var first: Control = row.get_child(0)
+		first.grab_focus()
 
 	v.add_child(UIKit.label("Выбор необратим до конца забега · предметы и золото переносятся между локациями", 11, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 

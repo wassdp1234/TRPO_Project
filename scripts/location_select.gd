@@ -64,6 +64,8 @@ func _build() -> void:
 	start_row.add_child(start)
 	v.add_child(start_row)
 	v.add_child(UIKit.label("Цель: %s" % str(current.get("goal_text", "")), 12, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	if not Input.get_connected_joypads().is_empty():
+		start.grab_focus()
 
 
 func _make_card(index: int) -> Control:

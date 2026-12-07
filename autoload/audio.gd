@@ -3,6 +3,8 @@ extends Node
 ## аккуратно игнорируются, чтобы проект запускался даже без аудио.
 
 const MUSIC_DB := -11.0
+const MUSIC_BUS := "Music"
+const SFX_BUS := "SFX"
 
 const MUSIC := {
 	"menu": "res://audio/music_menu.wav",
@@ -48,19 +50,32 @@ var _warned := {}
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	_ensure_bus(MUSIC_BUS)
+	_ensure_bus(SFX_BUS)
 	_music_a = _make_player()
 	_music_b = _make_player()
 	_active = _music_a
 	for i in 12:
 		var p := AudioStreamPlayer.new()
 		p.process_mode = Node.PROCESS_MODE_ALWAYS
+		p.bus = SFX_BUS
 		add_child(p)
 		_sfx_players.append(p)
+
+
+func _ensure_bus(bus_name: String) -> void:
+	if AudioServer.get_bus_index(bus_name) != -1:
+		return
+	AudioServer.add_bus()
+	var index := AudioServer.bus_count - 1
+	AudioServer.set_bus_name(index, bus_name)
+	AudioServer.set_bus_send(index, "Master")
 
 
 func _make_player() -> AudioStreamPlayer:
 	var p := AudioStreamPlayer.new()
 	p.process_mode = Node.PROCESS_MODE_ALWAYS
+	p.bus = MUSIC_BUS
 	p.volume_db = MUSIC_DB
 	add_child(p)
 	return p

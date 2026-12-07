@@ -11,6 +11,8 @@ signal message(text: String)
 
 const MAX_ITEMS := 10
 const BASE_SPEED := 230.0
+const SAVE_PATH := "user://run_save.cfg"
+const SAVE_VERSION := 1
 
 var character_id := "knight"
 var level := 1
@@ -20,6 +22,9 @@ var items: Array[Dictionary] = []
 var bonuses := {}
 var location_index := 0
 var run_active := false
+
+## Выключается dev-инструментами, чтобы тесты не перезаписывали сохранение игрока.
+var persist_enabled := true
 
 var pending_levelups := 0
 var stats := {}
@@ -61,6 +66,7 @@ func start_run(new_character_id: String) -> void:
 	recalc_stats()
 	_emit_all()
 	save_checkpoint()
+	save_run()
 
 
 func start_location(index: int) -> void:
@@ -69,6 +75,7 @@ func start_location(index: int) -> void:
 	recalc_stats()
 	_emit_all()
 	save_checkpoint()
+	save_run()
 
 
 func save_checkpoint() -> void:
@@ -89,6 +96,7 @@ func save_checkpoint() -> void:
 func restore_checkpoint() -> void:
 	if snapshot.is_empty():
 		return
+	run_active = true
 	level = int(snapshot.get("level", 1))
 	xp = int(snapshot.get("xp", 0))
 	gold = int(snapshot.get("gold", 0))
@@ -106,6 +114,114 @@ func restore_checkpoint() -> void:
 	_emit_all()
 
 
+## ---------------------------------------------------------------------------
+## СОХРАНЕНИЕ ЗАБЕГА МЕЖДУ ЗАПУСКАМИ
+## ---------------------------------------------------------------------------
+
+func save_run(path: String = SAVE_PATH) -> bool:
+	if not run_active:
+		return false
+	if path == SAVE_PATH and not persist_enabled:
+		return false
+	var cfg := ConfigFile.new()
+	cfg.set_value("run", "version", SAVE_VERSION)
+	cfg.set_value("run", "character_id", character_id)
+	cfg.set_value("run", "level", level)
+	cfg.set_value("run", "xp", xp)
+	cfg.set_value("run", "gold", gold)
+	cfg.set_value("run", "items", items.duplicate(true))
+	cfg.set_value("run", "bonuses", bonuses.duplicate(true))
+	cfg.set_value("run", "location_index", location_index)
+	cfg.set_value("run", "pending_levelups", pending_levelups)
+	cfg.set_value("run", "total_kills", total_kills)
+	cfg.set_value("run", "total_earned_gold", total_earned_gold)
+	cfg.set_value("run", "total_xp", total_xp)
+	cfg.set_value("run", "total_damage", total_damage)
+	cfg.set_value("run", "saved_at", int(Time.get_unix_time_from_system()))
+	var err := cfg.save(path)
+	if err != OK:
+		push_warning("Не удалось сохранить забег: %s" % error_string(err))
+		return false
+	return true
+
+
+func load_run(path: String = SAVE_PATH) -> bool:
+	var cfg := ConfigFile.new()
+	if cfg.load(path) != OK:
+		return false
+	if int(cfg.get_value("run", "version", 0)) > SAVE_VERSION:
+		return false
+	var saved_character := str(cfg.get_value("run", "character_id", ""))
+	if not DB.CHARACTERS.has(saved_character):
+		return false
+	character_id = saved_character
+	level = maxi(1, int(cfg.get_value("run", "level", 1)))
+	xp = maxi(0, int(cfg.get_value("run", "xp", 0)))
+
+	items.clear()
+	var raw_items: Variant = cfg.get_value("run", "items", [])
+	if raw_items is Array:
+		for entry in raw_items:
+			if not (entry is Dictionary):
+				continue
+			var item_id := str(entry.get("id", ""))
+			if not DB.ITEMS.has(item_id):
+				continue
+			items.append({"id": item_id, "rarity": clampi(int(entry.get("rarity", 0)), 0, 2)})
+			if items.size() >= MAX_ITEMS:
+				break
+
+	bonuses.clear()
+	var raw_bonuses: Variant = cfg.get_value("run", "bonuses", {})
+	if raw_bonuses is Dictionary:
+		for key in raw_bonuses.keys():
+			bonuses[str(key)] = float(raw_bonuses[key])
+
+	gold = maxi(0, int(cfg.get_value("run", "gold", 0)))
+	location_index = clampi(int(cfg.get_value("run", "location_index", 0)), 0, DB.LOCATIONS.size() - 1)
+	pending_levelups = maxi(0, int(cfg.get_value("run", "pending_levelups", 0)))
+	total_kills = maxi(0, int(cfg.get_value("run", "total_kills", 0)))
+	total_earned_gold = maxi(0, int(cfg.get_value("run", "total_earned_gold", 0)))
+	total_xp = maxi(0, int(cfg.get_value("run", "total_xp", 0)))
+	total_damage = maxf(0.0, float(cfg.get_value("run", "total_damage", 0.0)))
+	run_active = true
+	snapshot.clear()
+	recalc_stats()
+	_emit_all()
+	return true
+
+
+## Краткая информация о сохранении для главного меню.
+func peek_run(path: String = SAVE_PATH) -> Dictionary:
+	var cfg := ConfigFile.new()
+	if cfg.load(path) != OK:
+		return {}
+	var saved_character := str(cfg.get_value("run", "character_id", ""))
+	if not DB.CHARACTERS.has(saved_character):
+		return {}
+	return {
+		"character_id": saved_character,
+		"level": maxi(1, int(cfg.get_value("run", "level", 1))),
+		"gold": maxi(0, int(cfg.get_value("run", "gold", 0))),
+		"location_index": clampi(int(cfg.get_value("run", "location_index", 0)), 0, DB.LOCATIONS.size() - 1),
+		"saved_at": int(cfg.get_value("run", "saved_at", 0)),
+	}
+
+
+func has_saved_run(path: String = SAVE_PATH) -> bool:
+	return not peek_run(path).is_empty()
+
+
+func clear_saved_run(path: String = SAVE_PATH) -> void:
+	if path == SAVE_PATH and not persist_enabled:
+		return
+	if not FileAccess.file_exists(path):
+		return
+	var err := DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	if err != OK:
+		push_warning("Не удалось удалить сохранение: %s" % error_string(err))
+
+
 func abandon_run() -> void:
 	level = 1
 	xp = 0
@@ -120,6 +236,7 @@ func abandon_run() -> void:
 	location_index = 0
 	run_active = false
 	snapshot.clear()
+	clear_saved_run()
 	recalc_stats()
 
 
@@ -278,10 +395,15 @@ func recalc_stats() -> void:
 		"armor": 0.0,
 		"loot_bonus": 0.0,
 		"upgrade_mult": 1.0,
+		"multishot": 0.0,
+		"pierce": 0.0,
+		"dash_haste_pct": 0.0,
+		"regen": 0.0,
 	}
 
 	var char_cfg := DB.character(character_id)
 	_merge_stats(s, char_cfg.get("mods", {}))
+	_merge_stats(s, Meta.bonuses())
 	for it in items:
 		_merge_stats(s, DB.item_stats(str(it["id"]), int(it["rarity"])))
 	_merge_stats(s, bonuses)
@@ -305,6 +427,10 @@ func recalc_stats() -> void:
 	out["xp_mult"] = 1.0 + float(s["xp_pct"]) / 100.0
 	out["gold_mult"] = 1.0 + float(s["gold_pct"]) / 100.0
 	out["loot_chance"] = clampf(0.05 + float(s["loot_bonus"]), 0.0, 0.8)
+	out["multishot"] = maxi(0, int(round(float(s["multishot"]))))
+	out["pierce"] = maxi(0, int(round(float(s["pierce"]))))
+	out["dash_haste"] = clampf(1.0 + float(s["dash_haste_pct"]) / 100.0, 0.35, 4.0)
+	out["regen"] = maxf(0.0, float(s["regen"]))
 	stats = out
 	stats_changed.emit()
 
@@ -332,7 +458,10 @@ func dps_estimate() -> float:
 	var dmg := float(stats.get("damage", 1.0)) * float(weapon.get("damage", 1.0))
 	var crit := float(stats.get("crit", 0.0))
 	var crit_mult := float(stats.get("crit_mult", 1.8))
-	return dmg * (1.0 + crit * (crit_mult - 1.0)) / cooldown
+	var extra := float(stats.get("multishot", 0))
+	var per_shot := 1.0 / (1.0 + 0.6 * extra)
+	var shots := 1.0 + extra
+	return dmg * per_shot * shots * (1.0 + crit * (crit_mult - 1.0)) / cooldown
 
 
 func inventory_views() -> Array[Dictionary]:
@@ -366,6 +495,21 @@ func _setup_input() -> void:
 	_bind_keys("upgrade_2", [KEY_2, KEY_KP_2])
 	_bind_keys("upgrade_3", [KEY_3, KEY_KP_3])
 	_bind_mouse("attack", MOUSE_BUTTON_LEFT)
+	_bind_joy_button("dash", JOY_BUTTON_A)
+	_bind_joy_button("interact", JOY_BUTTON_X)
+	_bind_joy_button("inventory", JOY_BUTTON_BACK)
+	_bind_joy_button("pause", JOY_BUTTON_START)
+	_bind_joy_axis("attack", JOY_AXIS_TRIGGER_RIGHT, 1.0)
+	_bind_joy_axis("move_left", JOY_AXIS_LEFT_X, -1.0)
+	_bind_joy_axis("move_right", JOY_AXIS_LEFT_X, 1.0)
+	_bind_joy_axis("move_up", JOY_AXIS_LEFT_Y, -1.0)
+	_bind_joy_axis("move_down", JOY_AXIS_LEFT_Y, 1.0)
+	_bind_joy_axis("aim_left", JOY_AXIS_RIGHT_X, -1.0)
+	_bind_joy_axis("aim_right", JOY_AXIS_RIGHT_X, 1.0)
+	_bind_joy_axis("aim_up", JOY_AXIS_RIGHT_Y, -1.0)
+	_bind_joy_axis("aim_down", JOY_AXIS_RIGHT_Y, 1.0)
+	for action in ["move_left", "move_right", "move_up", "move_down", "aim_left", "aim_right", "aim_up", "aim_down", "attack"]:
+		InputMap.action_set_deadzone(action, 0.22)
 
 
 func _bind_keys(action: String, keycodes: Array) -> void:
@@ -376,6 +520,23 @@ func _bind_keys(action: String, keycodes: Array) -> void:
 		var ev := InputEventKey.new()
 		ev.physical_keycode = int(code)
 		InputMap.action_add_event(action, ev)
+
+
+func _bind_joy_button(action: String, button: int) -> void:
+	if not InputMap.has_action(action):
+		InputMap.add_action(action)
+	var ev := InputEventJoypadButton.new()
+	ev.button_index = button
+	InputMap.action_add_event(action, ev)
+
+
+func _bind_joy_axis(action: String, axis: int, value: float) -> void:
+	if not InputMap.has_action(action):
+		InputMap.add_action(action)
+	var ev := InputEventJoypadMotion.new()
+	ev.axis = axis
+	ev.axis_value = value
+	InputMap.action_add_event(action, ev)
 
 
 func _bind_mouse(action: String, button: int) -> void:

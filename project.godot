@@ -19,8 +19,10 @@ config/icon="res://icon.svg"
 [autoload]
 
 DB="*res://autoload/db.gd"
+Meta="*res://autoload/meta.gd"
 GameState="*res://autoload/game_state.gd"
 Audio="*res://autoload/audio.gd"
+Settings="*res://autoload/settings.gd"
 
 [display]
 

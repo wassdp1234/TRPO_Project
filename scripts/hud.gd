@@ -49,6 +49,7 @@ var _craft_button: Button
 var _restriction_label: Label
 var _pause_char_label: Label
 var _passive_label: Label
+var _resume_button: Button
 
 var _intro_layer: Control
 var _intro_name: Label
@@ -60,6 +61,9 @@ var _death_layer: Control
 var _death_open := false
 var _victory_layer: Control
 var _victory_open := false
+
+var _settings_panel: Control
+var _settings_open := false
 
 
 func setup(game_ref: Node) -> void:
@@ -151,7 +155,7 @@ func _build_main() -> void:
 
 	# --- Подсказки снизу ---
 	var hints := UIKit.label(
-		"WASD — движение   ·   ЛКМ — огонь по курсору   ·   SPACE — рывок\nE — лавка   ·   TAB — инвентарь   ·   ESC — пауза",
+		"WASD / стик — движение   ·   ЛКМ / RT — огонь   ·   SPACE / A — рывок\nE / X — лавка   ·   TAB / SELECT — инвентарь   ·   ESC / START — пауза",
 		12, UIKit.MUTED)
 	hints.add_theme_constant_override("outline_size", 3)
 	hints.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
@@ -302,15 +306,22 @@ func _build_pause() -> void:
 
 	var footer := UIKit.hbox(10)
 	v.add_child(footer)
-	var abandon := UIKit.button("СДАТЬСЯ", 14, UIKit.DANGER, Vector2(160, 40))
+	var abandon := UIKit.button("СДАТЬСЯ", 13, UIKit.DANGER, Vector2(150, 40))
 	abandon.pressed.connect(func(): game.go_to_menu())
 	footer.add_child(abandon)
+	var to_menu := UIKit.button("В МЕНЮ", 13, UIKit.MUTED, Vector2(150, 40))
+	to_menu.pressed.connect(func(): game.to_menu_keep_run())
+	footer.add_child(to_menu)
+	var settings := UIKit.button("НАСТРОЙКИ", 13, UIKit.MUTED, Vector2(170, 40))
+	settings.pressed.connect(_open_settings)
+	footer.add_child(settings)
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	footer.add_child(spacer)
 	var resume := UIKit.button("ПРОДОЛЖИТЬ", 15, UIKit.ACCENT, Vector2(220, 40))
 	resume.pressed.connect(_close_pause)
 	footer.add_child(resume)
+	_resume_button = resume
 
 
 func _build_boss_intro() -> void:
@@ -539,7 +550,7 @@ func _rebuild_levelup_cards() -> void:
 		var upg: Dictionary = _levelup_options[i]
 		var btn := Button.new()
 		btn.custom_minimum_size = Vector2(300, 220)
-		btn.focus_mode = Control.FOCUS_NONE
+		btn.focus_mode = Control.FOCUS_ALL
 		btn.add_theme_stylebox_override("normal", UIKit.stylebox(UIKit.PANEL_2, upg.get("color", UIKit.ACCENT), 8, 1))
 		btn.add_theme_stylebox_override("hover", UIKit.stylebox(UIKit.PANEL_2.lightened(0.1), upg.get("color", UIKit.ACCENT), 8, 2))
 		btn.add_theme_stylebox_override("pressed", UIKit.stylebox(UIKit.PANEL, upg.get("color", UIKit.ACCENT), 8, 2))
@@ -569,6 +580,9 @@ func _rebuild_levelup_cards() -> void:
 		var hint := UIKit.label("[%d]" % (i + 1), 14, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
 		hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		box.add_child(hint)
+	if not _levelup_cards.get_children().is_empty() and not Input.get_connected_joypads().is_empty():
+		var first: Control = _levelup_cards.get_child(0)
+		first.grab_focus()
 
 
 func _choose_upgrade(index: int) -> void:
@@ -585,17 +599,24 @@ func _choose_upgrade(index: int) -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if not (event is InputEventKey) or not event.pressed or event.echo:
+	if _settings_open:
+		return
+	if event is InputEventKey:
+		if not event.pressed or event.echo:
+			return
+		if _levelup_open:
+			match event.physical_keycode:
+				KEY_1, KEY_KP_1:
+					_choose_upgrade(0)
+				KEY_2, KEY_KP_2:
+					_choose_upgrade(1)
+				KEY_3, KEY_KP_3:
+					_choose_upgrade(2)
+			get_viewport().set_input_as_handled()
+			return
+	elif not (event is InputEventJoypadButton):
 		return
 	if _levelup_open:
-		match event.physical_keycode:
-			KEY_1, KEY_KP_1:
-				_choose_upgrade(0)
-			KEY_2, KEY_KP_2:
-				_choose_upgrade(1)
-			KEY_3, KEY_KP_3:
-				_choose_upgrade(2)
-		get_viewport().set_input_as_handled()
 		return
 	if _death_open or _victory_open or _intro_open:
 		return
@@ -620,12 +641,36 @@ func _open_pause() -> void:
 	_crosshair.visible = false
 	_refresh_pause()
 	_pause_layer.visible = true
+	if not Input.get_connected_joypads().is_empty() and _resume_button != null:
+		_resume_button.grab_focus()
 
 
 func _close_pause() -> void:
 	_pause_open = false
 	_pause_layer.visible = false
 	_resume_if_possible()
+
+
+func _open_settings() -> void:
+	if _settings_open:
+		return
+	if _settings_panel == null:
+		_settings_panel = preload("res://scripts/settings_panel.gd").new()
+		_root.add_child(_settings_panel)
+		_settings_panel.connect("closed", _on_settings_closed)
+	_settings_open = true
+	_crosshair.visible = false
+	_set_os_cursor(true)
+	_settings_panel.call("open")
+
+
+func _on_settings_closed() -> void:
+	_settings_open = false
+	if _pause_open or _death_open or _victory_open or _intro_open or _levelup_open:
+		_set_os_cursor(true)
+		_crosshair.visible = false
+	else:
+		_resume_if_possible()
 
 
 func _refresh_pause() -> void:
@@ -637,12 +682,18 @@ func _refresh_pause() -> void:
 	var st := GameState.stats
 	var weapon := GameState.get_weapon()
 	var atk_rate := float(st.get("attack_speed", 1.0)) / maxf(0.1, float(weapon.get("cooldown", 0.5)))
+	var multishot_extra := int(st.get("multishot", 0))
+	var per_projectile := float(st.get("damage", 0.0)) * float(weapon.get("damage", 1.0)) / (1.0 + 0.6 * float(multishot_extra))
 	var rows := [
 		["Здоровье", "%d / %d" % [int(game.player.hp), int(game.player.max_hp)]],
-		["Урон за выстрел", "%.1f" % (float(st.get("damage", 0.0)) * float(weapon.get("damage", 1.0)))],
+		["Урон снаряда", "%.1f" % per_projectile],
 		["Примерный DPS", "%.0f" % GameState.dps_estimate()],
 		["Скорость", "%.0f" % float(st.get("speed", 0.0))],
 		["Выстрелов в секунду", "%.2f" % atk_rate],
+		["Снарядов за выстрел", "%d" % (1 + multishot_extra)],
+		["Пробитие", "%d" % (int(weapon.get("pierce", 0)) + int(st.get("pierce", 0)))],
+		["Регенерация", "%.1f HP/с" % float(st.get("regen", 0.0))],
+		["Перезарядка рывка", "%.2f с" % (1.5 / maxf(0.35, float(st.get("dash_haste", 1.0))))],
 		["Шанс крита", "%.0f%% (×%.1f)" % [float(st.get("crit", 0.0)) * 100.0, float(st.get("crit_mult", 1.8))]],
 		["Вампиризм", "%.1f" % float(st.get("lifesteal", 0.0))],
 		["Броня", "%.1f" % float(st.get("armor", 0.0))],
@@ -755,11 +806,13 @@ func show_death(location: Dictionary) -> void:
 	retry.pressed.connect(func(): game.retry_location())
 	row.add_child(retry)
 	var menu := UIKit.button("В ГЛАВНОЕ МЕНЮ", 14, UIKit.MUTED, Vector2(220, 46))
-	menu.pressed.connect(func(): game.go_to_menu())
+	menu.pressed.connect(func(): game.to_menu_keep_run())
 	row.add_child(menu)
+	if not Input.get_connected_joypads().is_empty():
+		retry.grab_focus()
 
 
-func show_victory(location: Dictionary, boss_cfg: Dictionary, gold: int, xp: int, items: Array, is_last: bool) -> void:
+func show_victory(location: Dictionary, boss_cfg: Dictionary, gold: int, xp: int, items: Array, is_last: bool, ash_reward: int = 0) -> void:
 	_victory_open = true
 	_set_os_cursor(true)
 	_crosshair.visible = false
@@ -787,6 +840,8 @@ func show_victory(location: Dictionary, boss_cfg: Dictionary, gold: int, xp: int
 	v.add_child(UIKit.spacer(4))
 	v.add_child(UIKit.label("НАГРАДА:  +%d золота   ·   +%d опыта   ·   +%d %s" % [
 		gold, xp, items.size(), DB.plural(items.size(), "предмет", "предмета", "предметов")], 17, UIKit.GOLD, HORIZONTAL_ALIGNMENT_CENTER))
+	if ash_reward > 0:
+		v.add_child(UIKit.label("ПЕПЕЛ ПАМЯТИ:  +%d" % ash_reward, 14, UIKit.ACCENT_2, HORIZONTAL_ALIGNMENT_CENTER))
 	if not items.is_empty():
 		var names := ", ".join(items)
 		var item_label := UIKit.label("Добыча: %s" % names, 13, UIKit.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
@@ -804,6 +859,8 @@ func show_victory(location: Dictionary, boss_cfg: Dictionary, gold: int, xp: int
 	var go := UIKit.button("К ФИНАЛУ" if is_last else "ПРОДОЛЖИТЬ ПУТЬ", 16, UIKit.ACCENT, Vector2(320, 48))
 	go.pressed.connect(func(): game.continue_after_boss())
 	row.add_child(go)
+	if not Input.get_connected_joypads().is_empty():
+		go.grab_focus()
 
 
 func _on_message(text: String) -> void:
@@ -827,7 +884,7 @@ func _set_os_cursor(visible_mode: bool) -> void:
 
 
 func _resume_if_possible() -> void:
-	if _levelup_open or _pause_open or _death_open or _victory_open or _intro_open:
+	if _levelup_open or _pause_open or _death_open or _victory_open or _intro_open or _settings_open:
 		return
 	get_tree().paused = false
 	_crosshair.visible = true

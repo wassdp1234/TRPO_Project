@@ -77,6 +77,21 @@ static func _button_style(bg: Color, border: Color, radius: int) -> StyleBoxFlat
 	return sb
 
 
+static func option(min_size: Vector2 = Vector2(0, 40)) -> OptionButton:
+	var o := OptionButton.new()
+	o.custom_minimum_size = min_size
+	o.add_theme_font_size_override("font_size", 14)
+	o.add_theme_color_override("font_color", TEXT)
+	o.add_theme_color_override("font_hover_color", Color.WHITE)
+	o.add_theme_color_override("font_pressed_color", ACCENT)
+	o.add_theme_stylebox_override("normal", _button_style(PANEL_2, BORDER, 6))
+	o.add_theme_stylebox_override("hover", _button_style(PANEL_2.lightened(0.08), ACCENT, 6))
+	o.add_theme_stylebox_override("pressed", _button_style(PANEL, ACCENT, 6))
+	o.add_theme_stylebox_override("focus", _button_style(Color(0, 0, 0, 0), ACCENT, 6))
+	o.add_theme_stylebox_override("disabled", _button_style(Color(0.09, 0.08, 0.11, 0.65), Color(0.22, 0.2, 0.26), 6))
+	return o
+
+
 static func bar(fill_color: Color, height: float = 16.0, bg_color: Color = Color(0.06, 0.05, 0.08, 0.9)) -> ProgressBar:
 	var p := ProgressBar.new()
 	p.show_percentage = false

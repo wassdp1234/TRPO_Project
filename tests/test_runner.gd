@@ -1,0 +1,375 @@
+extends Node
+## Юнит-тесты игровой логики: база контента, пепел памяти и состояние забега.
+## Запуск: godot --headless --path . res://tests/test_runner.tscn
+
+var checks := 0
+var failures := 0
+var tests_run := 0
+
+
+func _ready() -> void:
+	await get_tree().process_frame
+	GameState.persist_enabled = false
+	Meta.persist_enabled = false
+	_run_all()
+	print("")
+	if failures == 0:
+		print("TESTS OK: %d тестов, %d проверок" % [tests_run, checks])
+	else:
+		print("TESTS FAILED: %d тестов, %d неудачных проверок" % [tests_run, failures])
+	get_tree().quit(0 if failures == 0 else 1)
+
+
+func _run_all() -> void:
+	_run("DB: фолбэк персонажа, врага и босса", test_db_content_fallbacks)
+	_run("DB: ограничение индекса локации", test_db_location_clamp)
+	_run("DB: масштабирование статов предмета по редкости", test_db_item_stats_scaling)
+	_run("DB: ограничение редкости предмета", test_db_item_stats_clamped)
+	_run("DB: русские формы множественного числа", test_db_plural_rules)
+	_run("DB: название предмета по роду и редкости", test_db_item_name_gender)
+	_run("DB: формат строки стата", test_db_stat_line_formats)
+	_run("DB: фильтрация пула улучшений", test_db_random_upgrades_pool_filters)
+	_run("Мета: цена улучшения по рангу", test_meta_cost_for)
+	_run("Мета: покупка без достатка пепла", test_meta_buy_insufficient_ash)
+	_run("Мета: покупка ранга и бонусы", test_meta_buy_applies_rank_and_bonuses)
+	_run("Мета: начисление пепла", test_meta_earn_ignores_nonpositive)
+	_run("Мета: санитизация загруженных рангов", test_meta_load_sanitizes_ranks)
+	_run("Мета: сохранение, загрузка и очистка", test_meta_save_clear_roundtrip)
+	_run("Забег: опыт и повышение уровня", test_game_state_xp_leveling)
+	_run("Забег: золото и траты", test_game_state_gold_spend)
+	_run("Забег: лимит инвентаря и компенсация", test_game_state_inventory_limit_bonus)
+	_run("Забег: крафт двух предметов", test_game_state_craft_merges_commons)
+	_run("Забег: правила предметов у персонажей", test_game_state_character_item_rules)
+	_run("Забег: сохранение и загрузка", test_game_state_save_load_roundtrip)
+
+
+## ---------------------------------------------------------------------------
+## Хелперы
+## ---------------------------------------------------------------------------
+
+func _run(label: String, method: Callable) -> void:
+	tests_run += 1
+	print("-- %d. %s --" % [tests_run, label])
+	_reset_state()
+	method.call()
+	_reset_state()
+
+
+func _reset_state() -> void:
+	GameState.persist_enabled = false
+	Meta.persist_enabled = false
+	GameState.abandon_run()
+	Meta.ash = 0
+	Meta.ranks = {}
+	GameState.recalc_stats()
+
+
+func _ok(condition: bool, message: String) -> void:
+	checks += 1
+	if condition:
+		print("  [ok] ", message)
+	else:
+		failures += 1
+		print("  [FAIL] ", message)
+
+
+func _eq(actual: Variant, expected: Variant, message: String) -> void:
+	checks += 1
+	if actual == expected:
+		print("  [ok] ", message)
+	else:
+		failures += 1
+		print("  [FAIL] %s: ожидалось %s, получено %s" % [message, str(expected), str(actual)])
+
+
+func _approx(actual: float, expected: float, message: String, eps: float = 0.001) -> void:
+	checks += 1
+	if absf(actual - expected) <= eps:
+		print("  [ok] ", message)
+	else:
+		failures += 1
+		print("  [FAIL] %s: ожидалось %f, получено %f" % [message, expected, actual])
+
+
+## ---------------------------------------------------------------------------
+## 1-8. База контента
+## ---------------------------------------------------------------------------
+
+func test_db_content_fallbacks() -> void:
+	_eq(DB.character("ghost").get("id"), "knight", "Неизвестный персонаж заменяется Стражем")
+	_eq(DB.character("ranger").get("id"), "ranger", "Известный персонаж находится по id")
+	_eq(DB.enemy("ghost").get("type"), "slime", "Неизвестный враг заменяется слизнем")
+	_eq(DB.boss("ghost").get("name"), DB.BOSSES["colossus"]["name"], "Неизвестный босс заменяется Колоссом")
+
+
+func test_db_location_clamp() -> void:
+	_eq(DB.location(-3).get("id"), "ashen_wastes", "Отрицательный индекс даёт первую локацию")
+	_eq(DB.location(1).get("id"), "rust_mines", "Индекс 1 даёт вторую локацию")
+	_eq(DB.location(99).get("id"), "vow_waste", "Слишком большой индекс даёт последнюю локацию")
+
+
+func test_db_item_stats_scaling() -> void:
+	_approx(float(DB.item_stats("heart", 0)["max_hp"]), 16.0, "Обычное Сердце даёт 16 HP")
+	_approx(float(DB.item_stats("heart", 1)["max_hp"]), 28.8, "Редкое Сердце даёт 28.8 HP")
+	_approx(float(DB.item_stats("heart", 2)["max_hp"]), 48.0, "Эпическое Сердце даёт 48 HP")
+
+
+func test_db_item_stats_clamped() -> void:
+	_approx(float(DB.item_stats("fang", -1)["damage"]), 3.0, "Отрицательная редкость считается обычной")
+	_approx(float(DB.item_stats("fang", 7)["damage"]), 9.0, "Слишком большая редкость считается эпической")
+	_approx(float(DB.item_stats("unknown", 0)["damage"]), 3.0, "Неизвестный предмет заменяется Клыком")
+
+
+func test_db_plural_rules() -> void:
+	_eq(DB.plural(1, "предмет", "предмета", "предметов"), "предмет", "1 предмет")
+	_eq(DB.plural(2, "предмет", "предмета", "предметов"), "предмета", "2 предмета")
+	_eq(DB.plural(4, "предмет", "предмета", "предметов"), "предмета", "4 предмета")
+	_eq(DB.plural(5, "предмет", "предмета", "предметов"), "предметов", "5 предметов")
+	_eq(DB.plural(11, "предмет", "предмета", "предметов"), "предметов", "11 предметов")
+	_eq(DB.plural(21, "предмет", "предмета", "предметов"), "предмет", "21 предмет")
+	_eq(DB.plural(104, "предмет", "предмета", "предметов"), "предмета", "104 предмета")
+	_eq(DB.plural(-2, "предмет", "предмета", "предметов"), "предмета", "Отрицательное число склоняется по модулю")
+
+
+func test_db_item_name_gender() -> void:
+	_eq(DB.item_name("glove", 1), "Редкая Перчатка ярости", "Женский род и редкая редкость")
+	_eq(DB.item_name("heart", 0), "Обычное Сердце голема", "Средний род и обычная редкость")
+	_eq(DB.item_name("boots", 2), "Эпические Сапоги охотника", "Множественное число и эпическая редкость")
+	_eq(DB.item_name("fang", 9), "Эпический Клык", "Редкость названия ограничивается эпической")
+
+
+func test_db_stat_line_formats() -> void:
+	_eq(DB.stat_line("crit", 0.05), "+5.0% крита", "Крит выводится в процентах")
+	_eq(DB.stat_line("max_hp", 12.4), "+12 макс. HP", "HP выводится целым числом")
+	_eq(DB.stat_line("multishot", 2.0), "+2 снарядов", "Снаряды выводятся целым числом")
+	_eq(DB.stat_line("armor", 1.5), "+1.5 брони", "Броня выводится с одним знаком")
+	_eq(DB.stat_line("loot_bonus", 0.35), "+35% шанса лута", "Шанс лута переводится в проценты")
+	_eq(DB.stat_line("speed_pct", 6.0), "+6% скорости", "Скорость выводится в процентах")
+
+
+func test_db_random_upgrades_pool_filters() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1337
+	var melee_pool := DB.random_upgrades(rng, 99, true)
+	var ranged_pool := DB.random_upgrades(rng, 99, false)
+	_eq(melee_pool.size(), 15, "Ближний бой получает пул без дальнобойных улучшений")
+	_eq(ranged_pool.size(), 15, "Стрелки получают пул без ближних улучшений")
+	var melee_bad := 0
+	for upg in melee_pool:
+		if bool(upg.get("ranged_only", false)):
+			melee_bad += 1
+	_eq(melee_bad, 0, "В ближнем пуле нет ranged_only")
+	var ranged_bad := 0
+	for upg in ranged_pool:
+		if bool(upg.get("melee_only", false)):
+			ranged_bad += 1
+	_eq(ranged_bad, 0, "В дальнем пуле нет melee_only")
+	var seen := {}
+	for upg in melee_pool:
+		seen[str(upg["id"])] = true
+	_eq(seen.size(), melee_pool.size(), "Пул не содержит повторов")
+	_eq(DB.random_upgrades(rng, 3, false).size(), 3, "Запрос трёх улучшений возвращает три")
+
+
+## ---------------------------------------------------------------------------
+## 9-14. Пепел памяти
+## ---------------------------------------------------------------------------
+
+func test_meta_cost_for() -> void:
+	_eq(Meta.cost_for("vitality"), 20, "Первый ранг стоит 20 пепла")
+	_eq(Meta.cost_for("ghost"), -1, "Неизвестное улучшение не имеет цены")
+	Meta.ranks = {"vitality": 3}
+	_eq(Meta.cost_for("vitality"), 80, "Четвёртый ранг стоит 80 пепла")
+	Meta.ranks = {"vitality": 5}
+	_eq(Meta.cost_for("vitality"), -1, "Максимальный ранг не покупается")
+
+
+func test_meta_buy_insufficient_ash() -> void:
+	Meta.ash = 10
+	_ok(not Meta.buy("vitality"), "Покупка без достатка пепла не проходит")
+	_eq(Meta.ash, 10, "Пепел не списывается при отказе")
+	_eq(Meta.get_rank("vitality"), 0, "Ранг не растёт при отказе")
+
+
+func test_meta_buy_applies_rank_and_bonuses() -> void:
+	Meta.ash = 100
+	_ok(Meta.buy("vitality"), "Покупка первого ранга проходит")
+	_eq(Meta.get_rank("vitality"), 1, "Ранг Живучести равен 1")
+	_eq(Meta.ash, 80, "За покупку списано 20 пепла")
+	_ok(Meta.buy("might"), "Покупка Мощи проходит")
+	_eq(Meta.ash, 60, "За вторую покупку списано ещё 20 пепла")
+	var bonus := Meta.bonuses()
+	_approx(float(bonus.get("max_hp", 0.0)), 8.0, "Живучесть даёт +8 HP")
+	_approx(float(bonus.get("damage_pct", 0.0)), 4.0, "Мощь даёт +4% урона")
+
+
+func test_meta_earn_ignores_nonpositive() -> void:
+	Meta.ash = 5
+	Meta.earn(0)
+	Meta.earn(-4)
+	_eq(Meta.ash, 5, "Нулевое и отрицательное начисление игнорируются")
+	Meta.earn(7)
+	_eq(Meta.ash, 12, "Положительное начисление прибавляется")
+
+
+func test_meta_load_sanitizes_ranks() -> void:
+	var path := "user://test_meta_sanitize.cfg"
+	var cfg := ConfigFile.new()
+	cfg.set_value("meta", "ash", -50)
+	cfg.set_value("meta", "ranks", {"vitality": 99, "might": -3, "fortune": 4, "ghost": 2})
+	_ok(cfg.save(path) == OK, "Тестовый файл пепла записан")
+	_ok(Meta.load_data(path), "Файл пепла загружен")
+	_eq(Meta.ash, 0, "Отрицательный пепел обнуляется")
+	_eq(Meta.get_rank("vitality"), 5, "Ранг выше максимума обрезается")
+	_eq(Meta.get_rank("might"), 0, "Отрицательный ранг обнуляется")
+	_eq(Meta.get_rank("fortune"), 4, "Корректный ранг сохраняется")
+	_ok(not Meta.ranks.has("ghost"), "Неизвестное улучшение отбрасывается")
+	Meta.clear_data(path)
+
+
+func test_meta_save_clear_roundtrip() -> void:
+	var path := "user://test_meta_roundtrip.cfg"
+	Meta.ash = 42
+	Meta.ranks = {"vitality": 2, "fortune": 1}
+	_ok(Meta.save_data(path), "Пепел сохранён в файл")
+	_ok(FileAccess.file_exists(path), "Файл пепла существует")
+	Meta.ash = 0
+	Meta.ranks = {}
+	_ok(Meta.load_data(path), "Пепел загружен из файла")
+	_eq(Meta.ash, 42, "Пепел восстановлен")
+	_eq(Meta.get_rank("vitality"), 2, "Ранг Живучести восстановлен")
+	_eq(Meta.get_rank("fortune"), 1, "Ранг Удачи восстановлен")
+	var bonus := Meta.bonuses()
+	_approx(float(bonus.get("max_hp", 0.0)), 16.0, "Бонус Живучести пересчитан")
+	_approx(float(bonus.get("gold_pct", 0.0)), 5.0, "Бонус Удачи пересчитан")
+	Meta.clear_data(path)
+	_ok(not FileAccess.file_exists(path), "Файл пепла удалён")
+	Meta.clear_data(path)
+	_ok(true, "Повторная очистка отсутствующего файла безопасна")
+
+
+## ---------------------------------------------------------------------------
+## 15-20. Состояние забега
+## ---------------------------------------------------------------------------
+
+func test_game_state_xp_leveling() -> void:
+	GameState.start_run("knight")
+	_eq(GameState.level, 1, "Забег начинается с первого уровня")
+	_eq(GameState.xp_need(), 10, "Первый уровень требует 10 опыта")
+	GameState.add_xp(10.0)
+	_eq(GameState.level, 2, "Опыт повышает уровень")
+	_eq(GameState.xp, 0, "Остаток опыта обнуляется")
+	_eq(GameState.pending_levelups, 1, "Накоплен один выбор улучшения")
+	_eq(GameState.total_xp, 10, "Суммарный опыт учтён")
+	_eq(GameState.xp_need(), 18, "Второй уровень требует 18 опыта")
+	GameState.add_xp(18.0)
+	_eq(GameState.level, 3, "Второе повышение уровня срабатывает")
+	GameState.add_xp(60.0)
+	_eq(GameState.level, 5, "Один вызов опыта может поднять несколько уровней")
+	_eq(GameState.xp, 0, "Опыт точно израсходован")
+	_eq(GameState.pending_levelups, 4, "Все повышения уровня накоплены")
+	_eq(GameState.total_xp, 88, "Суммарный опыт равен 88")
+	GameState.add_xp(0.0)
+	GameState.add_xp(-3.0)
+	_eq(GameState.total_xp, 88, "Нулевой и отрицательный опыт игнорируются")
+
+
+func test_game_state_gold_spend() -> void:
+	GameState.start_run("knight")
+	GameState.start_location(1)
+	_eq(GameState.gold, 0, "Забег начинается без золота")
+	GameState.add_gold(-5.0)
+	_eq(GameState.gold, 0, "Отрицательное золото игнорируется")
+	GameState.add_gold(50.4)
+	_eq(GameState.gold, 50, "Дробное золото округляется")
+	_eq(GameState.total_earned_gold, 50, "Заработанное золото учтено")
+	_ok(not GameState.spend_gold(60), "Нельзя потратить больше, чем есть")
+	_eq(GameState.gold, 50, "Неудачная трата не меняет баланс")
+	_ok(GameState.spend_gold(50), "Точная трата проходит")
+	_eq(GameState.gold, 0, "Баланс после траты равен нулю")
+	_eq(GameState.total_earned_gold, 50, "Трата не уменьшает счётчик заработанного")
+
+
+func test_game_state_inventory_limit_bonus() -> void:
+	GameState.start_run("knight")
+	GameState.start_location(1)
+	_eq(GameState.add_item("fang", 7, "drop"), 1, "Предмет добавляется в инвентарь")
+	_eq(int(GameState.items[0]["rarity"]), 2, "Редкость предмета ограничивается эпической")
+	for i in range(9):
+		GameState.add_item("heart", 0, "drop")
+	_eq(GameState.items.size(), 10, "Инвентарь заполнен до лимита")
+	var gold_before := GameState.gold
+	_eq(GameState.add_item("fang", 0, "drop"), 3, "Переполнение возвращает код компенсации")
+	_eq(GameState.items.size(), 10, "Лимит инвентаря не превышается")
+	_eq(GameState.gold, gold_before + 20, "За переполнение начисляется 20 золота")
+
+
+func test_game_state_craft_merges_commons() -> void:
+	GameState.start_run("knight")
+	_eq(GameState.craft_item(), {}, "Без двух предметов одной редкости крафт недоступен")
+	GameState.add_item("fang", 0, "drop")
+	GameState.add_item("heart", 0, "drop")
+	var result := GameState.craft_item()
+	_ok(not result.is_empty(), "Крафт двух обычных предметов проходит")
+	_eq(int(result.get("rarity", -1)), 1, "Крафт выдаёт редкий предмет")
+	_eq(GameState.items.size(), 1, "Два предмета заменяются одним")
+	_eq(int(GameState.items[0]["rarity"]), 1, "Оставшийся предмет редкий")
+	_ok(not str(result.get("name", "")).is_empty(), "У результата крафта есть название")
+	_eq(GameState.craft_item(), {}, "После крафта пары больше нет")
+
+
+func test_game_state_character_item_rules() -> void:
+	GameState.start_run("scavenger")
+	_eq(GameState.add_item("fang", 0, "world"), 0, "Мародёр не берёт находки из мира")
+	_eq(GameState.add_item("fang", 0, "shop"), 0, "Мародёр не берёт предметы из лавки")
+	_eq(GameState.items.size(), 0, "У Мародёра инвентарь пуст")
+	_eq(GameState.add_item("fang", 0, "drop"), 1, "Мародёр берёт лут с врагов")
+	_ok(not GameState.character_allows_shop(), "Мародёру закрыта лавка")
+	_ok(not GameState.character_allows_world_loot(), "Мародёру закрыт мировой лут")
+
+	GameState.start_run("ascetic")
+	_eq(GameState.add_item("fang", 0, "drop"), 2, "Аскет обращает предмет в опыт")
+	_eq(GameState.items.size(), 0, "У Аскета инвентарь пуст")
+	_eq(GameState.level, 2, "Опыт за предмет повышает уровень Аскета")
+	_ok(not GameState.character_allows_items(), "Аскету закрыты предметы")
+
+	GameState.start_run("knight")
+	_ok(GameState.character_allows_items(), "Стражу доступны предметы")
+	_ok(GameState.character_allows_shop(), "Стражу доступна лавка")
+	_ok(GameState.character_allows_world_loot(), "Стражу доступен мировой лут")
+
+
+func test_game_state_save_load_roundtrip() -> void:
+	var path := "user://test_run_unit.cfg"
+	GameState.start_run("ranger")
+	GameState.start_location(1)
+	GameState.add_gold(70.0)
+	GameState.add_item("heart", 1, "drop")
+	var saved_level := GameState.level
+	_ok(GameState.save_run(path), "Забег сохранён в файл")
+	var peek := GameState.peek_run(path)
+	_eq(peek.get("character_id"), "ranger", "peek_run возвращает персонажа")
+	_eq(int(peek.get("gold", 0)), 70, "peek_run возвращает золото")
+	_eq(int(peek.get("location_index", -1)), 1, "peek_run возвращает локацию")
+	_ok(GameState.has_saved_run(path), "Сохранение обнаружено")
+
+	GameState.start_run("knight")
+	_ok(GameState.load_run(path), "Сохранение загружается")
+	_eq(GameState.character_id, "ranger", "Персонаж восстановлен")
+	_eq(GameState.level, saved_level, "Уровень восстановлен")
+	_eq(GameState.gold, 70, "Золото восстановлено")
+	_eq(GameState.items.size(), 1, "Инвентарь восстановлен")
+	_eq(int(GameState.items[0]["rarity"]), 1, "Редкость предмета восстановлена")
+	_eq(GameState.location_index, 1, "Локация восстановлена")
+	_ok(GameState.run_active, "Загруженный забег активен")
+
+	var bad_path := "user://test_run_bad.cfg"
+	var bad := ConfigFile.new()
+	bad.set_value("run", "version", 1)
+	bad.set_value("run", "character_id", "ghost")
+	bad.save(bad_path)
+	_ok(not GameState.load_run(bad_path), "Сохранение с неизвестным персонажем отклоняется")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(bad_path))
+
+	GameState.clear_saved_run(path)
+	_ok(not GameState.has_saved_run(path), "Сохранение удаляется")

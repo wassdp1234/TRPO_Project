@@ -122,8 +122,11 @@ func _physics_process(delta: float) -> void:
 	velocity = move_dir * speed
 	move_and_slide()
 
-	var arena := Rect2(Vector2(40, 40), game.arena_size - Vector2(80, 80))
-	global_position = global_position.clamp(arena.position, arena.end)
+	if game.has_method("clamp_to_level"):
+		global_position = game.clamp_to_level(global_position, maxf(8.0, radius * 0.35))
+	else:
+		var arena := Rect2(Vector2(40, 40), game.arena_size - Vector2(80, 80))
+		global_position = global_position.clamp(arena.position, arena.end)
 
 	if absf(dir.x) > 0.1:
 		sprite.flip_h = dir.x < 0.0

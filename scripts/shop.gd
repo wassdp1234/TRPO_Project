@@ -90,7 +90,7 @@ func interact() -> bool:
 		return false
 	if not allowed:
 		if game != null:
-			game.toast("Мародёр и Аскет не торгуют. Предметы — только из врагов или опыта.")
+			game.toast("Мародёр и Аскет не торгуют. Мародёру товар дают караваны, Аскету — опыт.")
 		Audio.sfx("click", -10.0)
 		return true
 	var idx := -1

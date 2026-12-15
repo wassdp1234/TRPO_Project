@@ -124,10 +124,9 @@ func _test_caravan() -> void:
 	GameState.start_location(0)
 	var game: Node = load("res://scenes/game.tscn").instantiate()
 	add_child(game)
-	game.spawn_cd = 999.0
 	await get_tree().create_timer(1.0).timeout
 	_check(game.caravans_root != null, "Узел караванов создан")
-	_check(game.caravan_line != null and is_instance_valid(game.caravan_line), "Маршрут каравана отрисован")
+	_check(game.caravan_route.size() >= 6, "Караван патрулирует маршрут локации (%d точек)" % game.caravan_route.size())
 
 	var caravan: Node = game.spawn_caravan()
 	_check(caravan != null and is_instance_valid(caravan), "Караван появился")
@@ -313,6 +312,27 @@ func _test_ui() -> void:
 	await get_tree().process_frame
 
 
+func _dismiss_levelups(game: Node) -> void:
+	var guard := 0
+	while guard < 30:
+		guard += 1
+		var hud = game.hud
+		if hud == null or not is_instance_valid(hud):
+			break
+		if bool(hud.get("_levelup_open")):
+			hud.call("_choose_upgrade", 0)
+			await get_tree().create_timer(0.15).timeout
+		elif GameState.pending_levelups > 0:
+			await get_tree().create_timer(0.15).timeout
+		else:
+			break
+	var hero = game.player
+	if hero != null and is_instance_valid(hero):
+		hero.max_hp = 99999.0
+		hero.hp = 99999.0
+	await get_tree().process_frame
+
+
 func _test_location(index: int) -> void:
 	var loc := DB.location(index)
 	print("-- Локация %d: %s --" % [index + 1, str(loc.get("name", ""))])
@@ -322,28 +342,75 @@ func _test_location(index: int) -> void:
 
 	var game: Node = load("res://scenes/game.tscn").instantiate()
 	add_child(game)
-	await get_tree().create_timer(1.6).timeout
+	await get_tree().create_timer(0.9).timeout
 
 	_check(game.location.get("id", "") == loc.get("id", ""), "Загружена нужная локация")
 	_check(game.player != null and game.player.alive, "Игрок появился")
+	if game.player != null:
+		game.player.max_hp = 99999.0
+		game.player.hp = 99999.0
+	await get_tree().process_frame
 
-	# Принудительно выполняем цель локации.
-	match str(loc.get("goal_type", "timer")):
-		"timer":
-			game.elapsed = float(loc.get("goal_value", 75.0))
+	_check(game.route.size() >= 3 and game.route_length > 5000.0, "У локации есть маршрут (%d точек, %d px)" % [game.route.size(), int(game.route_length)])
+	_check(game.player.global_position.distance_to(game.spawn_point) < 80.0, "Игрок появился в стартовой точке")
+	_check(game.camp_point != Vector2.ZERO and game.campfire != null and is_instance_valid(game.campfire), "На маршруте есть привал с костром")
+	_check(game.shop != null and is_instance_valid(game.shop) and game.shop.global_position.distance_to(game.camp_point) < 280.0, "Лавка стоит на привале")
+	_check(game.floor_node != null and game.floor_node.route.size() == game.route.size(), "Пол отрисован по маршруту")
+	_check(game.plan.size() >= 6, "Маршрут наполнен контентом (точек плана: %d)" % game.plan.size())
+	_check(game.boss_point.distance_to(game.spawn_point) > 5000.0, "Логово Хранителя в конце маршрута")
+
+	# Идём по маршруту: отряды, святилища и привал срабатывают по мере продвижения.
+	var probe := 0.08
+	while probe <= 0.97:
+		game.player.global_position = game.route_point_at(game.route_length * probe)
+		await get_tree().create_timer(0.1).timeout
+		probe += 0.045
+	await _dismiss_levelups(game)
+	_check(_enemy_total() > 5, "Отряды и стражи появляются по пути (врагов: %d)" % _enemy_total())
+	_check(int(game._packs_triggered()) == int(game._total_packs()), "Все отряды маршрута сработали (%d / %d)" % [game._packs_triggered(), game._total_packs()])
+
+	# Снимаем оставшихся врагов и проверяем условие врат.
+	for node in get_tree().get_nodes_in_group("enemies"):
+		if is_instance_valid(node) and not node.is_in_group("boss"):
+			node.take_damage(999999.0)
+	await get_tree().create_timer(0.7).timeout
+	await _dismiss_levelups(game)
+
+	# Печати летят к игроку с любого конца маршрута — подходим к ним вплотную.
+	for i in 5:
+		var sigil_node: Node = null
+		for node in game.pickups_root.get_children():
+			if is_instance_valid(node) and str(node.get("kind")) == "sigil":
+				sigil_node = node
+				break
+		if sigil_node == null:
+			break
+		game.player.global_position = game.clamp_to_level(sigil_node.global_position, 30.0)
+		await get_tree().create_timer(0.2).timeout
+	await get_tree().create_timer(0.3).timeout
+	await _dismiss_levelups(game)
+
+	match str(loc.get("goal_type", "route")):
 		"kills":
-			game.kills = int(loc.get("goal_value", 26))
+			_check(int(game.kills) >= int(loc.get("goal_value", 20.0)), "Убийства зарядили врата (%d / %d)" % [int(game.kills), int(loc.get("goal_value", 20.0))])
 		"sigils":
-			game.sigils = int(loc.get("goal_value", 3))
-	game._check_goal()
-	_check(game.goal_done, "Цель локации засчитана")
+			_check(int(game.sigils) >= int(loc.get("goal_value", 3.0)), "Печати собраны с Клятвоносцев (%d / %d)" % [int(game.sigils), int(loc.get("goal_value", 3.0))])
+	_check(game._gate_unlocked(), "Врата открыты для прохода к Хранителю")
+
+	# Подходим к вратам в конце маршрута.
+	game.player.global_position = game.boss_point + Vector2(-180, 0)
+	await get_tree().create_timer(0.45).timeout
+	_check(game.goal_done, "У врат срабатывает открытие пути к боссу")
 
 	# Ждём открытие врат и появление босса.
-	await get_tree().create_timer(4.6).timeout
-	_check(game.boss != null and is_instance_valid(game.boss) and game.boss.alive, "Босс появился")
+	await get_tree().create_timer(4.4).timeout
+	_check(game.boss != null and is_instance_valid(game.boss) and game.boss.alive, "Босс появился на арене в конце маршрута")
+	if game.boss != null and is_instance_valid(game.boss):
+		_check(game.boss.global_position.distance_to(game.boss_point) < game.arena_radius, "Босс находится на своей арене")
+	_check(game.clamp_to_level(game.boss_point + Vector2(0, -1500), 30.0).distance_to(game.boss_point) <= game.arena_radius, "Во время боя арена запечатана")
 
 	# Ждём завершение интро и проверяем три атаки.
-	await get_tree().create_timer(2.6).timeout
+	await get_tree().create_timer(2.4).timeout
 	if game.boss != null and is_instance_valid(game.boss):
 		game.boss._attack_radial()
 		game.boss._attack_slam()
@@ -365,3 +432,11 @@ func _test_location(index: int) -> void:
 	game.queue_free()
 	await get_tree().process_frame
 	await get_tree().process_frame
+
+
+func _enemy_total() -> int:
+	var count := 0
+	for node in get_tree().get_nodes_in_group("enemies"):
+		if is_instance_valid(node):
+			count += 1
+	return count

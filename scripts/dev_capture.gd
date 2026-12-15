@@ -23,6 +23,7 @@ func _ready() -> void:
 	await _capture_game()
 	await _capture_extra()
 	await _capture_caravan()
+	await _capture_camp()
 	await _capture_ending()
 	print("Скриншоты сохранены в ", OUT_DIR)
 	get_tree().quit()
@@ -84,12 +85,23 @@ func _capture_game() -> void:
 	var game: Node = load("res://scenes/game.tscn").instantiate()
 	_current = game
 	get_tree().root.add_child(game)
-	await get_tree().create_timer(3.6).timeout
+	await get_tree().create_timer(1.3).timeout
+	# Точка появления и начало маршрута.
 	await _shot("04_gameplay.png")
+
+	# Ждём, пока баннер локации погаснет, и идём вперёд: срабатывает первый отряд.
+	await get_tree().create_timer(2.2).timeout
+	if is_instance_valid(game) and game.player != null:
+		game.player.global_position = game.route_point_at(game.route_length * 0.075)
+		await get_tree().create_timer(1.5).timeout
+		await _shot("19_route_combat.png")
 
 	# Ближний бой Стража: кольцо удара вокруг героя.
 	if is_instance_valid(game) and game.player != null:
 		var hero = game.player
+		for node in get_tree().get_nodes_in_group("enemies"):
+			if is_instance_valid(node):
+				node.queue_free()
 		var victim_a: Node = game.spawn_enemy("slime", hero.global_position + Vector2(78, -18), {})
 		var victim_b: Node = game.spawn_enemy("runner", hero.global_position + Vector2(-62, 46), {})
 		await get_tree().create_timer(0.25).timeout
@@ -117,8 +129,11 @@ func _capture_game() -> void:
 		await _shot("06_pause_inventory.png")
 		hud._close_pause()
 
-	# Босс
+	# Босс в конце маршрута, на своей арене.
 	if is_instance_valid(game):
+		game.player.global_position = game.boss_point + Vector2(-220, 0)
+		game.player.invuln = 0.0
+		game.player.hp = game.player.max_hp
 		game._start_boss()
 		await get_tree().create_timer(3.4).timeout
 		await _shot("07_boss.png")
@@ -168,6 +183,11 @@ func _capture_extra() -> void:
 	_current = game
 	get_tree().root.add_child(game)
 	await get_tree().create_timer(1.2).timeout
+	if is_instance_valid(game) and game.player != null:
+		# Подходим к первому святилищу: Клятвоносец охраняет Печать.
+		game.player.global_position = game.route_point_at(game.route_length * 0.22)
+		game.player.hp = game.player.max_hp
+		await get_tree().create_timer(1.1).timeout
 	var hud = game.hud
 	var guard := 0
 	while hud != null and is_instance_valid(hud) and GameState.pending_levelups > 0 and guard < 8:
@@ -175,7 +195,7 @@ func _capture_extra() -> void:
 		if hud._levelup_open:
 			hud._choose_upgrade(0)
 		await get_tree().create_timer(0.25).timeout
-	await get_tree().create_timer(0.5).timeout
+	await get_tree().create_timer(0.4).timeout
 	await _shot("12_location3_ascetic.png")
 	get_tree().paused = false
 	_free_current()
@@ -193,7 +213,7 @@ func _capture_caravan() -> void:
 	var caravan: Node = game.spawn_caravan()
 	await get_tree().create_timer(0.8).timeout
 	if caravan != null and is_instance_valid(caravan) and game.player != null and is_instance_valid(game.player):
-		game.player.global_position = caravan.global_position + Vector2(-300, 120)
+		game.player.global_position = game.clamp_to_level(caravan.global_position + Vector2(-280, 70), 44.0)
 		await get_tree().create_timer(1.1).timeout
 		caravan.shot_cd = 0.0
 		await get_tree().create_timer(0.22).timeout
@@ -201,6 +221,25 @@ func _capture_caravan() -> void:
 		caravan.take_damage(999999.0)
 		await get_tree().create_timer(0.8).timeout
 		await _shot("17_caravan_loot.png")
+	get_tree().paused = false
+	_free_current()
+	await get_tree().process_frame
+
+
+func _capture_camp() -> void:
+	_free_current()
+	GameState.start_run("knight")
+	GameState.start_location(0)
+	var game: Node = load("res://scenes/game.tscn").instantiate()
+	_current = game
+	get_tree().root.add_child(game)
+	await get_tree().create_timer(1.2).timeout
+	if is_instance_valid(game) and game.player != null:
+		var normal: Vector2 = game.route_normal_at(game.camp_s)
+		game.player.global_position = game.clamp_to_level(game.camp_point + normal * 96.0, 40.0)
+		game.player.hp = game.player.max_hp
+		await get_tree().create_timer(2.4).timeout
+		await _shot("18_route_camp.png")
 	get_tree().paused = false
 	_free_current()
 	await get_tree().process_frame

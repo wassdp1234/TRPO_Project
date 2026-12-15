@@ -80,8 +80,11 @@ func _physics_process(delta: float) -> void:
 		desired = dir.rotated(PI * 0.5) * 0.4
 	velocity = desired * speed
 	move_and_slide()
-	var arena := Rect2(Vector2(80, 80), game.arena_size - Vector2(160, 160))
-	global_position = global_position.clamp(arena.position, arena.end)
+	if game.has_method("clamp_to_level"):
+		global_position = game.clamp_to_level(global_position, radius * 0.5)
+	else:
+		var arena := Rect2(Vector2(80, 80), game.arena_size - Vector2(160, 160))
+		global_position = global_position.clamp(arena.position, arena.end)
 
 	if absf(dir.x) > 0.1:
 		sprite.flip_h = dir.x < 0.0
@@ -163,7 +166,10 @@ func _attack_summon() -> void:
 	for i in count:
 		var angle := TAU * float(i) / float(maxi(1, count)) + randf() * 0.4
 		var pos := global_position + Vector2.RIGHT.rotated(angle) * randf_range(110.0, 190.0)
-		pos = pos.clamp(Vector2(90, 90), game.arena_size - Vector2(90, 90))
+		if game.has_method("clamp_to_level"):
+			pos = game.clamp_to_level(pos, 44.0)
+		else:
+			pos = pos.clamp(Vector2(90, 90), game.arena_size - Vector2(90, 90))
 		game.spawn_enemy(str(types[i % types.size()]), pos, {"summoned": true})
 	Audio.sfx("gate", -10.0, 0.8, 0.02)
 	var player = game.player

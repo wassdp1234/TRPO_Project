@@ -1,5 +1,6 @@
 extends Node2D
-## Контроллер локации: арена, спавн врагов, цель, босс, награды и переходы.
+## Контроллер локации: маршрут от точки появления до логова Хранителя,
+## наполнение маршрута (отряды, привал, тайники, печати), босс и переходы.
 
 const PLAYER_SCENE := preload("res://scenes/player.tscn")
 const ENEMY_SCENE := preload("res://scenes/enemy.tscn")
@@ -12,14 +13,21 @@ const BLAST_SCENE := preload("res://scenes/blast.tscn")
 const SHOP_SCENE := preload("res://scenes/shop.tscn")
 const HUD_SCENE := preload("res://scenes/hud.tscn")
 const MELEE_ARC_SCRIPT := preload("res://scripts/melee_arc.gd")
+const CAMPFIRE_SCRIPT := preload("res://scripts/campfire.gd")
 
-const ARENA_SIZE := Vector2(2400, 1600)
+const DEFAULT_WORLD := Vector2(8400, 2400)
+const DEFAULT_CORRIDOR := 270.0
+const DEFAULT_ARENA_RADIUS := 460.0
+const ENCOUNTER_TRIGGER := 430.0
+const GATE_TRIGGER_FRAC := 0.62
 
-var arena_size := ARENA_SIZE
+var world_size := DEFAULT_WORLD
+var arena_size := DEFAULT_WORLD
 var location: Dictionary = {}
 var player: CharacterBody2D
 var hud: CanvasLayer
 var shop: Node2D
+var campfire: Node2D
 var boss: Node2D
 
 var enemies_root: Node2D
@@ -30,9 +38,22 @@ var props_root: Node2D
 var fx_root: Node2D
 var floor_node: Node2D
 
+## Маршрут локации: ломаная от точки появления до центра арены Хранителя.
+var route := PackedVector2Array()
+var route_cum := PackedFloat32Array()
+var route_length := 0.0
+var corridor_half := DEFAULT_CORRIDOR
+var arena_radius := DEFAULT_ARENA_RADIUS
+var spawn_point := Vector2.ZERO
+var boss_point := Vector2.ZERO
+var camp_s := 0.0
+var camp_point := Vector2.ZERO
+## План наполнения маршрута: привал, отряды, святилища Клятвоносцев.
+var plan: Array[Dictionary] = []
+var gate_hint_cd := 0.0
+
 var caravan_route := PackedVector2Array()
-var caravan_line: Line2D
-var caravan_cd := 7.0
+var caravan_cd := 6.0
 var active_caravan: Node2D
 
 var elapsed := 0.0
@@ -42,8 +63,6 @@ var goal_done := false
 var boss_active := false
 var boss_finished := false
 var game_over := false
-var spawn_cd := 1.4
-var elite_cd := 9.0
 var shake_amount := 0.0
 var rng := RandomNumberGenerator.new()
 
@@ -57,7 +76,7 @@ func _ready() -> void:
 		GameState.start_run("knight")
 	GameState.start_location(GameState.location_index)
 	location = GameState.get_location()
-	arena_size = ARENA_SIZE
+	_build_route()
 
 	enemies_root = $Enemies
 	caravans_root = $Caravans
@@ -67,12 +86,13 @@ func _ready() -> void:
 	fx_root = $FX
 	floor_node = $Floor
 
+	_build_level_plan()
 	_build_background()
-	floor_node.setup(arena_size, location.get("palette", {}), hash(str(location.get("id", "loc"))))
+	floor_node.setup(world_size, location.get("palette", {}), hash(str(location.get("id", "loc"))), route, corridor_half, arena_radius)
 	_build_props()
-	_spawn_player()
-	_spawn_shop()
+	_spawn_camp()
 	_spawn_world_loot()
+	_spawn_player()
 	_setup_caravans()
 	_spawn_ash()
 
@@ -98,12 +118,9 @@ func _process(delta: float) -> void:
 
 	if not boss_active and not goal_done:
 		elapsed += delta
-		_update_spawner(delta)
-		_update_elite_spawner(delta)
+		_update_plan()
 		_update_caravan_spawner(delta)
-		_check_goal()
-
-	if not boss_active and not goal_done:
+		_update_gate(delta)
 		hud.update_objective(_objective_text(), _objective_ratio())
 	_update_camera_shake(delta)
 
@@ -112,6 +129,142 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("interact") and shop != null and is_instance_valid(shop):
 		if shop.interact():
 			get_viewport().set_input_as_handled()
+
+
+## ---------------------------------------------------------------------------
+## МАРШРУТ ЛОКАЦИИ
+## ---------------------------------------------------------------------------
+
+func _build_route() -> void:
+	world_size = location.get("world", DEFAULT_WORLD)
+	arena_size = world_size
+	corridor_half = float(location.get("corridor", DEFAULT_CORRIDOR))
+	arena_radius = float(location.get("arena_radius", DEFAULT_ARENA_RADIUS))
+	route = PackedVector2Array()
+	var raw: Variant = location.get("route", [])
+	if raw is PackedVector2Array or raw is Array:
+		for p in raw:
+			route.append(Vector2(p))
+	if route.size() < 2:
+		route = PackedVector2Array([
+			Vector2(420, world_size.y * 0.5),
+			Vector2(world_size.x - 900, world_size.y * 0.5),
+		])
+	spawn_point = route[0]
+	boss_point = route[route.size() - 1]
+	route_cum = PackedFloat32Array()
+	route_cum.append(0.0)
+	route_length = 0.0
+	for i in range(1, route.size()):
+		route_length += route[i - 1].distance_to(route[i])
+		route_cum.append(route_length)
+
+
+func route_point_at(s: float) -> Vector2:
+	if route.is_empty():
+		return Vector2.ZERO
+	if route.size() == 1 or s <= 0.0:
+		return route[0]
+	if s >= route_length:
+		return route[route.size() - 1]
+	for i in range(1, route.size()):
+		if s <= route_cum[i]:
+			var seg := route_cum[i] - route_cum[i - 1]
+			var t := (s - route_cum[i - 1]) / maxf(0.001, seg)
+			return route[i - 1].lerp(route[i], t)
+	return route[route.size() - 1]
+
+
+func route_tangent_at(s: float) -> Vector2:
+	if route.size() < 2:
+		return Vector2.RIGHT
+	var clamped := clampf(s, 0.0, route_length - 0.01)
+	for i in range(1, route.size()):
+		if clamped <= route_cum[i]:
+			return (route[i] - route[i - 1]).normalized()
+	return (route[route.size() - 1] - route[route.size() - 2]).normalized()
+
+
+func route_normal_at(s: float) -> Vector2:
+	var tangent := route_tangent_at(s)
+	return Vector2(-tangent.y, tangent.x)
+
+
+## Ближайшая точка маршрута: возвращает s (пройденное расстояние), closest и dist.
+func route_project(pos: Vector2) -> Dictionary:
+	var best_dist := INF
+	var best_point := Vector2.ZERO
+	var best_s := 0.0
+	if route.is_empty():
+		return {"s": 0.0, "closest": pos, "dist": INF}
+	best_point = route[0]
+	for i in range(1, route.size()):
+		var a := route[i - 1]
+		var b := route[i]
+		var ab := b - a
+		var len2 := maxf(0.0001, ab.length_squared())
+		var t := clampf((pos - a).dot(ab) / len2, 0.0, 1.0)
+		var p := a + ab * t
+		var d := pos.distance_squared_to(p)
+		if d < best_dist:
+			best_dist = d
+			best_point = p
+			best_s = route_cum[i - 1] + sqrt(len2) * t
+	return {"s": best_s, "closest": best_point, "dist": sqrt(best_dist)}
+
+
+func route_progress_at(pos: Vector2) -> float:
+	if route_length <= 0.0:
+		return 0.0
+	return clampf(float(route_project(pos)["s"]) / route_length, 0.0, 1.0)
+
+
+func route_distance_at(pos: Vector2) -> float:
+	if route.is_empty():
+		return INF
+	return float(route_project(pos)["dist"])
+
+
+func _path_progress() -> float:
+	if player == null or not is_instance_valid(player):
+		return 0.0
+	return route_progress_at(player.global_position)
+
+
+func _route_side_point(s: float, lateral: float) -> Vector2:
+	var cs := clampf(s, 0.0, route_length)
+	return route_point_at(cs) + route_normal_at(cs) * lateral
+
+
+## Держит объект внутри коридора маршрута, а во время боя с боссом — на его арене.
+func clamp_to_level(pos: Vector2, margin: float = 18.0) -> Vector2:
+	if route.is_empty():
+		return pos
+	var arena_limit := maxf(60.0, arena_radius - margin)
+	if boss_active or boss_finished or goal_done:
+		var to_center := pos - boss_point
+		var d := to_center.length()
+		if d > arena_limit:
+			var dir := to_center.normalized() if d > 0.001 else Vector2.RIGHT
+			return boss_point + dir * arena_limit
+		return pos
+
+	var to_arena := pos - boss_point
+	if to_arena.length() <= arena_limit:
+		return pos
+
+	var proj := route_project(pos)
+	var closest: Vector2 = proj["closest"]
+	if float(proj["s"]) >= route_length - 1.0:
+		var dir2 := to_arena.normalized() if to_arena.length() > 0.001 else Vector2.RIGHT
+		return boss_point + dir2 * arena_limit
+
+	var lateral := pos - closest
+	var limit := maxf(24.0, corridor_half - margin)
+	if lateral.length() <= limit:
+		return pos
+	var ldir := lateral.normalized() if lateral.length() > 0.001 else Vector2.RIGHT
+	return closest + ldir * limit
 
 
 ## ---------------------------------------------------------------------------
@@ -135,7 +288,7 @@ func _build_background() -> void:
 	bg.texture = tex
 	bg.centered = false
 	bg.position = Vector2.ZERO
-	bg.scale = Vector2(arena_size.x / 32.0, arena_size.y / 256.0)
+	bg.scale = Vector2(world_size.x / 32.0, world_size.y / 256.0)
 
 
 func _build_props() -> void:
@@ -144,89 +297,152 @@ func _build_props() -> void:
 	var prop_names: Array = location.get("props", ["rock", "tree"])
 	var prop_rng := RandomNumberGenerator.new()
 	prop_rng.seed = hash(str(location.get("id", "loc"))) + 77
+
+	# 1. Дикая местность за пределами маршрута.
 	var positions: Array[Vector2] = []
-	var spawn_clear := arena_size * 0.5
-	var shop_clear := spawn_clear + Vector2(220, 170)
 	var attempts := 0
-	while positions.size() < 30 and attempts < 600:
+	while positions.size() < 78 and attempts < 4200:
 		attempts += 1
-		var pos := Vector2(prop_rng.randf_range(170.0, arena_size.x - 170.0), prop_rng.randf_range(170.0, arena_size.y - 170.0))
-		if pos.distance_to(spawn_clear) < 300.0:
+		var pos := Vector2(prop_rng.randf_range(150.0, world_size.x - 150.0), prop_rng.randf_range(150.0, world_size.y - 150.0))
+		if pos.distance_to(spawn_point) < corridor_half + 130.0:
 			continue
-		if pos.distance_to(shop_clear) < 150.0:
+		if pos.distance_to(boss_point) < arena_radius + 90.0:
+			continue
+		if route_distance_at(pos) < corridor_half + 82.0:
 			continue
 		var ok := true
 		for other in positions:
-			if pos.distance_to(other) < 120.0:
+			if pos.distance_to(other) < 105.0:
 				ok = false
 				break
 		if not ok:
 			continue
 		positions.append(pos)
+		var prop_name := str(prop_names[positions.size() % prop_names.size()])
+		_add_prop(prop_name, pos, prop_rng, accent, prop_name in ["rock", "crystal", "ruin"])
 
-		var prop_name: String = str(prop_names[positions.size() % prop_names.size()])
-		var path := "res://art/prop_%s.svg" % prop_name
-		if not ResourceLoader.exists(path):
+	# 2. Украшения у обочин дороги — без коллайдеров, чтобы не мешать движению.
+	var d := 300.0
+	var idx := 0
+	while d < route_length - 140.0:
+		var kind := str(prop_names[(idx + 2) % prop_names.size()])
+		if kind in ["tree", "bones", "crystal"]:
+			var side := -1.0 if idx % 2 == 0 else 1.0
+			var s := d + prop_rng.randf_range(-40.0, 40.0)
+			var lateral := side * (corridor_half - prop_rng.randf_range(46.0, 82.0))
+			var p := _route_side_point(s, lateral)
+			if p.distance_to(boss_point) > arena_radius + 30.0 and p.distance_to(spawn_point) > 190.0 and p.distance_to(camp_point) > 210.0:
+				_add_prop(kind, p, prop_rng, accent, false, 0.72)
+		d += 330.0
+		idx += 1
+
+
+func _add_prop(prop_name: String, pos: Vector2, prop_rng: RandomNumberGenerator, accent: Color, collider: bool, scale_mult: float = 1.0) -> void:
+	var path := "res://art/prop_%s.svg" % prop_name
+	if not ResourceLoader.exists(path):
+		return
+	var tex: Texture2D = load(path)
+	var scale_value := 1.0
+	match prop_name:
+		"tree":
+			scale_value = prop_rng.randf_range(1.35, 1.9)
+		"ruin":
+			scale_value = prop_rng.randf_range(1.1, 1.5)
+		"crystal":
+			scale_value = prop_rng.randf_range(0.9, 1.5)
+		"bones":
+			scale_value = prop_rng.randf_range(0.6, 0.95)
+		_:
+			scale_value = prop_rng.randf_range(0.8, 1.4)
+	scale_value *= scale_mult
+
+	var shadow := Sprite2D.new()
+	shadow.texture = tex
+	shadow.position = pos + Vector2(0, 10)
+	shadow.scale = Vector2(scale_value, scale_value * 0.38)
+	shadow.rotation = prop_rng.randf_range(0.0, TAU) if prop_name in ["rock", "bones"] else 0.0
+	shadow.modulate = Color(0, 0, 0, 0.3)
+	props_root.add_child(shadow)
+
+	var sprite := Sprite2D.new()
+	sprite.texture = tex
+	sprite.position = pos
+	sprite.scale = Vector2(scale_value, scale_value)
+	if prop_name in ["rock", "bones"]:
+		sprite.rotation = prop_rng.randf_range(0.0, TAU)
+	elif prop_name == "crystal":
+		sprite.rotation = prop_rng.randf_range(-0.12, 0.12)
+		sprite.modulate = accent.lerp(Color.WHITE, 0.55)
+	elif prop_name == "ruin":
+		sprite.modulate = Color(1, 1, 1).lerp(accent, 0.12)
+	props_root.add_child(sprite)
+
+	if collider and prop_name in ["rock", "crystal", "ruin"]:
+		var body := StaticBody2D.new()
+		body.position = pos
+		body.collision_layer = 8
+		body.collision_mask = 0
+		var shape := CollisionShape2D.new()
+		var circle := CircleShape2D.new()
+		circle.radius = 24.0 * scale_value
+		shape.shape = circle
+		body.add_child(shape)
+		props_root.add_child(body)
+
+
+func _build_level_plan() -> void:
+	plan.clear()
+	if route.is_empty():
+		return
+	var length := route_length
+	camp_s = length * 0.46
+	camp_point = _route_side_point(camp_s, 0.0)
+	var goal_type := str(location.get("goal_type", "route"))
+	plan.append({"kind": "camp", "s": camp_s, "offset": 0.0, "done": false})
+
+	if goal_type == "sigils":
+		var shrine_fracs := [0.27, 0.57, 0.80]
+		var shrine_offsets := [-95.0, 105.0, -110.0]
+		for i in shrine_fracs.size():
+			plan.append({
+				"kind": "shrine",
+				"s": length * float(shrine_fracs[i]),
+				"offset": shrine_offsets[i],
+				"index": i,
+				"done": false,
+			})
+
+	var pack_fracs := [0.09, 0.18, 0.27, 0.36, 0.56, 0.65, 0.74, 0.83, 0.92]
+	for i in pack_fracs.size():
+		var frac := float(pack_fracs[i])
+		if goal_type == "sigils" and (absf(frac - 0.27) < 0.02 or absf(frac - 0.56) < 0.02 or absf(frac - 0.80) < 0.06):
 			continue
-		var tex: Texture2D = load(path)
-		var scale_value := 1.0
-		match prop_name:
-			"tree":
-				scale_value = prop_rng.randf_range(1.35, 1.9)
-			"ruin":
-				scale_value = prop_rng.randf_range(1.1, 1.5)
-			"crystal":
-				scale_value = prop_rng.randf_range(0.9, 1.5)
-			"bones":
-				scale_value = prop_rng.randf_range(0.6, 0.95)
-			_:
-				scale_value = prop_rng.randf_range(0.8, 1.4)
+		var side := -1.0 if i % 2 == 0 else 1.0
+		plan.append({
+			"kind": "pack",
+			"s": length * frac,
+			"offset": side * rng.randf_range(30.0, 80.0),
+			"size": 3 + (1 if i >= 4 else 0),
+			"index": i,
+			"done": false,
+		})
 
-		var shadow := Sprite2D.new()
-		shadow.texture = tex
-		shadow.position = pos + Vector2(0, 10)
-		shadow.scale = Vector2(scale_value, scale_value * 0.38)
-		shadow.rotation = prop_rng.randf_range(0.0, TAU) if prop_name in ["rock", "bones"] else 0.0
-		shadow.modulate = Color(0, 0, 0, 0.3)
-		props_root.add_child(shadow)
-
-		var sprite := Sprite2D.new()
-		sprite.texture = tex
-		sprite.position = pos
-		sprite.scale = Vector2(scale_value, scale_value)
-		if prop_name in ["rock", "bones"]:
-			sprite.rotation = prop_rng.randf_range(0.0, TAU)
-		elif prop_name == "crystal":
-			sprite.rotation = prop_rng.randf_range(-0.12, 0.12)
-			sprite.modulate = accent.lerp(Color.WHITE, 0.55)
-		elif prop_name == "ruin":
-			sprite.modulate = Color(1, 1, 1).lerp(accent, 0.12)
-		props_root.add_child(sprite)
-
-		if prop_name in ["rock", "crystal", "ruin"]:
-			var body := StaticBody2D.new()
-			body.position = pos
-			body.collision_layer = 8
-			body.collision_mask = 0
-			var shape := CollisionShape2D.new()
-			var circle := CircleShape2D.new()
-			circle.radius = 24.0 * scale_value
-			shape.shape = circle
-			body.add_child(shape)
-			props_root.add_child(body)
+	plan.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["s"]) < float(b["s"]))
 
 
 func _spawn_player() -> void:
 	player = PLAYER_SCENE.instantiate()
-	player.position = arena_size * 0.5
+	player.position = spawn_point
 	add_child(player)
 	player.setup(self)
 	player.died.connect(_on_player_died)
 
 
-func _spawn_shop() -> void:
+func _spawn_camp() -> void:
+	if route.is_empty():
+		return
 	shop = SHOP_SCENE.instantiate()
-	shop.position = arena_size * 0.5 + Vector2(230, 170)
+	shop.position = _route_side_point(camp_s, 152.0)
 	add_child(shop)
 	var offers: Array[Dictionary] = []
 	for i in 2:
@@ -236,70 +452,70 @@ func _spawn_shop() -> void:
 		offers.append({"item_id": item_id, "rarity": rarity, "price": price, "bought": false})
 	shop.setup(self, offers, GameState.character_allows_shop())
 
+	campfire = CAMPFIRE_SCRIPT.new()
+	campfire.position = _route_side_point(camp_s, -150.0)
+	add_child(campfire)
+	campfire.setup(self)
+
 
 func _spawn_world_loot() -> void:
-	if not GameState.character_allows_world_loot():
+	if route.is_empty():
 		return
-	for i in 4:
-		var rarity := DB.roll_rarity(rng)
+	# Предметы-находки на обочинах — только для тех, кто их подбирает.
+	if GameState.character_allows_world_loot():
+		var item_fracs := [0.17, 0.36, 0.65, 0.82]
+		for i in item_fracs.size():
+			var side := -1.0 if i % 2 == 0 else 1.0
+			spawn_pickup({
+				"type": "item",
+				"pos": _route_side_point(route_length * float(item_fracs[i]), side * rng.randf_range(118.0, 168.0)),
+				"item_id": DB.random_item_id(rng),
+				"rarity": DB.roll_rarity(rng),
+				"source": "world",
+			})
+	# Лечебные искры и золото лежат вдоль маршрута для всех.
+	var heal_fracs := [0.24, 0.72]
+	for i in heal_fracs.size():
+		var side := 1.0 if i == 0 else -1.0
+		spawn_pickup({"type": "heal", "pos": _route_side_point(route_length * float(heal_fracs[i]), side * 128.0), "value": 18.0})
+	var gold_fracs := [0.07, 0.14, 0.22, 0.31, 0.52, 0.62, 0.76, 0.88]
+	for i in gold_fracs.size():
+		var side := -1.0 if i % 2 == 0 else 1.0
 		spawn_pickup({
-			"type": "item",
-			"pos": _ground_position(320.0, 980.0),
-			"item_id": DB.random_item_id(rng),
-			"rarity": rarity,
-			"source": "world",
+			"type": "gold",
+			"pos": _route_side_point(route_length * float(gold_fracs[i]), side * rng.randf_range(92.0, 172.0)),
+			"value": 4.0,
 		})
-	for i in 2:
-		spawn_pickup({"type": "heal", "pos": _ground_position(220.0, 700.0), "value": 18.0})
-	for i in 7:
-		spawn_pickup({"type": "gold", "pos": _ground_position(180.0, 800.0), "value": 4.0})
 
 
 func _is_marauder() -> bool:
 	return GameState.character_id == "scavenger"
 
 
-## Караваны — особая добыча Мародёра. Маршрут фиксирован для локации,
-## но стартовая точка каждого каравана выбирается случайно.
+## Караваны — особая добыча Мародёра: патрулируют дорогу туда-обратно.
 func _setup_caravans() -> void:
 	if not _is_marauder():
 		return
 	caravan_route = _build_caravan_route()
-	_draw_caravan_route()
-	caravan_cd = 7.0
+	caravan_cd = 6.0
 
 
 func _build_caravan_route() -> PackedVector2Array:
-	var center := arena_size * 0.5
-	var offsets := [
-		Vector2(-0.24, -0.16),
-		Vector2(0.02, -0.26),
-		Vector2(0.26, -0.12),
-		Vector2(0.24, 0.18),
-		Vector2(-0.10, 0.24),
-		Vector2(-0.26, 0.06),
-	]
-	var angle := float(GameState.location_index) * 0.5
 	var points := PackedVector2Array()
-	var margin := Vector2(170, 170)
-	for offset in offsets:
-		var point: Vector2 = center + (Vector2(offset) * arena_size).rotated(angle)
-		points.append(point.clamp(margin, arena_size - margin))
+	if route.size() < 2:
+		return points
+	var s0 := route_length * 0.14
+	var s1 := route_length * 0.90
+	var count := maxi(4, int((s1 - s0) / 300.0))
+	var forward := PackedVector2Array()
+	for i in count + 1:
+		var s := lerpf(s0, s1, float(i) / float(count))
+		forward.append(route_point_at(s))
+	for p in forward:
+		points.append(p)
+	for i in range(forward.size() - 2, 0, -1):
+		points.append(forward[i])
 	return points
-
-
-func _draw_caravan_route() -> void:
-	if caravan_line != null and is_instance_valid(caravan_line):
-		caravan_line.queue_free()
-	caravan_line = Line2D.new()
-	caravan_line.points = caravan_route
-	caravan_line.closed = true
-	caravan_line.width = 2.5
-	caravan_line.antialiased = true
-	var accent: Color = location.get("palette", {}).get("accent", UIKit.ACCENT)
-	caravan_line.default_color = Color(accent.r, accent.g, accent.b, 0.16)
-	caravan_line.z_index = -6
-	add_child(caravan_line)
 
 
 func _spawn_ash() -> void:
@@ -325,54 +541,107 @@ func _spawn_ash() -> void:
 	player.move_child(ash, 0)
 
 
-func _ground_position(min_dist: float, max_dist: float) -> Vector2:
-	var angle := rng.randf() * TAU
-	var dist := rng.randf_range(min_dist, max_dist)
-	return (player.global_position + Vector2.RIGHT.rotated(angle) * dist).clamp(Vector2(90, 90), arena_size - Vector2(90, 90))
-
-
 ## ---------------------------------------------------------------------------
-## СПАВН
+## НАПОЛНЕНИЕ МАРШРУТА
 ## ---------------------------------------------------------------------------
 
-func _update_spawner(delta: float) -> void:
-	spawn_cd -= delta
-	if spawn_cd > 0.0:
+func _update_plan() -> void:
+	if plan.is_empty() or player == null or not is_instance_valid(player):
 		return
-	var alive := _enemy_count()
-	if alive >= 42:
-		spawn_cd = 0.35
-		return
-	var count := 1 + int(elapsed / 38.0)
-	count = mini(count, 3)
+	var player_s: float = float(route_project(player.global_position)["s"])
+	for entry in plan:
+		if bool(entry.get("done", false)):
+			continue
+		if player_s < float(entry.get("s", 0.0)) - ENCOUNTER_TRIGGER:
+			continue
+		entry["done"] = true
+		_trigger_entry(entry)
+
+
+func _trigger_entry(entry: Dictionary) -> void:
+	match str(entry.get("kind", "")):
+		"camp":
+			if hud != null:
+				hud.toast("Привал: костёр лечит, в лавке — товар")
+		"pack":
+			_spawn_pack(entry)
+		"shrine":
+			_spawn_shrine(entry)
+
+
+func _pick_pool_enemy(pool: Array, progress: float, used: Dictionary, prefer_new: bool = false) -> String:
+	var options: Array = []
+	var total := 0.0
+	for entry in pool:
+		if progress * 90.0 >= float(entry.get("after", 0.0)):
+			var type_id := str(entry.get("type", "slime"))
+			var weight := float(entry.get("weight", 1.0))
+			if prefer_new and int(used.get(type_id, 0)) == 0:
+				weight *= 2.5
+			options.append([type_id, weight])
+			total += weight
+	if options.is_empty():
+		return str(pool[0].get("type", "slime"))
+	var roll := rng.randf() * total
+	for option in options:
+		roll -= float(option[1])
+		if roll <= 0.0:
+			return str(option[0])
+	return str(options[options.size() - 1][0])
+
+
+func _spawn_pack(entry: Dictionary) -> void:
+	var s := float(entry.get("s", 0.0))
+	var center := _route_side_point(s, float(entry.get("offset", 0.0)))
 	var pool: Array = location.get("enemy_pool", [])
 	if pool.is_empty():
 		pool = [{"type": "slime", "after": 0.0, "weight": 1.0}]
+	var count := int(entry.get("size", 3))
+	var progress := s / maxf(1.0, route_length)
+	var used := {}
 	for i in count:
-		var type_id := _pick_weighted_enemy(pool)
-		spawn_enemy(type_id, _spawn_position(), {})
-	spawn_cd = maxf(0.48, 1.75 - elapsed * 0.013)
+		var type_id := _pick_pool_enemy(pool, progress, used, i == 0)
+		used[type_id] = int(used.get(type_id, 0)) + 1
+		var ang := TAU * float(i) / float(count) + rng.randf_range(-0.3, 0.3)
+		var pos := clamp_to_level(center + Vector2.RIGHT.rotated(ang) * rng.randf_range(48.0, 118.0), 34.0)
+		spawn_enemy(type_id, pos, {})
+	var accent: Color = location.get("palette", {}).get("accent", UIKit.ACCENT)
+	spawn_blast(center, 74.0, Color(accent.r, accent.g, accent.b, 0.55), 0.4)
 
 
-func _update_elite_spawner(delta: float) -> void:
-	if str(location.get("goal_type", "")) != "sigils":
-		return
-	if not needs_sigils():
-		return
-	elite_cd -= delta
-	if elite_cd > 0.0:
-		return
-	elite_cd = 15.0
-	var active_elites := 0
-	for node in get_tree().get_nodes_in_group("enemies"):
-		if is_instance_valid(node) and bool(node.get("elite")):
-			active_elites += 1
-	if active_elites >= 2:
-		return
-	var pos := _spawn_position()
-	spawn_enemy("elite", pos, {})
-	hud.toast("Клятвоносец вышел на охоту")
+func _spawn_shrine(entry: Dictionary) -> void:
+	var s := float(entry.get("s", 0.0))
+	var center := _route_side_point(s, float(entry.get("offset", 0.0)))
+	spawn_enemy("elite", clamp_to_level(center, 36.0), {})
+	var pool: Array = location.get("enemy_pool", [])
+	for i in 2:
+		var ang := rng.randf() * TAU
+		var pos := clamp_to_level(center + Vector2.RIGHT.rotated(ang) * rng.randf_range(66.0, 124.0), 34.0)
+		spawn_enemy(_pick_pool_enemy(pool, s / maxf(1.0, route_length), {}, false), pos, {})
+	spawn_blast(center, 96.0, Color(0.85, 0.7, 1.0), 0.5)
+	if hud != null:
+		hud.toast("Клятвоносец охраняет Печать обета")
 
+
+func _packs_triggered() -> int:
+	var count := 0
+	for entry in plan:
+		if str(entry.get("kind", "")) in ["pack", "shrine"] and bool(entry.get("done", false)):
+			count += 1
+	return count
+
+
+func _total_packs() -> int:
+	var count := 0
+	for entry in plan:
+		if str(entry.get("kind", "")) in ["pack", "shrine"]:
+			count += 1
+	return count
+
+
+## ---------------------------------------------------------------------------
+## КАРАВАНЫ
+## ---------------------------------------------------------------------------
 
 func _update_caravan_spawner(delta: float) -> void:
 	if not _is_marauder():
@@ -389,10 +658,10 @@ func _update_caravan_spawner(delta: float) -> void:
 
 ## Создаёт караван на маршруте. Используется и игрой, и dev-снимками.
 func spawn_caravan() -> Node2D:
+	if route.is_empty():
+		return null
 	if caravan_route.is_empty():
 		caravan_route = _build_caravan_route()
-		if _is_marauder():
-			_draw_caravan_route()
 	var cfg: Dictionary = DB.CARAVAN
 	var index := GameState.location_index
 	var lm: Dictionary = location.get("mods", {})
@@ -423,11 +692,22 @@ func spawn_caravan() -> Node2D:
 func _rotated_caravan_route() -> PackedVector2Array:
 	var result := PackedVector2Array()
 	var count := caravan_route.size()
-	if count == 0:
+	if count == 0 or route.is_empty():
 		return result
-	var start := rng.randi_range(0, count - 1)
+	var player_s := 0.0
+	if player != null and is_instance_valid(player):
+		player_s = float(route_project(player.global_position)["s"])
+	var ahead_s := clampf(player_s + 560.0, route_length * 0.14, route_length * 0.90)
+	var target := route_point_at(ahead_s)
+	var best_i := 0
+	var best_d := INF
 	for i in count:
-		result.append(caravan_route[(start + i) % count])
+		var d := caravan_route[i].distance_squared_to(target)
+		if d < best_d:
+			best_d = d
+			best_i = i
+	for i in count:
+		result.append(caravan_route[(best_i + i) % count])
 	return result
 
 
@@ -447,40 +727,20 @@ func _clear_caravans() -> void:
 	active_caravan = null
 	if hud != null:
 		hud.hide_caravan_tracker()
-	if caravan_line != null and is_instance_valid(caravan_line):
-		caravan_line.queue_free()
-		caravan_line = null
 
 
-func _pick_weighted_enemy(pool: Array) -> String:
-	var options: Array = []
-	var total := 0.0
-	for entry in pool:
-		if elapsed >= float(entry.get("after", 0.0)):
-			options.append(entry)
-			total += float(entry.get("weight", 1.0))
-	if options.is_empty():
-		return str(pool[0].get("type", "slime"))
-	var roll := rng.randf() * total
-	for entry in options:
-		roll -= float(entry.get("weight", 1.0))
-		if roll <= 0.0:
-			return str(entry.get("type", "slime"))
-	return str(options[options.size() - 1].get("type", "slime"))
-
-
-func _spawn_position() -> Vector2:
-	var angle := rng.randf() * TAU
-	var dist := rng.randf_range(470.0, 660.0)
-	return (player.global_position + Vector2.RIGHT.rotated(angle) * dist).clamp(Vector2(80, 80), arena_size - Vector2(80, 80))
+func _enemy_power() -> float:
+	if boss_active:
+		return 1.5
+	return 1.0 + _path_progress() * 0.55 + minf(elapsed, 200.0) / 500.0
 
 
 func spawn_enemy(type_id: String, pos: Vector2, opts: Dictionary = {}) -> Node2D:
 	var base := DB.enemy(type_id).duplicate(true)
 	var lm: Dictionary = location.get("mods", {})
-	var time_scale := 1.0 + minf(elapsed, 140.0) / 160.0
-	base["hp"] = float(base.get("hp", 20.0)) * time_scale * float(lm.get("enemy_hp_mult", 1.0))
-	base["damage"] = float(base.get("damage", 5.0)) * (1.0 + minf(elapsed, 160.0) / 260.0) * float(lm.get("enemy_damage_mult", 1.0))
+	var power := _enemy_power()
+	base["hp"] = float(base.get("hp", 20.0)) * power * float(lm.get("enemy_hp_mult", 1.0))
+	base["damage"] = float(base.get("damage", 5.0)) * (0.85 + 0.35 * power) * float(lm.get("enemy_damage_mult", 1.0))
 	base["speed"] = float(base.get("speed", 60.0)) * float(lm.get("enemy_speed_mult", 1.0))
 	for key in opts.keys():
 		base[key] = opts[key]
@@ -500,45 +760,60 @@ func _enemy_count() -> int:
 
 
 ## ---------------------------------------------------------------------------
-## ЦЕЛЬ И БОСС
+## ЦЕЛЬ, ВРАТА И БОСС
 ## ---------------------------------------------------------------------------
 
 func _objective_text() -> String:
-	match str(location.get("goal_type", "timer")):
-		"timer":
-			var remaining := maxf(0.0, float(location.get("goal_value", 75.0)) - elapsed)
-			return "ВРАТА ЧЕРЕЗ %02d:%02d" % [int(remaining) / 60, int(remaining) % 60]
+	var progress := int(round(_path_progress() * 100.0))
+	match str(location.get("goal_type", "route")):
 		"kills":
-			return "ВРАГИ: %d / %d" % [kills, int(location.get("goal_value", 26.0))]
+			var need_kills := int(location.get("goal_value", 20.0))
+			return "ПУТЬ %d%%  ·  ВРАТА: %d / %d" % [progress, mini(kills, need_kills), need_kills]
 		"sigils":
-			return "ПЕЧАТИ: %d / %d" % [sigils, int(location.get("goal_value", 3.0))]
-	return ""
+			return "ПУТЬ %d%%  ·  ПЕЧАТИ: %d / %d" % [progress, mini(sigils, int(location.get("goal_value", 3.0))), int(location.get("goal_value", 3.0))]
+	return "ПУТЬ К ВРАТАМ: %d%%" % progress
 
 
 func _objective_ratio() -> float:
-	match str(location.get("goal_type", "timer")):
-		"timer":
-			return clampf(elapsed / maxf(1.0, float(location.get("goal_value", 75.0))), 0.0, 1.0)
+	return clampf(_path_progress(), 0.0, 1.0)
+
+
+func _gate_unlocked() -> bool:
+	match str(location.get("goal_type", "route")):
 		"kills":
-			return clampf(float(kills) / maxf(1.0, float(location.get("goal_value", 26.0))), 0.0, 1.0)
+			if kills >= int(location.get("goal_value", 20.0)):
+				return true
+			return _packs_triggered() >= _total_packs() and _enemy_count() == 0
 		"sigils":
-			return clampf(float(sigils) / maxf(1.0, float(location.get("goal_value", 3.0))), 0.0, 1.0)
-	return 0.0
+			return sigils >= int(location.get("goal_value", 3.0))
+	return true
 
 
-func _check_goal() -> void:
-	if goal_done:
+func _update_gate(delta: float) -> void:
+	gate_hint_cd = maxf(0.0, gate_hint_cd - delta)
+	if goal_done or boss_active or game_over or player == null or not is_instance_valid(player):
 		return
-	var done := false
-	match str(location.get("goal_type", "timer")):
-		"timer":
-			done = elapsed >= float(location.get("goal_value", 75.0))
-		"kills":
-			done = kills >= int(location.get("goal_value", 26.0))
-		"sigils":
-			done = sigils >= int(location.get("goal_value", 3.0))
-	if done:
+	if player.global_position.distance_to(boss_point) > arena_radius * GATE_TRIGGER_FRAC:
+		return
+	if _gate_unlocked():
 		_complete_goal()
+		return
+	if gate_hint_cd > 0.0:
+		return
+	gate_hint_cd = 2.6
+	match str(location.get("goal_type", "route")):
+		"kills":
+			if hud != null:
+				hud.toast("Врата заряжаются: убито %d из %d" % [kills, int(location.get("goal_value", 20.0))])
+		"sigils":
+			if hud != null:
+				hud.toast("Врата скованы печатями: собрано %d из %d" % [sigils, int(location.get("goal_value", 3.0))])
+
+
+## Служебная проверка цели (используется подбором печатей и тестами).
+func _check_goal() -> void:
+	if hud != null and not goal_done and not boss_active:
+		hud.update_objective(_objective_text(), _objective_ratio())
 
 
 func _complete_goal() -> void:
@@ -548,13 +823,14 @@ func _complete_goal() -> void:
 	Audio.sfx("gate", -5.0)
 	var accent: Color = location.get("palette", {}).get("accent", UIKit.ACCENT)
 	hud.update_objective("ВРАТА ОТКРЫТЫ", 1.0)
-	hud.banner("ВРАТА ОТКРЫТЫ", "Хранитель проснулся. Приготовься.", accent)
+	hud.banner("ВРАТА ОТКРЫТЫ", "Хранитель пробудился. Приготовься.", accent)
 	hud.toast("Передышка: здоровье частично восстановлено")
 	if player != null and is_instance_valid(player):
 		player.heal(player.max_hp * 0.3)
 	_clear_caravans()
 	_clear_enemies()
-	await get_tree().create_timer(3.4).timeout
+	_clear_projectiles()
+	await get_tree().create_timer(2.2).timeout
 	if not is_inside_tree() or game_over:
 		return
 	_start_boss()
@@ -568,8 +844,9 @@ func _start_boss() -> void:
 	hud.boss_intro(boss_cfg)
 	Audio.play_music("boss", 0.7)
 	hud.hide_objective()
-	var spawn_dir := Vector2(0.86, 0.51).normalized()
-	var boss_pos := (player.global_position + spawn_dir * 250.0).clamp(Vector2(140, 140), arena_size - Vector2(140, 140))
+	var away := boss_point - player.global_position
+	var dir := away.normalized() if away.length() > 1.0 else Vector2.RIGHT
+	var boss_pos := clamp_to_level(boss_point + dir * 240.0, 96.0)
 	boss = BOSS_SCENE.instantiate()
 	boss.position = boss_pos
 	add_child(boss)
@@ -577,6 +854,35 @@ func _start_boss() -> void:
 	hud.show_boss_bar(boss_cfg.name, boss_cfg.hp, boss_cfg.subtitle)
 	Audio.sfx("roar", -3.0)
 	shake(14.0)
+
+
+## Точка, к которой ведёт экранный указатель: печать, Клятвоносец или врата.
+func navigation_target() -> Dictionary:
+	if boss_active or goal_done or game_over or route.is_empty():
+		return {}
+	if str(location.get("goal_type", "")) == "sigils" and sigils < int(location.get("goal_value", 3.0)):
+		var best_pos := Vector2.ZERO
+		var best_dist := INF
+		var found := false
+		if player != null and is_instance_valid(player):
+			for node in get_tree().get_nodes_in_group("enemies"):
+				if is_instance_valid(node) and bool(node.get("elite")) and not node.is_in_group("boss"):
+					var d: float = player.global_position.distance_squared_to(node.global_position)
+					if d < best_dist:
+						best_dist = d
+						best_pos = node.global_position
+						found = true
+			if pickups_root != null:
+				for node in pickups_root.get_children():
+					if is_instance_valid(node) and str(node.get("kind")) == "sigil":
+						var d2: float = player.global_position.distance_squared_to(node.global_position)
+						if d2 < best_dist:
+							best_dist = d2
+							best_pos = node.global_position
+							found = true
+		if found:
+			return {"pos": best_pos, "label": "ПЕЧАТЬ"}
+	return {"pos": boss_point, "label": "ВРАТА"}
 
 
 func update_boss_hp(hp: float, max_hp: float) -> void:
@@ -596,7 +902,7 @@ func on_boss_defeated(dead_boss: Node2D) -> void:
 	boss_finished = true
 	boss_active = false
 	game_over = true
-	var pos := dead_boss.global_position if is_instance_valid(dead_boss) else arena_size * 0.5
+	var pos := dead_boss.global_position if is_instance_valid(dead_boss) else boss_point
 	var index := GameState.location_index
 	var is_last := index >= DB.LOCATIONS.size() - 1
 	var ash_reward := 20 + index * 20 + (100 if is_last else 0)
@@ -644,9 +950,6 @@ func needs_sigils() -> bool:
 func on_enemy_killed(_enemy: Node) -> void:
 	kills += 1
 	GameState.total_kills += 1
-	if str(location.get("goal_type", "")) == "kills" and not goal_done:
-		if kills >= int(location.get("goal_value", 26)):
-			_complete_goal()
 
 
 func on_player_hurt() -> void:

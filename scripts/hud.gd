@@ -18,6 +18,8 @@ var _objective_label: Label
 var _objective_bar: ProgressBar
 var _objective_panel: PanelContainer
 var _caravan_label: Label
+var _guide: Control
+var _guide_script: Script = preload("res://scripts/nav_arrow.gd")
 var _location_label: Label
 var _gold_label: Label
 var _items_label: Label
@@ -144,6 +146,11 @@ func _build_main() -> void:
 	_place(_caravan_label, 0.5, 0, 0.5, 0, -220, 120, 220, 141)
 	_caravan_label.visible = false
 	_root.add_child(_caravan_label)
+
+	# --- Указатель цели за краем экрана ---
+	_guide = _guide_script.new()
+	_guide.visible = false
+	_root.add_child(_guide)
 
 	# --- Правый верх: локация, золото, предметы ---
 	var right := UIKit.panel(UIKit.PANEL, UIKit.BORDER, 8)
@@ -386,6 +393,51 @@ func update_hp(current: float, maximum: float) -> void:
 
 func _on_health_changed(current: float, maximum: float) -> void:
 	update_hp(current, maximum)
+
+
+## Ведёт игрока к вратам или Печати, когда цель за пределами экрана.
+func _process(_delta: float) -> void:
+	if _guide == null:
+		return
+	if game == null or not is_instance_valid(game) or _levelup_open or _pause_open or _death_open or _victory_open or _intro_open or _settings_open:
+		_guide.visible = false
+		return
+	if bool(game.get("game_over")) or bool(game.get("boss_active")) or bool(game.get("goal_done")):
+		_guide.visible = false
+		return
+	if not game.has_method("navigation_target"):
+		_guide.visible = false
+		return
+	var target: Dictionary = game.navigation_target()
+	var hero = game.get("player")
+	if target.is_empty() or hero == null or not is_instance_valid(hero) or not hero.alive:
+		_guide.visible = false
+		return
+	var vp := _root.size
+	if vp.x < 20.0 or vp.y < 20.0:
+		_guide.visible = false
+		return
+	var world_pos: Vector2 = target.get("pos", Vector2.ZERO)
+	var canvas_xf: Transform2D = game.get_viewport().get_canvas_transform()
+	var screen: Vector2 = canvas_xf * world_pos
+	var margin_x := 120.0
+	var margin_y := 120.0
+	if screen.x > margin_x and screen.x < vp.x - margin_x and screen.y > margin_y and screen.y < vp.y - margin_y:
+		_guide.visible = false
+		return
+	var center := vp * 0.5
+	var dir := screen - center
+	dir = dir.normalized() if dir.length() > 1.0 else Vector2.RIGHT
+	var radii := center - Vector2(104.0, 128.0)
+	var tx := radii.x / maxf(0.001, absf(dir.x)) if absf(dir.x) > 0.001 else INF
+	var ty := radii.y / maxf(0.001, absf(dir.y)) if absf(dir.y) > 0.001 else INF
+	var edge_pos := center + dir * minf(tx, ty)
+	_guide.visible = true
+	_guide.position = edge_pos - _guide.size * 0.5
+	_guide.set("angle", dir.angle())
+	_guide.set("label", str(target.get("label", "ЦЕЛЬ")))
+	_guide.set("distance", hero.global_position.distance_to(world_pos) / 24.0)
+	_guide.queue_redraw()
 
 
 func _on_xp_changed(current: int, need: int) -> void:
@@ -775,7 +827,7 @@ func _refresh_pause() -> void:
 	if not GameState.character_allows_items():
 		_restriction_label.text = "Аскет не использует предметы — они обращаются в опыт."
 	elif GameState.character_id == "scavenger":
-		_restriction_label.text = "Мародёр не покупает и не подбирает найденное: только выбитое из врагов."
+		_restriction_label.text = "Мародёр не покупает и не подбирает найденное: его товар — груз караванов."
 	else:
 		_restriction_label.text = "Скрафтить можно два предмета одной редкости (обычные или редкие)."
 

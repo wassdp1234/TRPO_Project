@@ -45,10 +45,11 @@ func setup(game_ref: Node) -> void:
 	max_hp = float(GameState.stats.get("max_hp", 100.0))
 	stats = GameState.stats.duplicate(true)
 	hp = max_hp
+	var world: Vector2 = game.world_size if "world_size" in game else game.arena_size
 	camera.limit_left = 0
 	camera.limit_top = 0
-	camera.limit_right = int(game.arena_size.x)
-	camera.limit_bottom = int(game.arena_size.y)
+	camera.limit_right = int(world.x)
+	camera.limit_bottom = int(world.y)
 	camera.position_smoothing_enabled = true
 	camera.position_smoothing_speed = 8.0
 	health_changed.emit(hp, max_hp)
@@ -98,8 +99,11 @@ func _physics_process(delta: float) -> void:
 		velocity = input * speed
 	move_and_slide()
 
-	var arena := Rect2(Vector2(50, 50), game.arena_size - Vector2(100, 100))
-	global_position = global_position.clamp(arena.position, arena.end)
+	if game.has_method("clamp_to_level"):
+		global_position = game.clamp_to_level(global_position, 30.0)
+	else:
+		var arena := Rect2(Vector2(50, 50), game.arena_size - Vector2(100, 100))
+		global_position = global_position.clamp(arena.position, arena.end)
 
 	_update_aim()
 	_attack()

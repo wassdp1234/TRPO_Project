@@ -22,6 +22,7 @@ func _ready() -> void:
 	await _capture_scene("res://scenes/location_select.tscn", "03_location_select.png", 0.6)
 	await _capture_game()
 	await _capture_extra()
+	await _capture_caravan()
 	await _capture_ending()
 	print("Скриншоты сохранены в ", OUT_DIR)
 	get_tree().quit()
@@ -176,6 +177,30 @@ func _capture_extra() -> void:
 		await get_tree().create_timer(0.25).timeout
 	await get_tree().create_timer(0.5).timeout
 	await _shot("12_location3_ascetic.png")
+	get_tree().paused = false
+	_free_current()
+	await get_tree().process_frame
+
+
+func _capture_caravan() -> void:
+	_free_current()
+	GameState.start_run("scavenger")
+	GameState.start_location(0)
+	var game: Node = load("res://scenes/game.tscn").instantiate()
+	_current = game
+	get_tree().root.add_child(game)
+	await get_tree().create_timer(1.4).timeout
+	var caravan: Node = game.spawn_caravan()
+	await get_tree().create_timer(0.8).timeout
+	if caravan != null and is_instance_valid(caravan) and game.player != null and is_instance_valid(game.player):
+		game.player.global_position = caravan.global_position + Vector2(-300, 120)
+		await get_tree().create_timer(1.1).timeout
+		caravan.shot_cd = 0.0
+		await get_tree().create_timer(0.22).timeout
+		await _shot("16_caravan.png")
+		caravan.take_damage(999999.0)
+		await get_tree().create_timer(0.8).timeout
+		await _shot("17_caravan_loot.png")
 	get_tree().paused = false
 	_free_current()
 	await get_tree().process_frame

@@ -204,7 +204,7 @@ func _melee_attack() -> void:
 
 func _enemies_in_radius(radius: float) -> Array:
 	var result: Array = []
-	for node in get_tree().get_nodes_in_group("enemies"):
+	for node in get_tree().get_nodes_in_group("targetable"):
 		if not is_instance_valid(node):
 			continue
 		if node.has_method("is_targetable") and not node.is_targetable():
@@ -220,7 +220,7 @@ func _enemies_in_radius(radius: float) -> Array:
 func _nearest_enemy(max_range: float) -> Node2D:
 	var best: Node2D = null
 	var best_dist := max_range * max_range
-	for node in get_tree().get_nodes_in_group("enemies"):
+	for node in get_tree().get_nodes_in_group("targetable"):
 		if not is_instance_valid(node):
 			continue
 		if node.has_method("is_targetable") and not node.is_targetable():

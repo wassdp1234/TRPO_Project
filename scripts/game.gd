@@ -3,6 +3,7 @@ extends Node2D
 
 const PLAYER_SCENE := preload("res://scenes/player.tscn")
 const ENEMY_SCENE := preload("res://scenes/enemy.tscn")
+const CARAVAN_SCENE := preload("res://scenes/caravan.tscn")
 const BOSS_SCENE := preload("res://scenes/boss.tscn")
 const PROJECTILE_SCENE := preload("res://scenes/projectile.tscn")
 const PICKUP_SCENE := preload("res://scenes/pickup.tscn")
@@ -22,11 +23,17 @@ var shop: Node2D
 var boss: Node2D
 
 var enemies_root: Node2D
+var caravans_root: Node2D
 var pickups_root: Node2D
 var projectiles_root: Node2D
 var props_root: Node2D
 var fx_root: Node2D
 var floor_node: Node2D
+
+var caravan_route := PackedVector2Array()
+var caravan_line: Line2D
+var caravan_cd := 7.0
+var active_caravan: Node2D
 
 var elapsed := 0.0
 var kills := 0
@@ -53,6 +60,7 @@ func _ready() -> void:
 	arena_size = ARENA_SIZE
 
 	enemies_root = $Enemies
+	caravans_root = $Caravans
 	pickups_root = $Pickups
 	projectiles_root = $Projectiles
 	props_root = $Props
@@ -65,6 +73,7 @@ func _ready() -> void:
 	_spawn_player()
 	_spawn_shop()
 	_spawn_world_loot()
+	_setup_caravans()
 	_spawn_ash()
 
 	hud = HUD_SCENE.instantiate()
@@ -91,6 +100,7 @@ func _process(delta: float) -> void:
 		elapsed += delta
 		_update_spawner(delta)
 		_update_elite_spawner(delta)
+		_update_caravan_spawner(delta)
 		_check_goal()
 
 	if not boss_active and not goal_done:
@@ -245,6 +255,53 @@ func _spawn_world_loot() -> void:
 		spawn_pickup({"type": "gold", "pos": _ground_position(180.0, 800.0), "value": 4.0})
 
 
+func _is_marauder() -> bool:
+	return GameState.character_id == "scavenger"
+
+
+## Караваны — особая добыча Мародёра. Маршрут фиксирован для локации,
+## но стартовая точка каждого каравана выбирается случайно.
+func _setup_caravans() -> void:
+	if not _is_marauder():
+		return
+	caravan_route = _build_caravan_route()
+	_draw_caravan_route()
+	caravan_cd = 7.0
+
+
+func _build_caravan_route() -> PackedVector2Array:
+	var center := arena_size * 0.5
+	var offsets := [
+		Vector2(-0.24, -0.16),
+		Vector2(0.02, -0.26),
+		Vector2(0.26, -0.12),
+		Vector2(0.24, 0.18),
+		Vector2(-0.10, 0.24),
+		Vector2(-0.26, 0.06),
+	]
+	var angle := float(GameState.location_index) * 0.5
+	var points := PackedVector2Array()
+	var margin := Vector2(170, 170)
+	for offset in offsets:
+		var point: Vector2 = center + (Vector2(offset) * arena_size).rotated(angle)
+		points.append(point.clamp(margin, arena_size - margin))
+	return points
+
+
+func _draw_caravan_route() -> void:
+	if caravan_line != null and is_instance_valid(caravan_line):
+		caravan_line.queue_free()
+	caravan_line = Line2D.new()
+	caravan_line.points = caravan_route
+	caravan_line.closed = true
+	caravan_line.width = 2.5
+	caravan_line.antialiased = true
+	var accent: Color = location.get("palette", {}).get("accent", UIKit.ACCENT)
+	caravan_line.default_color = Color(accent.r, accent.g, accent.b, 0.16)
+	caravan_line.z_index = -6
+	add_child(caravan_line)
+
+
 func _spawn_ash() -> void:
 	var palette: Dictionary = location.get("palette", {})
 	var accent: Color = palette.get("accent", UIKit.ACCENT)
@@ -315,6 +372,84 @@ func _update_elite_spawner(delta: float) -> void:
 	var pos := _spawn_position()
 	spawn_enemy("elite", pos, {})
 	hud.toast("Клятвоносец вышел на охоту")
+
+
+func _update_caravan_spawner(delta: float) -> void:
+	if not _is_marauder():
+		return
+	if active_caravan != null and is_instance_valid(active_caravan) and bool(active_caravan.get("alive")):
+		return
+	active_caravan = null
+	caravan_cd -= delta
+	if caravan_cd > 0.0:
+		return
+	spawn_caravan()
+	caravan_cd = rng.randf_range(18.0, 24.0)
+
+
+## Создаёт караван на маршруте. Используется и игрой, и dev-снимками.
+func spawn_caravan() -> Node2D:
+	if caravan_route.is_empty():
+		caravan_route = _build_caravan_route()
+		if _is_marauder():
+			_draw_caravan_route()
+	var cfg: Dictionary = DB.CARAVAN
+	var index := GameState.location_index
+	var lm: Dictionary = location.get("mods", {})
+	var hp := float(cfg.get("hp", 200.0)) + float(index) * float(cfg.get("hp_per_location", 80.0))
+	hp *= float(lm.get("enemy_hp_mult", 1.0))
+	var speed := float(cfg.get("speed", 76.0)) * float(lm.get("enemy_speed_mult", 1.0))
+	var damage := float(cfg.get("damage", 8.0)) * (1.0 + float(index) * 0.15)
+	damage *= float(lm.get("enemy_damage_mult", 1.0))
+
+	var caravan: Node2D = CARAVAN_SCENE.instantiate()
+	caravans_root.add_child(caravan)
+	caravan.setup({
+		"route": _rotated_caravan_route(),
+		"hp": hp,
+		"speed": speed,
+		"damage": damage,
+		"shot_cooldown": float(cfg.get("shot_cooldown", 2.7)),
+		"range": float(cfg.get("range", 660.0)),
+		"radius": float(cfg.get("radius", 30.0)),
+	}, self)
+	active_caravan = caravan
+	if hud != null:
+		hud.show_caravan_tracker()
+		hud.toast("Караван вышел на маршрут — уничтожьте его и заберите товар")
+	return caravan
+
+
+func _rotated_caravan_route() -> PackedVector2Array:
+	var result := PackedVector2Array()
+	var count := caravan_route.size()
+	if count == 0:
+		return result
+	var start := rng.randi_range(0, count - 1)
+	for i in count:
+		result.append(caravan_route[(start + i) % count])
+	return result
+
+
+func on_caravan_destroyed(caravan: Node) -> void:
+	if caravan == active_caravan:
+		active_caravan = null
+	caravan_cd = rng.randf_range(17.0, 23.0)
+	if hud != null:
+		hud.hide_caravan_tracker()
+		hud.toast("Караван разграблен — подберите товар")
+
+
+func _clear_caravans() -> void:
+	for node in get_tree().get_nodes_in_group("caravans"):
+		if is_instance_valid(node):
+			node.queue_free()
+	active_caravan = null
+	if hud != null:
+		hud.hide_caravan_tracker()
+	if caravan_line != null and is_instance_valid(caravan_line):
+		caravan_line.queue_free()
+		caravan_line = null
 
 
 func _pick_weighted_enemy(pool: Array) -> String:
@@ -417,6 +552,7 @@ func _complete_goal() -> void:
 	hud.toast("Передышка: здоровье частично восстановлено")
 	if player != null and is_instance_valid(player):
 		player.heal(player.max_hp * 0.3)
+	_clear_caravans()
 	_clear_enemies()
 	await get_tree().create_timer(3.4).timeout
 	if not is_inside_tree() or game_over:

@@ -16,6 +16,7 @@ func _ready() -> void:
 	_test_upgrades()
 	_test_upgrade_filters()
 	await _test_melee()
+	await _test_caravan()
 	_test_meta()
 	_test_persistence()
 	_test_settings_and_controls()
@@ -44,7 +45,9 @@ func _test_characters() -> void:
 	print("-- Персонажи и предметы --")
 	GameState.start_run("scavenger")
 	_check(GameState.add_item("fang", 0, "world") == 0, "Мародёр не берёт находки")
-	_check(GameState.add_item("fang", 0, "drop") == 1, "Мародёр берёт лут с врагов")
+	_check(GameState.add_item("fang", 0, "drop") == 0, "Мародёр не получает предметы с врагов")
+	_check(not GameState.character_allows_enemy_drops(), "Дроп предметов с врагов отключён")
+	_check(GameState.add_item("fang", 0, "caravan") == 1, "Мародёр берёт товар из каравана")
 	_check(not GameState.character_allows_shop(), "Мародёру закрыта лавка")
 
 	GameState.start_run("ascetic")
@@ -113,6 +116,72 @@ func _test_melee() -> void:
 	game.queue_free()
 	GameState.abandon_run()
 	await get_tree().process_frame
+
+
+func _test_caravan() -> void:
+	print("-- Караваны Мародёра --")
+	GameState.start_run("scavenger")
+	GameState.start_location(0)
+	var game: Node = load("res://scenes/game.tscn").instantiate()
+	add_child(game)
+	game.spawn_cd = 999.0
+	await get_tree().create_timer(1.0).timeout
+	_check(game.caravans_root != null, "Узел караванов создан")
+	_check(game.caravan_line != null and is_instance_valid(game.caravan_line), "Маршрут каравана отрисован")
+
+	var caravan: Node = game.spawn_caravan()
+	_check(caravan != null and is_instance_valid(caravan), "Караван появился")
+	if caravan == null or not is_instance_valid(caravan):
+		game.queue_free()
+		GameState.abandon_run()
+		return
+	_check(bool(game.hud.get("_caravan_label").visible), "HUD показывает караван")
+	var start_pos: Vector2 = caravan.global_position
+	await get_tree().create_timer(1.5).timeout
+	_check(caravan.global_position.distance_to(start_pos) > 20.0, "Караван движется по маршруту")
+
+	var hp_before := float(caravan.hp)
+	caravan.global_position = game.player.global_position + Vector2(130, 0)
+	game.spawn_projectile({
+		"pos": game.player.global_position + Vector2(24, 0),
+		"dir": Vector2.RIGHT,
+		"team": "player",
+		"damage": 25.0,
+		"speed": 720.0,
+		"radius": 8.0,
+		"ttl": 2.0,
+	})
+	await get_tree().create_timer(0.35).timeout
+	_check(float(caravan.hp) < hp_before, "Снаряд игрока попадает в караван")
+
+	caravan.global_position = game.player.global_position + Vector2(300, 0)
+	caravan.shot_cd = 0.0
+	await get_tree().create_timer(0.4).timeout
+	var shots := 0
+	for node in game.projectiles_root.get_children():
+		if str(node.get("team")) == "enemy":
+			shots += 1
+	_check(shots >= 3, "Караван стреляет веером (снарядов: %d)" % shots)
+
+	var before := _caravan_item_count(game)
+	caravan.take_damage(99999.0)
+	await get_tree().create_timer(0.7).timeout
+	var after := _caravan_item_count(game)
+	_check(after - before >= 2, "Караван высыпает предметы (найдено: %d)" % (after - before))
+	_check(not bool(game.hud.get("_caravan_label").visible), "HUD скрывает трекер после грабежа")
+
+	game.queue_free()
+	GameState.abandon_run()
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+
+func _caravan_item_count(game: Node) -> int:
+	var count := 0
+	for node in game.pickups_root.get_children():
+		if str(node.get("kind")) == "item" and str(node.get("source")) == "caravan":
+			count += 1
+	return count
 
 
 func _test_meta() -> void:

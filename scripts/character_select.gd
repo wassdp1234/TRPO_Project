@@ -122,7 +122,7 @@ func _make_card(cfg: Dictionary) -> Control:
 
 func _mods_text(mods: Dictionary) -> String:
 	var parts: Array[String] = []
-	var order := ["max_hp", "damage_pct", "speed_pct", "attack_speed_pct", "crit", "loot_bonus", "xp_pct", "upgrade_mult"]
+	var order := ["max_hp", "damage_pct", "speed_pct", "attack_speed_pct", "crit", "loot_bonus", "gold_pct", "xp_pct", "upgrade_mult"]
 	for key in order:
 		if not mods.has(key):
 			continue
@@ -134,6 +134,8 @@ func _mods_text(mods: Dictionary) -> String:
 				parts.append("%+.0f%% крит" % (value * 100.0))
 			"loot_bonus":
 				parts.append("%+.0f%% лут" % (value * 100.0))
+			"gold_pct":
+				parts.append("%+.0f%% золота" % value)
 			"xp_pct":
 				parts.append("%+.0f%% опыт" % value)
 			"upgrade_mult":

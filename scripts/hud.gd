@@ -17,6 +17,7 @@ var _xp_bar: ProgressBar
 var _objective_label: Label
 var _objective_bar: ProgressBar
 var _objective_panel: PanelContainer
+var _caravan_label: Label
 var _location_label: Label
 var _gold_label: Label
 var _items_label: Label
@@ -136,6 +137,13 @@ func _build_main() -> void:
 	ov.add_child(_objective_label)
 	_objective_bar = UIKit.bar(UIKit.ACCENT, 8.0)
 	ov.add_child(_objective_bar)
+
+	_caravan_label = UIKit.label("КАРАВАН НА МАРШРУТЕ", 11, UIKit.GOLD, HORIZONTAL_ALIGNMENT_CENTER)
+	_caravan_label.add_theme_constant_override("outline_size", 4)
+	_caravan_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	_place(_caravan_label, 0.5, 0, 0.5, 0, -220, 120, 220, 141)
+	_caravan_label.visible = false
+	_root.add_child(_caravan_label)
 
 	# --- Правый верх: локация, золото, предметы ---
 	var right := UIKit.panel(UIKit.PANEL, UIKit.BORDER, 8)
@@ -436,6 +444,16 @@ func show_objective() -> void:
 		_objective_panel.visible = true
 
 
+func show_caravan_tracker() -> void:
+	if _caravan_label != null:
+		_caravan_label.visible = true
+
+
+func hide_caravan_tracker() -> void:
+	if _caravan_label != null:
+		_caravan_label.visible = false
+
+
 func banner(title_text: String, subtitle: String, color: Color = UIKit.ACCENT) -> void:
 	_banner_title.text = title_text
 	_banner_title.add_theme_color_override("font_color", color)
@@ -708,7 +726,10 @@ func _refresh_pause() -> void:
 	rows.append(["Броня", "%.1f" % float(st.get("armor", 0.0))])
 	rows.append(["Бонус опыта", "+%.0f%%" % float(st.get("xp_pct", 0.0))])
 	rows.append(["Бонус золота", "+%.0f%%" % float(st.get("gold_pct", 0.0))])
-	rows.append(["Шанс лута", "%.0f%%" % (float(st.get("loot_chance", 0.0)) * 100.0)])
+	if GameState.character_id == "scavenger":
+		rows.append(["Добыча", "караваны"])
+	else:
+		rows.append(["Шанс лута", "%.0f%%" % (float(st.get("loot_chance", 0.0)) * 100.0)])
 	rows.append(["Радиус подбора", "%.0f" % float(st.get("magnet", 0.0))])
 	_clear(_stats_grid)
 	for row in rows:
@@ -724,7 +745,13 @@ func _refresh_pause() -> void:
 	var views := GameState.inventory_views()
 	_items_title.text = "ПРЕДМЕТЫ  %d / %d" % [views.size(), GameState.MAX_ITEMS]
 	if views.is_empty():
-		var empty := UIKit.label("Инвентарь пуст.\nПредметы выпадают из врагов, лежат в локации и продаются в лавке.", 13, UIKit.MUTED)
+		var empty_text := "Инвентарь пуст.\nПредметы выпадают из врагов, лежат в локации и продаются в лавке."
+		match GameState.character_id:
+			"scavenger":
+				empty_text = "Инвентарь пуст.\nУничтожайте караваны — их груз станет вашими предметами."
+			"ascetic":
+				empty_text = "Инвентарь недоступен.\nАскет обращает найденные предметы в опыт."
+		var empty := UIKit.label(empty_text, 13, UIKit.MUTED)
 		empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_items_box.add_child(empty)
 	for view in views:

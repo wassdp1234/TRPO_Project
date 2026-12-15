@@ -319,7 +319,7 @@ func add_item(item_id: String, rarity: int, source: String) -> int:
 		add_xp(8.0 + rarity * 10.0)
 		message.emit("Аскет обращает предмет в опыт")
 		return 2
-	if character_id == "scavenger" and (source == "world" or source == "shop"):
+	if character_id == "scavenger" and (source == "world" or source == "shop" or source == "drop"):
 		return 0
 	if items.size() >= MAX_ITEMS:
 		add_gold(20.0)
@@ -375,6 +375,11 @@ func character_allows_shop() -> bool:
 
 func character_allows_world_loot() -> bool:
 	return character_id != "ascetic" and character_id != "scavenger"
+
+
+## Мародёр не выбивает предметы из обычных врагов: его добыча — караваны.
+func character_allows_enemy_drops() -> bool:
+	return character_id != "scavenger"
 
 
 ## ---------------------------------------------------------------------------

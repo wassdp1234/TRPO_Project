@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="96" viewBox="0 0 128 96">
+  <defs>
+    <linearGradient id="wood" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#9c6a3c"/>
+      <stop offset="1" stop-color="#4e3322"/>
+    </linearGradient>
+    <linearGradient id="canopy" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#e6c98c"/>
+      <stop offset="0.55" stop-color="#b98a58"/>
+      <stop offset="1" stop-color="#6f4730"/>
+    </linearGradient>
+    <linearGradient id="metal" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#b8aea0"/>
+      <stop offset="1" stop-color="#554a40"/>
+    </linearGradient>
+  </defs>
+
+  <ellipse cx="64" cy="88" rx="48" ry="7" fill="#000000" opacity="0.35"/>
+
+  <g stroke="#1b1310" stroke-width="2">
+    <circle cx="36" cy="78" r="13" fill="#2c2320"/>
+    <circle cx="36" cy="78" r="5.5" fill="#8a6038"/>
+    <path d="M36 68 L36 88 M26 78 L46 78" stroke="#5a4028" stroke-width="1.5"/>
+    <circle cx="96" cy="78" r="13" fill="#2c2320"/>
+    <circle cx="96" cy="78" r="5.5" fill="#8a6038"/>
+    <path d="M96 68 L96 88 M86 78 L106 78" stroke="#5a4028" stroke-width="1.5"/>
+
+    <path d="M18 44 L110 44 L106 76 L22 76 Z" fill="url(#wood)"/>
+    <path d="M22 50 L106 50 M24 58 L104 58 M26 66 L102 66" stroke="#3a2518" stroke-width="1.4" opacity="0.8"/>
+    <path d="M32 44 L30 76 M58 44 L57 76 M84 44 L85 76" stroke="#2f1e14" stroke-width="1.2" opacity="0.6"/>
+
+    <path d="M26 46 Q28 18 64 14 Q100 18 102 46 Z" fill="url(#canopy)"/>
+    <path d="M42 44 Q44 24 58 17 L60 44 Z" fill="#7d4b35" opacity="0.65"/>
+    <path d="M70 16 Q86 22 92 44 L78 44 Z" fill="#7d4b35" opacity="0.55"/>
+    <path d="M26 46 Q64 54 102 46" fill="none" stroke="#e8c987" stroke-width="2" opacity="0.6"/>
+
+    <path d="M88 52 L104 52 L104 68 L88 68 Z" fill="#6f4a2a"/>
+    <path d="M88 58 L104 58 M96 52 L96 68" stroke="#3b2617" stroke-width="1.4"/>
+    <circle cx="92" cy="64" r="2.2" fill="#f0c65c"/>
+    <circle cx="99" cy="62" r="2.2" fill="#f0c65c"/>
+
+    <circle cx="64" cy="36" r="10" fill="url(#metal)"/>
+    <circle cx="64" cy="36" r="5.5" fill="#2d2824"/>
+    <circle cx="64" cy="36" r="2.4" fill="#f0b04a"/>
+    <path d="M64 26 L64 22" stroke="#1b1310" stroke-width="3" stroke-linecap="round"/>
+
+    <path d="M108 44 L108 22" stroke="#2a201a" stroke-width="3" stroke-linecap="round"/>
+    <path d="M108 22 L124 27 L108 32 Z" fill="#7b5bd6" stroke="#2a1e46" stroke-width="1.5"/>
+  </g>
+
+  <path d="M22 72 L106 72" stroke="#f0c65c" stroke-width="1.5" opacity="0.35"/>
+</svg>

@@ -26,6 +26,7 @@ var collision: CollisionShape2D
 func _ready() -> void:
 	add_to_group("enemies")
 	add_to_group("boss")
+	add_to_group("targetable")
 	sprite = $Sprite
 	collision = $Collision
 

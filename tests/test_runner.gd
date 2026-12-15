@@ -323,7 +323,11 @@ func test_game_state_character_item_rules() -> void:
 	_eq(GameState.add_item("fang", 0, "world"), 0, "Мародёр не берёт находки из мира")
 	_eq(GameState.add_item("fang", 0, "shop"), 0, "Мародёр не берёт предметы из лавки")
 	_eq(GameState.items.size(), 0, "У Мародёра инвентарь пуст")
-	_eq(GameState.add_item("fang", 0, "drop"), 1, "Мародёр берёт лут с врагов")
+	_eq(GameState.add_item("fang", 0, "drop"), 0, "Мародёр не получает предметы с врагов")
+	_eq(GameState.items.size(), 0, "Дроп с врагов не попал в инвентарь Мародёра")
+	_ok(not GameState.character_allows_enemy_drops(), "Дроп предметов с врагов отключён")
+	_eq(GameState.add_item("fang", 0, "caravan"), 1, "Мародёр берёт товар из каравана")
+	_eq(GameState.items.size(), 1, "Товар каравана попал в инвентарь Мародёра")
 	_ok(not GameState.character_allows_shop(), "Мародёру закрыта лавка")
 	_ok(not GameState.character_allows_world_loot(), "Мародёру закрыт мировой лут")
 

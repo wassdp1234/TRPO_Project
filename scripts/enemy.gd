@@ -32,6 +32,7 @@ var collision: CollisionShape2D
 
 func _ready() -> void:
 	add_to_group("enemies")
+	add_to_group("targetable")
 	sprite = $Sprite
 	collision = $Collision
 
@@ -206,17 +207,18 @@ func _drop_loot() -> void:
 	if elite and game.needs_sigils():
 		game.spawn_pickup({"type": "sigil", "pos": global_position + Vector2(0, -20)})
 
-	var chance := float(GameState.stats.get("loot_chance", 0.05))
-	if elite:
-		chance = 1.0
-	if randf() < chance:
-		var rarity := DB.roll_rarity(GameState.rng)
+	if GameState.character_allows_enemy_drops():
+		var chance := float(GameState.stats.get("loot_chance", 0.05))
 		if elite:
-			rarity = maxi(rarity, 1)
-		game.spawn_pickup({
-			"type": "item",
-			"pos": global_position + Vector2(randf_range(-10, 10), -26),
-			"item_id": DB.random_item_id(GameState.rng),
-			"rarity": rarity,
-			"source": "drop",
-		})
+			chance = 1.0
+		if randf() < chance:
+			var rarity := DB.roll_rarity(GameState.rng)
+			if elite:
+				rarity = maxi(rarity, 1)
+			game.spawn_pickup({
+				"type": "item",
+				"pos": global_position + Vector2(randf_range(-10, 10), -26),
+				"item_id": DB.random_item_id(GameState.rng),
+				"rarity": rarity,
+				"source": "drop",
+			})

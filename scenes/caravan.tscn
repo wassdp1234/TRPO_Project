@@ -1,0 +1,21 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://scripts/caravan.gd" id="1_caravan"]
+[ext_resource type="Script" path="res://scripts/caravan_bar.gd" id="2_bar"]
+
+[sub_resource type="CircleShape2D" id="CircleShape2D_caravan"]
+radius = 30.0
+
+[node name="Caravan" type="CharacterBody2D"]
+collision_layer = 2
+collision_mask = 0
+motion_mode = 1
+script = ExtResource("1_caravan")
+
+[node name="Sprite" type="Sprite2D" parent="."]
+
+[node name="Bar" type="Node2D" parent="."]
+script = ExtResource("2_bar")
+
+[node name="Collision" type="CollisionShape2D" parent="."]
+shape = SubResource("CircleShape2D_caravan")

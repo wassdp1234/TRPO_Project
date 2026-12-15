@@ -67,7 +67,7 @@ func _on_body_entered(body: Node) -> void:
 	if hit_ids.has(id):
 		return
 	if team == "player":
-		if not body.is_in_group("enemies") or not body.has_method("take_damage"):
+		if not body.is_in_group("targetable") or not body.has_method("take_damage"):
 			return
 		hit_ids[id] = true
 		body.take_damage(damage, crit, vel.normalized())

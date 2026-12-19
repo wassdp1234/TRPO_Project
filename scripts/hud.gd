@@ -2,12 +2,44 @@ extends CanvasLayer
 ## Боевой HUD, экраны паузы/инвентаря, выбора улучшений, смерти и победы.
 
 const CROSSHAIR_SCRIPT := preload("res://scripts/crosshair.gd")
+const SCREEN_FX_SHADER := """
+shader_type canvas_item;
+uniform float vignette : hint_range(0.0, 1.0) = 0.5;
+uniform float grain : hint_range(0.0, 0.2) = 0.05;
+uniform float hurt : hint_range(0.0, 1.0) = 0.0;
+uniform float low_hp : hint_range(0.0, 1.0) = 0.0;
+
+float hash(vec2 p) {
+	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+vec4 over(vec4 dst, vec4 src) {
+	float a = src.a + dst.a * (1.0 - src.a);
+	vec3 rgb = (src.rgb * src.a + dst.rgb * dst.a * (1.0 - src.a)) / max(a, 0.0001);
+	return vec4(rgb, a);
+}
+void fragment() {
+	vec2 c = UV - 0.5;
+	float d = length(c * vec2(1.18, 1.0));
+	vec4 acc = vec4(0.0);
+	acc = over(acc, vec4(0.015, 0.01, 0.045, smoothstep(0.42, 1.02, d) * vignette));
+	acc = over(acc, vec4(0.05, 0.04, 0.15, smoothstep(0.32, 0.0, UV.y) * 0.22));
+	acc = over(acc, vec4(0.14, 0.06, 0.03, smoothstep(0.62, 1.0, UV.y) * 0.15));
+	float red = clamp(hurt * 0.62 + low_hp * 0.42, 0.0, 1.0) * smoothstep(0.26, 0.86, d);
+	acc = over(acc, vec4(0.82, 0.06, 0.08, clamp(red, 0.0, 0.86)));
+	float n = hash(floor(UV * vec2(960.0, 540.0)) + floor(TIME * 22.0));
+	acc = over(acc, vec4(vec3(step(0.5, n)), abs(n - 0.5) * 2.0 * grain));
+	COLOR = acc;
+}
+"""
 
 var game: Node
 
 var _root: Control
 var _crosshair: Control
 var _vignette: ColorRect
+var _screen_fx: ColorRect
+var _screen_mat: ShaderMaterial
+var _hurt_tween: Tween
 
 var _char_label: Label
 var _hp_label: Label
@@ -130,6 +162,18 @@ func _build_main() -> void:
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	UIKit.set_full_rect(_root)
 	add_child(_root)
+
+	# --- Экранный эффект: виньетка, зерно плёнки, красные края при ранении ---
+	var fx_shader := Shader.new()
+	fx_shader.code = SCREEN_FX_SHADER
+	_screen_mat = ShaderMaterial.new()
+	_screen_mat.shader = fx_shader
+	_screen_fx = ColorRect.new()
+	_screen_fx.color = Color.WHITE
+	_screen_fx.material = _screen_mat
+	_screen_fx.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UIKit.set_full_rect(_screen_fx)
+	_root.add_child(_screen_fx)
 
 	# --- Левый верх: персонаж, HP, опыт ---
 	var left := UIKit.panel(UIKit.PANEL, UIKit.BORDER, 8)
@@ -731,6 +775,7 @@ func _update_skill_label() -> void:
 
 func _process(_delta: float) -> void:
 	_update_skill_label()
+	_update_screen_fx()
 	if _guide == null:
 		return
 	if game == null or not is_instance_valid(game) or _levelup_open or _pause_open or _death_open or _victory_open or _intro_open or _settings_open or _shop_open or _choice_open:
@@ -874,11 +919,33 @@ func toast(text: String) -> void:
 	_toast_tween.tween_callback(func(): _toast_panel.visible = false)
 
 
+func _update_screen_fx() -> void:
+	if _screen_mat == null:
+		return
+	var low := 0.0
+	var hero = null
+	if game != null and is_instance_valid(game):
+		hero = game.player
+	if hero != null and is_instance_valid(hero) and hero.alive and float(hero.max_hp) > 0.0:
+		var ratio := float(hero.hp) / float(hero.max_hp)
+		if ratio < 0.35 and not _death_open and not _victory_open and not _intro_open:
+			var pulse := 0.5 + 0.5 * sin(float(Time.get_ticks_msec()) * 0.006)
+			low = lerpf(0.25, 0.85, pulse) * (1.0 - ratio / 0.35 * 0.5)
+	_screen_mat.set_shader_parameter("low_hp", clampf(low, 0.0, 1.0))
+
+
 func flash_damage() -> void:
-	_vignette.color.a = 0.26
+	_vignette.color.a = 0.14
 	var tw := create_tween()
 	tw.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
 	tw.tween_property(_vignette, "color:a", 0.0, 0.45)
+	if _screen_mat != null:
+		_screen_mat.set_shader_parameter("hurt", 1.0)
+		if _hurt_tween != null and _hurt_tween.is_valid():
+			_hurt_tween.kill()
+		_hurt_tween = create_tween()
+		_hurt_tween.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+		_hurt_tween.tween_method(func(v: float): _screen_mat.set_shader_parameter("hurt", v), 1.0, 0.0, 0.5).set_ease(Tween.EASE_OUT)
 
 
 func show_boss_bar(name_text: String, max_hp: float, subtitle: String = "") -> void:

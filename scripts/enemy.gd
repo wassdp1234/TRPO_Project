@@ -59,6 +59,7 @@ var gatekeeper := false
 
 var sprite: Sprite2D
 var collision: CollisionShape2D
+var squash_tween: Tween
 
 
 func _ready() -> void:
@@ -156,6 +157,8 @@ func _draw() -> void:
 
 func _physics_process(delta: float) -> void:
 	if not alive or game == null:
+		return
+	if float(game.get("freeze_t")) > 0.0:
 		return
 	var player = game.player
 	if player == null or not is_instance_valid(player) or not player.alive:
@@ -280,16 +283,31 @@ func _spawn_arrow(dir: Vector2, dmg: float, scale_r: float) -> void:
 	})
 
 
+func _play_squash(strength: float) -> void:
+	if sprite == null:
+		return
+	if squash_tween != null and squash_tween.is_valid():
+		squash_tween.kill()
+	sprite.scale = Vector2(display_scale * (1.0 + strength), display_scale * (1.0 - strength * 0.75))
+	squash_tween = create_tween()
+	squash_tween.tween_property(sprite, "scale", Vector2(display_scale, display_scale), 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
 func take_damage(amount: float, crit: bool = false, _dir: Vector2 = Vector2.ZERO) -> void:
 	if not alive:
 		return
 	hp -= amount
 	GameState.total_damage += amount
 	flash = 0.09
+	_play_squash(0.22 if crit else 0.13)
 	if game != null:
 		var offset := Vector2(randf_range(-8, 8), -radius - 16.0 + randf_range(-4, 4))
 		var color := Color(1.0, 0.9, 0.4) if crit else Color(1.0, 0.95, 0.9)
 		game.spawn_damage_number(global_position + offset, "%d" % int(round(amount)), color, 22 if crit else 16, crit)
+		game.spawn_burst(global_position, Color(1.0, 0.82, 0.38) if crit else Color(1.0, 0.9, 0.75), 5 if crit else 3, 150.0, 0.55, 0.28, Vector2(0, 140))
+		game.hitstop(0.04 if crit else 0.016)
+		if crit:
+			game.camera_kick(0.014)
 		Audio.sfx("hit", -13.0, randf_range(0.9, 1.15), 0.03)
 		var player = game.player
 		if player != null and is_instance_valid(player):
@@ -309,10 +327,20 @@ func _die() -> void:
 		game.on_enemy_killed(self)
 		_drop_loot()
 		game.spawn_death_fx(global_position, radius, elite)
+		var tint: Color = config.get("tint", Color(1, 1, 1))
+		var body_col := Color(0.86, 0.62, 0.42).lerp(tint, 0.55)
+		game.spawn_burst(global_position, body_col, 14 if (elite or gatekeeper) else 8, 240.0 if (elite or gatekeeper) else 180.0, 1.1 if (elite or gatekeeper) else 0.72, 0.5)
+		if elite or gatekeeper:
+			game.hitstop(0.05)
+			game.camera_kick(0.02)
 		# Бомбист взрывается при гибели.
 		if explode_radius > 0.0:
 			game.spawn_blast(global_position, explode_radius, Color(1.0, 0.55, 0.2), 0.38)
+			game.spawn_burst(global_position, Color(1.0, 0.55, 0.2), 22, 300.0, 1.25, 0.55, Vector2(0, 120))
+			game.spawn_burst(global_position, Color(0.4, 0.36, 0.34, 0.7), 10, 110.0, 1.7, 0.85, Vector2(0, -50))
 			game.shake(6.0)
+			game.camera_kick(0.03)
+			game.hitstop(0.04)
 			Audio.sfx("explosion", -9.0, 0.95, 0.04)
 			var player = game.player
 			if player != null and is_instance_valid(player) and player.alive:

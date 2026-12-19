@@ -68,7 +68,11 @@ func _die() -> void:
 		if kind == "barrel":
 			game.spawn_blast(global_position, 165.0, Color(1.0, 0.55, 0.22), 0.42)
 			game.spawn_blast(global_position, 92.0, Color(1.0, 0.9, 0.6), 0.25)
+			game.spawn_burst(global_position, Color(1.0, 0.55, 0.25), 26, 360.0, 1.3, 0.6, Vector2(0, 120))
+			game.spawn_burst(global_position, Color(0.35, 0.32, 0.3, 0.7), 12, 120.0, 1.9, 0.9, Vector2(0, -40))
 			game.shake(9.0)
+			game.camera_kick(0.04)
+			game.hitstop(0.05)
 			Audio.sfx("explosion", -7.0, 0.9, 0.04)
 			if game.has_method("damage_enemies_in_radius"):
 				game.damage_enemies_in_radius(global_position, 155.0, 48.0, get_instance_id())
@@ -78,6 +82,8 @@ func _die() -> void:
 					player.take_damage(16.0)
 		else:
 			game.spawn_death_fx(global_position, radius, false)
+			game.spawn_burst(global_position, Color(0.62, 0.43, 0.26), 14, 220.0, 0.9, 0.5, Vector2(0, 160))
+			game.hitstop(0.02)
 			if game.has_method("spawn_crate_loot"):
 				game.spawn_crate_loot(global_position)
 			Audio.sfx("gate", -12.0, 1.4, 0.03)

@@ -22,6 +22,8 @@ var accent := Color(1.0, 0.84, 0.42)
 var glow := Color(1.0, 0.6, 0.3)
 var title_label: Label
 var hint_label: Label
+var light_node: PointLight2D
+var light_base_energy := 0.6
 
 
 func _ready() -> void:
@@ -52,6 +54,40 @@ func setup(cfg: Dictionary, game_ref: Node) -> void:
 	hint_label.size = Vector2(300, 22)
 	hint_label.visible = false
 	add_child(hint_label)
+
+	# Мягкий цветной свет вокруг места интереса.
+	if game != null and is_instance_valid(game) and game.has_method("make_light"):
+		var light_col := accent
+		var light_energy := 0.55
+		var light_radius := 330.0
+		var light_flicker := 0.08
+		match kind:
+			"chest":
+				light_col = accent.lerp(Color(1.0, 0.82, 0.45), 0.5)
+				light_radius = 290.0
+				light_flicker = 0.1
+			"spring":
+				light_col = Color(0.4, 0.85, 1.0)
+				light_radius = 350.0
+				light_flicker = 0.07
+			"camp":
+				light_col = Color(1.0, 0.62, 0.32)
+				light_radius = 390.0
+				light_flicker = 0.12
+			"altar":
+				light_col = Color(1.0, 0.35, 0.45)
+				light_radius = 400.0
+				light_energy = 0.7
+				light_flicker = 0.22
+			"fork":
+				light_col = accent.lerp(Color(1.0, 0.85, 0.55), 0.4)
+				light_radius = 320.0
+				light_flicker = 0.06
+			_:
+				light_col = glow
+				light_energy = 0.68
+		light_base_energy = light_energy
+		light_node = game.make_light(self, Vector2(0, -34), light_col, light_energy, light_radius, light_flicker, 5.0 if kind == "altar" else 3.0)
 	queue_redraw()
 
 
@@ -141,6 +177,9 @@ func _process(delta: float) -> void:
 				hint_label.add_theme_color_override("font_color", Color(1.0, 0.86, 0.5))
 	if title_label != null:
 		title_label.modulate.a = 0.45 if used else 1.0
+	if light_node != null:
+		var k := 0.15 if used else (1.5 if active else (1.15 if kind == "altar" else 1.0))
+		light_node.base_energy = light_base_energy * k
 	queue_redraw()
 
 

@@ -26,6 +26,7 @@ var dash_dir := Vector2.RIGHT
 
 var sprite: Sprite2D
 var collision: CollisionShape2D
+var squash_tween: Tween
 
 
 func _ready() -> void:
@@ -69,6 +70,8 @@ func _attack_list() -> Array:
 
 func _physics_process(delta: float) -> void:
 	if not alive or game == null:
+		return
+	if float(game.get("freeze_t")) > 0.0:
 		return
 	flash = maxf(0.0, flash - delta)
 	contact_cd = maxf(0.0, contact_cd - delta)
@@ -298,16 +301,31 @@ func _attack_cross() -> void:
 			await get_tree().create_timer(0.28).timeout
 
 
+func _play_squash(strength: float) -> void:
+	if sprite == null:
+		return
+	if squash_tween != null and squash_tween.is_valid():
+		squash_tween.kill()
+	sprite.scale = Vector2(display_scale * (1.0 + strength), display_scale * (1.0 - strength * 0.7))
+	squash_tween = create_tween()
+	squash_tween.tween_property(sprite, "scale", Vector2(display_scale, display_scale), 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
 func take_damage(amount: float, crit: bool = false, _dir: Vector2 = Vector2.ZERO) -> void:
 	if not alive:
 		return
 	hp -= amount
 	GameState.total_damage += amount
 	flash = 0.09
+	_play_squash(0.07 if crit else 0.035)
 	if game != null:
 		var offset := Vector2(randf_range(-22, 22), randf_range(-50, -20))
 		var dcolor := Color(1.0, 0.85, 0.3) if crit else Color(1.0, 0.95, 0.9)
 		game.spawn_damage_number(global_position + offset, "%d" % int(round(amount)), dcolor, 26 if crit else 20, crit)
+		game.spawn_burst(global_position + Vector2(randf_range(-18, 18), randf_range(-24, 10)), Color(1.0, 0.82, 0.38) if crit else color, 6 if crit else 4, 190.0, 0.75, 0.32, Vector2(0, 120))
+		game.hitstop(0.03 if crit else 0.012)
+		if crit:
+			game.camera_kick(0.012)
 		game.update_boss_hp(maxf(0.0, hp), max_hp)
 		var player = game.player
 		if player != null and is_instance_valid(player):

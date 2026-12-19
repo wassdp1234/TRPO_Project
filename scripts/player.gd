@@ -77,6 +77,8 @@ func setup(game_ref: Node) -> void:
 func _physics_process(delta: float) -> void:
 	if not alive:
 		return
+	if game != null and is_instance_valid(game) and float(game.get("freeze_t")) > 0.0:
+		return
 	attack_cd = maxf(0.0, attack_cd - delta)
 	dash_cd = maxf(0.0, dash_cd - delta)
 	dash_time = maxf(0.0, dash_time - delta)
@@ -103,6 +105,7 @@ func _physics_process(delta: float) -> void:
 		Audio.sfx("dash", -7.0)
 		if game != null:
 			game.spawn_ghost(sprite.texture, global_position, sprite.scale, sprite.modulate)
+			game.spawn_burst(global_position, Color(0.85, 0.8, 0.72, 0.75), 6, 90.0, 0.8, 0.3, Vector2.ZERO)
 		_check_perfect_dodge()
 
 	var regen := float(stats.get("regen", 0.0))
@@ -289,8 +292,12 @@ func _use_skill() -> bool:
 			if game != null:
 				game.spawn_blast(global_position, radius, color, 0.45)
 				game.spawn_blast(global_position, radius * 0.6, Color(1, 0.95, 0.8), 0.3)
+				game.spawn_burst(global_position, color, 26, 320.0, 1.25, 0.55, Vector2(0, 120))
+				game.spawn_burst(global_position, Color(0.6, 0.52, 0.45, 0.8), 12, 150.0, 1.6, 0.8, Vector2(0, -40))
 				game.damage_enemies_in_radius(global_position, radius, dmg, 0)
 				game.shake(10.0)
+				game.camera_kick(0.035)
+				game.hitstop(0.05)
 			Audio.sfx("explosion", -8.0, 0.8, 0.04)
 		"rain":
 			var count := int(skill.get("arrows", 12))
@@ -309,6 +316,7 @@ func _use_skill() -> bool:
 				})
 			if game != null:
 				game.spawn_blast(global_position, 70.0, color, 0.3)
+				game.spawn_burst(global_position, color, 12, 220.0, 0.8, 0.4, Vector2.ZERO)
 				game.shake(4.0)
 			Audio.sfx("shoot", -9.0, 1.1, 0.05)
 		"knives":
@@ -326,6 +334,7 @@ func _use_skill() -> bool:
 				})
 			if game != null:
 				game.spawn_blast(global_position, 80.0, color, 0.3)
+				game.spawn_burst(global_position, color, 12, 220.0, 0.8, 0.4, Vector2.ZERO)
 				game.shake(4.0)
 			Audio.sfx("shoot", -9.0, 1.35, 0.05)
 		"nova":
@@ -334,8 +343,11 @@ func _use_skill() -> bool:
 			if game != null:
 				game.spawn_blast(global_position, radius2, color, 0.5)
 				game.spawn_blast(global_position, radius2 * 0.55, Color(1, 1, 0.9), 0.32)
+				game.spawn_burst(global_position, color, 30, 340.0, 1.25, 0.6, Vector2.ZERO)
 				game.damage_enemies_in_radius(global_position, radius2, dmg2, 0)
 				game.shake(9.0)
+				game.camera_kick(0.035)
+				game.hitstop(0.05)
 			heal(float(skill.get("heal", 14.0)))
 			Audio.sfx("gate", -6.0, 1.2, 0.04)
 	if game != null and game.has_method("on_skill_used"):
@@ -440,6 +452,9 @@ func take_damage(amount: float) -> void:
 		game.shake(7.0)
 		game.spawn_damage_number(global_position + Vector2(0, -38), "-%d" % int(round(dmg)), Color(1.0, 0.35, 0.35), 20)
 		game.on_player_hurt()
+		game.spawn_burst(global_position, Color(1.0, 0.32, 0.32), 8, 170.0, 0.7, 0.35, Vector2(0, 120))
+		game.camera_kick(0.035)
+		game.hitstop(0.035)
 	Audio.sfx("hurt", -6.0)
 	health_changed.emit(hp, max_hp)
 	if hp <= 0.0:

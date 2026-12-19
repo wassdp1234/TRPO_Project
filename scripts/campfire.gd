@@ -9,6 +9,7 @@ var t := 0.0
 var heal_frac := 0.25
 var tag: Label
 var hint: Label
+var light_node: PointLight2D
 
 
 func _ready() -> void:
@@ -40,6 +41,8 @@ func _ready() -> void:
 
 func setup(game_ref: Node) -> void:
 	game = game_ref
+	if game != null and is_instance_valid(game) and game.has_method("make_light"):
+		light_node = game.make_light(self, Vector2(0, -14), Color(1.0, 0.6, 0.28), 0.9, 440.0, 0.22, 7.5)
 
 
 func can_interact() -> bool:
@@ -75,6 +78,9 @@ func mark_used() -> void:
 	used = true
 	if hint != null:
 		hint.visible = false
+	if light_node != null:
+		light_node.base_energy *= 0.3
+		light_node.flicker_amount = 0.06
 
 
 func _draw() -> void:

@@ -16,6 +16,7 @@ const MELEE_ARC_SCRIPT := preload("res://scripts/melee_arc.gd")
 const CAMPFIRE_SCRIPT := preload("res://scripts/campfire.gd")
 const POI_SCRIPT := preload("res://scripts/poi.gd")
 const CRATE_SCRIPT := preload("res://scripts/crate.gd")
+const LIGHT_SCRIPT := preload("res://scripts/light_flicker.gd")
 
 const DEFAULT_WORLD := Vector2(10000, 3800)
 const DEFAULT_CORRIDOR := 560.0
@@ -68,6 +69,13 @@ var caravan_route := PackedVector2Array()
 var caravan_cd := 6.0
 var active_caravan: Node2D
 
+## Визуальный «сок»: мягкая остановка кадров при ударах и импульс зума камеры.
+var freeze_t := 0.0
+var hitstop_lock := 0.0
+var kick_zoom := 0.0
+var glow_tex: GradientTexture2D
+var ambient_mod: CanvasModulate
+
 var elapsed := 0.0
 var kills := 0
 var sigils := 0
@@ -98,6 +106,8 @@ func _ready() -> void:
 	fx_root = $FX
 	floor_node = $Floor
 
+	_build_glow_texture()
+	_setup_lighting()
 	_build_level_plan()
 	_build_background()
 	floor_node.setup(world_size, location.get("palette", {}), hash(str(location.get("id", "loc"))), route, corridor_half, arena_radius, clearings)
@@ -125,7 +135,11 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	hitstop_lock = maxf(0.0, hitstop_lock - delta)
+	if freeze_t > 0.0:
+		freeze_t = maxf(0.0, freeze_t - delta)
 	if game_over:
+		_update_camera_shake(delta)
 		return
 	if player == null or not is_instance_valid(player):
 		return
@@ -317,6 +331,57 @@ func clamp_to_level(pos: Vector2, margin: float = 18.0) -> Vector2:
 ## ---------------------------------------------------------------------------
 ## ПОСТРОЙКА МИРА
 ## ---------------------------------------------------------------------------
+
+## Мягкая круглая текстура свечения для всех 2D-источников света.
+func _build_glow_texture() -> void:
+	var grad := Gradient.new()
+	grad.offsets = PackedFloat32Array([0.0, 0.35, 0.7, 1.0])
+	grad.colors = PackedColorArray([Color(1, 1, 1, 1), Color(1, 1, 1, 0.72), Color(1, 1, 1, 0.26), Color(1, 1, 1, 0)])
+	glow_tex = GradientTexture2D.new()
+	glow_tex.gradient = grad
+	glow_tex.width = 256
+	glow_tex.height = 256
+	glow_tex.fill = GradientTexture2D.FILL_RADIAL
+	glow_tex.fill_from = Vector2(0.5, 0.5)
+	glow_tex.fill_to = Vector2(1.0, 0.5)
+
+
+func _setup_lighting() -> void:
+	ambient_mod = CanvasModulate.new()
+	var palette: Dictionary = location.get("palette", {})
+	ambient_mod.color = palette.get("ambient", Color(0.8, 0.74, 0.78))
+	add_child(ambient_mod)
+
+
+## Создать источник света (дочерний к parent_node). radius — радиус в мировых пикселях.
+func make_light(parent_node: Node, pos: Vector2, color: Color, energy: float, radius: float, flicker: float = 0.0, speed: float = 6.0) -> PointLight2D:
+	if parent_node == null or glow_tex == null:
+		return null
+	var light: PointLight2D = LIGHT_SCRIPT.new()
+	light.texture = glow_tex
+	light.position = pos
+	light.color = color
+	light.energy = energy
+	light.base_energy = energy
+	light.flicker_amount = flicker
+	light.flicker_speed = speed
+	light.texture_scale = maxf(0.1, radius * 2.0 / 256.0)
+	parent_node.add_child(light)
+	return light
+
+
+## Короткая «заморозка» существ при попадании (hit-stop).
+func hitstop(duration: float = 0.03) -> void:
+	if hitstop_lock > 0.0 or duration <= 0.0:
+		return
+	freeze_t = maxf(freeze_t, minf(duration, 0.08))
+	hitstop_lock = 0.07
+
+
+## Импульс приближения камеры (camera kick).
+func camera_kick(amount: float = 0.025) -> void:
+	kick_zoom = clampf(maxf(kick_zoom, amount), 0.0, 0.06)
+
 
 func _build_background() -> void:
 	var palette: Dictionary = location.get("palette", {})
@@ -590,6 +655,7 @@ func _spawn_player() -> void:
 	add_child(player)
 	player.setup(self)
 	player.died.connect(_on_player_died)
+	make_light(player, Vector2(0, -8), Color(1.0, 0.9, 0.78), 0.5, 560.0, 0.04, 2.5)
 
 
 func _spawn_camp() -> void:
@@ -783,27 +849,48 @@ func _build_caravan_route() -> PackedVector2Array:
 	return points
 
 
+func _make_weather(amount: int, lifetime: float, dir: Vector2, spread: float, gravity: Vector2, vmin: float, vmax: float, smin: float, smax: float, color: Color, extents: Vector2) -> CPUParticles2D:
+	var p := CPUParticles2D.new()
+	p.amount = amount
+	p.lifetime = lifetime
+	p.preprocess = lifetime
+	p.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
+	p.emission_rect_extents = extents
+	p.direction = dir
+	p.spread = spread
+	p.gravity = gravity
+	p.initial_velocity_min = vmin
+	p.initial_velocity_max = vmax
+	p.scale_amount_min = smin
+	p.scale_amount_max = smax
+	p.color = color
+	p.texture = load("res://art/particle.svg")
+	p.z_index = -1
+	return p
+
+
 func _spawn_ash() -> void:
 	var palette: Dictionary = location.get("palette", {})
 	var accent: Color = palette.get("accent", UIKit.ACCENT)
-	var ash := CPUParticles2D.new()
-	ash.amount = 42
-	ash.lifetime = 7.0
-	ash.preprocess = 7.0
-	ash.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
-	ash.emission_rect_extents = Vector2(760, 460)
-	ash.direction = Vector2(-0.3, 1.0)
-	ash.spread = 40.0
-	ash.gravity = Vector2(-6.0, 9.0)
-	ash.initial_velocity_min = 4.0
-	ash.initial_velocity_max = 22.0
-	ash.scale_amount_min = 1.2
-	ash.scale_amount_max = 3.4
-	ash.color = Color(accent.r, accent.g, accent.b, 0.22)
-	ash.texture = load("res://art/particle.svg")
-	ash.z_index = -1
+	var extents := Vector2(990, 590)
+	# Основной слой пепла/пыли, летящий вокруг камеры.
+	var ash := _make_weather(58, 7.0, Vector2(-0.3, 1.0), 40.0, Vector2(-6.0, 9.0), 4.0, 24.0, 1.2, 3.4, Color(accent.r, accent.g, accent.b, 0.22), extents)
 	player.add_child(ash)
 	player.move_child(ash, 0)
+	# Второй слой — атмосфера конкретной локации.
+	var idx := GameState.location_index
+	var extra: CPUParticles2D
+	if idx == 1:
+		# Ржавые шахты: падающие бирюзовые искры-капли.
+		extra = _make_weather(36, 3.2, Vector2(0.05, 1.0), 8.0, Vector2(0.0, 70.0), 110.0, 200.0, 0.9, 2.2, Color(0.45, 0.95, 0.9, 0.5), extents)
+	elif idx == 2:
+		# Пустошь Обетов: парящие фиолетовые огоньки.
+		extra = _make_weather(30, 5.5, Vector2(0.0, -1.0), 180.0, Vector2(3.0, -6.0), 10.0, 30.0, 1.4, 3.2, Color(0.85, 0.65, 1.0, 0.5), extents)
+	else:
+		# Пепельная пустошь: редкие тлеющие угольки, взлетающие вверх.
+		extra = _make_weather(20, 4.2, Vector2(0.15, -1.0), 28.0, Vector2(4.0, -14.0), 12.0, 34.0, 1.0, 2.4, Color(1.0, 0.62, 0.3, 0.55), extents)
+	player.add_child(extra)
+	player.move_child(extra, 0)
 
 
 ## ---------------------------------------------------------------------------
@@ -1042,6 +1129,7 @@ func _gatekeeper_alive() -> bool:
 func on_perfect_dodge(pos: Vector2) -> void:
 	toast("Идеальный рывок! +30% урона на 3 секунды")
 	spawn_blast(pos, 96.0, Color(1.0, 0.88, 0.45), 0.4)
+	spawn_burst(pos, Color(1.0, 0.88, 0.45), 14, 230.0, 0.8, 0.4, Vector2.ZERO)
 	shake(2.5)
 	Audio.sfx("levelup", -8.0, 1.3, 0.03)
 
@@ -1343,6 +1431,7 @@ func spawn_caravan() -> Node2D:
 		"radius": float(cfg.get("radius", 30.0)),
 	}, self)
 	active_caravan = caravan
+	make_light(caravan, Vector2(0, -16), Color(1.0, 0.78, 0.45), 0.6, 300.0, 0.14, 5.0)
 	if hud != null:
 		hud.show_caravan_tracker()
 		hud.toast("Караван вышел на маршрут — уничтожьте его и заберите товар")
@@ -1520,6 +1609,7 @@ func _start_boss() -> void:
 	# Договор сложности 5: Хранитель сразу во второй фазе.
 	if _asc() >= 5:
 		boss.phase = 2
+	make_light(boss, Vector2(0, -10), boss_cfg.get("color", Color(1, 0.6, 0.2)), 0.85, 440.0, 0.16, 4.0)
 	hud.show_boss_bar(boss_cfg.name, boss_cfg.hp, boss_cfg.subtitle)
 	Audio.sfx("roar", -3.0)
 	shake(14.0)
@@ -1563,6 +1653,11 @@ func on_boss_phase_two() -> void:
 	if hud != null:
 		hud.toast("Хранитель в ярости! Атаки учащаются")
 		hud.banner("ВТОРАЯ ФАЗА", "Хранитель больше не сдерживается", Color(1.0, 0.35, 0.3))
+	if boss != null and is_instance_valid(boss):
+		var bcol: Color = boss_cfg.get("color", Color(1.0, 0.5, 0.2))
+		spawn_burst(boss.global_position, bcol, 28, 320.0, 1.2, 0.6, Vector2.ZERO)
+		camera_kick(0.045)
+		hitstop(0.06)
 
 
 func on_boss_defeated(dead_boss: Node2D) -> void:
@@ -1596,6 +1691,8 @@ func on_boss_defeated(dead_boss: Node2D) -> void:
 		player.heal(9999.0)
 	Audio.stop_music(1.2)
 	Audio.sfx("victory", -3.0)
+	spawn_burst(pos, boss_cfg.get("color", Color(1.0, 0.6, 0.2)), 44, 420.0, 1.6, 0.9, Vector2(0, 90))
+	camera_kick(0.05)
 	_clear_enemies()
 	_clear_projectiles()
 	for i in 4:
@@ -1710,6 +1807,12 @@ func _update_camera_shake(delta: float) -> void:
 	else:
 		shake_amount = 0.0
 		player.camera.offset = Vector2.ZERO
+	# Импульс зума: камера на миг приближается и плавно возвращается.
+	kick_zoom = lerpf(kick_zoom, 0.0, clampf(delta * 9.0, 0.0, 1.0))
+	if kick_zoom < 0.0004:
+		kick_zoom = 0.0
+	var target_zoom := Vector2(1.0 + kick_zoom, 1.0 + kick_zoom)
+	player.camera.zoom = player.camera.zoom.lerp(target_zoom, clampf(delta * 24.0, 0.0, 1.0))
 
 
 func spawn_projectile(cfg: Dictionary) -> void:
@@ -1744,10 +1847,54 @@ func spawn_blast(pos: Vector2, radius: float, color: Color, duration: float = 0.
 	var blast := BLAST_SCENE.instantiate()
 	fx_root.add_child(blast)
 	blast.setup(pos, radius, color, duration)
+	# Крупные вспышки (взрывы, умения, смерть босса) на миг подсвечивают окружение.
+	if radius >= 55.0:
+		make_light(blast, Vector2.ZERO, color, 0.85, radius * 2.6, 0.0)
+
+
+## Всплеск частиц (искры удара, осколки, пыль, дым). Живёт сам и удаляется.
+func spawn_burst(pos: Vector2, color: Color, count: int = 10, speed: float = 190.0, size: float = 1.0, lifetime: float = 0.45, gravity: Vector2 = Vector2(0, 180)) -> void:
+	if fx_root == null or not is_inside_tree():
+		return
+	var p := CPUParticles2D.new()
+	p.position = pos
+	p.amount = maxi(1, count)
+	p.lifetime = maxf(0.1, lifetime)
+	p.one_shot = true
+	p.explosiveness = 0.95
+	p.randomness = 0.6
+	p.texture = load("res://art/particle.svg")
+	p.emission_shape = CPUParticles2D.EMISSION_SHAPE_SPHERE
+	p.emission_sphere_radius = 6.0
+	p.direction = Vector2(0, -1)
+	p.spread = 180.0
+	p.initial_velocity_min = speed * 0.35
+	p.initial_velocity_max = speed
+	p.gravity = gravity
+	p.scale_amount_min = 0.6 * size
+	p.scale_amount_max = 1.6 * size
+	p.color = color
+	p.damping_min = 60.0
+	p.damping_max = 120.0
+	var ramp := Gradient.new()
+	ramp.offsets = PackedFloat32Array([0.0, 0.6, 1.0])
+	ramp.colors = PackedColorArray([Color(1, 1, 1, 1), Color(1, 1, 1, 0.85), Color(1, 1, 1, 0)])
+	p.color_ramp = ramp
+	p.z_index = 1
+	fx_root.add_child(p)
+	p.emitting = true
+	_free_burst_later(p, float(p.lifetime) + 0.5)
+
+
+func _free_burst_later(node: Node, delay: float) -> void:
+	await get_tree().create_timer(delay).timeout
+	if is_instance_valid(node):
+		node.queue_free()
 
 
 func spawn_impact(pos: Vector2, color: Color) -> void:
 	spawn_blast(pos, randf_range(14.0, 24.0), color, 0.2)
+	spawn_burst(pos, color, 4, 130.0, 0.55, 0.28, Vector2.ZERO)
 
 
 func spawn_melee_arc(pos: Vector2, radius: float, color: Color, duration: float = 0.24, angle: float = 0.0, arc_deg: float = 360.0) -> void:
@@ -1779,9 +1926,14 @@ func spawn_damage_number(pos: Vector2, text: String, color: Color, size: int = 1
 	l.size = Vector2(90, 32)
 	l.position = pos - Vector2(45, 16)
 	fx_root.add_child(l)
+	# Число урона «выпрыгивает» с лёгким наклоном; криты — крупнее и заметнее.
+	l.pivot_offset = Vector2(45, 16)
+	l.scale = Vector2(0.55, 0.55) if crit else Vector2(0.75, 0.75)
+	l.rotation = deg_to_rad(randf_range(-7.0, 7.0) if crit else randf_range(-3.0, 3.0))
 	var tween := l.create_tween()
 	tween.set_parallel(true)
-	tween.tween_property(l, "position:y", l.position.y - (34.0 if crit else 26.0), 0.7).set_ease(Tween.EASE_OUT)
+	tween.tween_property(l, "scale", Vector2(1.0, 1.0), 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tween.tween_property(l, "position:y", l.position.y - (40.0 if crit else 28.0), 0.7).set_ease(Tween.EASE_OUT)
 	tween.tween_property(l, "modulate:a", 0.0, 0.7).set_delay(0.15)
 	tween.finished.connect(l.queue_free)
 

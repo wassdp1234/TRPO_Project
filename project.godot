@@ -20,6 +20,7 @@ config/icon="res://icon.svg"
 
 DB="*res://autoload/db.gd"
 Meta="*res://autoload/meta.gd"
+Records="*res://autoload/records.gd"
 GameState="*res://autoload/game_state.gd"
 Audio="*res://autoload/audio.gd"
 Settings="*res://autoload/settings.gd"

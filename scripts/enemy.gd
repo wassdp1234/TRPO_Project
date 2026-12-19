@@ -292,7 +292,7 @@ func _physics_process(delta: float) -> void:
 					lead = player.velocity * 0.22
 				var target_pos: Vector2 = player.global_position + lead + Vector2(randf_range(-24.0, 24.0), randf_range(-24.0, 24.0))
 				game.spawn_telegraph(target_pos, mortar_radius, mortar_damage, 0.95, Color(1.0, 0.55, 0.25))
-				Audio.sfx("shoot", -15.0, 0.55, 0.08)
+				Audio.sfx("whistle", -9.0, 1.0, 0.04)
 		else:
 			shot_cd -= delta
 			if shot_cd <= 0.0 and dist < 520.0:
@@ -372,7 +372,7 @@ func _heal_allies() -> bool:
 	if healed_any:
 		if game != null and is_instance_valid(game) and game.has_method("spawn_burst"):
 			game.spawn_burst(global_position, Color(0.55, 1.0, 0.7), 10, 140.0, 0.8, 0.5, Vector2(0, -70))
-		Audio.sfx("pickup", -14.0, 1.5, 0.04)
+		Audio.sfx("heal", -10.0, 1.05, 0.04)
 	return healed_any
 
 
@@ -431,7 +431,7 @@ func take_damage(amount: float, crit: bool = false, dir: Vector2 = Vector2.ZERO)
 		if game != null and is_instance_valid(game):
 			game.spawn_damage_number(global_position + Vector2(randf_range(-8.0, 8.0), -radius - 20.0), "БЛОК", Color(0.62, 0.86, 1.0), 14)
 			game.spawn_burst(global_position + facing * (radius + 8.0), Color(0.65, 0.85, 1.0), 5, 180.0, 0.55, 0.25, Vector2(0, 120))
-			Audio.sfx("click", -11.0, 1.3, 0.02)
+			Audio.sfx("block", -8.0, randf_range(0.95, 1.08), 0.04)
 	else:
 		# Кровопийца (легендарный «Клык»): атаки вызывают кровотечение.
 		if GameState.has_legendary("fang"):

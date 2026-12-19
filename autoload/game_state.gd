@@ -27,6 +27,17 @@ var blessings: Array[String] = []
 var duos: Array[String] = []
 ## Уровень договора сложности (0–5, выбирается на экране локации).
 var ascension := 0
+## Режимы забега: обычный, ежедневный (сид от даты) и бесконечный (циклы локаций).
+var run_seed := 0
+var daily_run := false
+var daily_date := ""
+var endless_mode := false
+var endless_cycle := 0
+var endless_depth := 0
+## Следующий режим для start_run ("normal" / "daily"), выставляется из меню.
+var next_run_mode := "normal"
+## Статистика текущего забега для экрана итогов.
+var run_stats := {}
 var location_index := 0
 var run_active := false
 
@@ -55,6 +66,50 @@ func _ready() -> void:
 ## ЗАПУСК / ЧЕКПОИНТЫ
 ## ---------------------------------------------------------------------------
 
+func daily_date_string() -> String:
+	return Time.get_date_string_from_system(false)
+
+
+func daily_seed() -> int:
+	return int(daily_date_string().replace("-", ""))
+
+
+func default_run_stats() -> Dictionary:
+	return {
+		"time": 0.0, "kills": 0.0, "gold": 0.0, "damage_taken": 0.0, "items_bought": 0.0,
+		"sold": 0.0, "rerolls": 0.0, "gifts": 0.0, "duos": 0.0, "altars": 0.0,
+		"perfect_dodges": 0.0, "legendaries": 0.0, "bosses": 0.0, "levelups": 0.0,
+	}
+
+
+func note_stat(key: String, amount: float = 1.0) -> void:
+	run_stats[key] = float(run_stats.get(key, 0.0)) + amount
+
+
+func stat(key: String) -> float:
+	return float(run_stats.get(key, 0.0))
+
+
+func build_summary(victory: bool) -> Dictionary:
+	return {
+		"character": character_id,
+		"character_name": str(get_character().get("name", "")),
+		"level": level,
+		"gold": gold,
+		"kills": total_kills,
+		"time": stat("time"),
+		"ascension": ascension_level(),
+		"daily": daily_run,
+		"daily_date": daily_date,
+		"endless": endless_mode,
+		"endless_depth": endless_depth,
+		"endless_cycle": endless_cycle,
+		"victory": victory,
+		"stats": run_stats.duplicate(),
+		"total_damage": total_damage,
+	}
+
+
 func start_run(new_character_id: String) -> void:
 	character_id = new_character_id
 	level = 1
@@ -74,6 +129,22 @@ func start_run(new_character_id: String) -> void:
 	location_index = 0
 	run_active = true
 	snapshot.clear()
+	# Режим забега: обычный или ежедневный (фиксированный сид от даты).
+	var mode := next_run_mode
+	next_run_mode = "normal"
+	daily_run = mode == "daily"
+	daily_date = daily_date_string() if daily_run else ""
+	run_seed = daily_seed() if daily_run else 0
+	endless_mode = false
+	endless_cycle = 0
+	endless_depth = 0
+	run_stats = default_run_stats()
+	if daily_run:
+		ascension = 0
+	if run_seed != 0:
+		rng.seed = run_seed
+	else:
+		rng.randomize()
 	recalc_stats()
 	_emit_all()
 	save_checkpoint()
@@ -86,6 +157,8 @@ func start_location(index: int) -> void:
 	loc_bonuses.clear()
 	blessings.clear()
 	duos.clear()
+	if run_seed != 0:
+		rng.seed = run_seed + (location_index + 1) * 7919 + endless_cycle * 104729
 	recalc_stats()
 	_emit_all()
 	save_checkpoint()
@@ -103,6 +176,13 @@ func save_checkpoint() -> void:
 		"blessings": blessings.duplicate(),
 		"duos": duos.duplicate(),
 		"ascension": ascension,
+		"run_seed": run_seed,
+		"daily_run": daily_run,
+		"daily_date": daily_date,
+		"endless_mode": endless_mode,
+		"endless_cycle": endless_cycle,
+		"endless_depth": endless_depth,
+		"run_stats": run_stats.duplicate(true),
 		"location_index": location_index,
 		"total_kills": total_kills,
 		"total_earned_gold": total_earned_gold,
@@ -134,6 +214,17 @@ func restore_checkpoint() -> void:
 	for d in snapshot.get("duos", []):
 		duos.append(str(d))
 	ascension = clampi(int(snapshot.get("ascension", ascension)), 0, DB.ASCENSION_MAX)
+	run_seed = int(snapshot.get("run_seed", 0))
+	daily_run = bool(snapshot.get("daily_run", false))
+	daily_date = str(snapshot.get("daily_date", ""))
+	endless_mode = bool(snapshot.get("endless_mode", false))
+	endless_cycle = int(snapshot.get("endless_cycle", 0))
+	endless_depth = int(snapshot.get("endless_depth", 0))
+	run_stats = default_run_stats()
+	var saved_stats: Variant = snapshot.get("run_stats", {})
+	if saved_stats is Dictionary:
+		for key in saved_stats.keys():
+			run_stats[str(key)] = float(saved_stats[key])
 	location_index = int(snapshot.get("location_index", location_index))
 	total_kills = int(snapshot.get("total_kills", total_kills))
 	total_earned_gold = int(snapshot.get("total_earned_gold", total_earned_gold))
@@ -163,6 +254,13 @@ func save_run(path: String = SAVE_PATH) -> bool:
 	cfg.set_value("run", "bonuses", bonuses.duplicate(true))
 	cfg.set_value("run", "location_index", location_index)
 	cfg.set_value("run", "ascension", ascension)
+	cfg.set_value("run", "run_seed", run_seed)
+	cfg.set_value("run", "daily_run", daily_run)
+	cfg.set_value("run", "daily_date", daily_date)
+	cfg.set_value("run", "endless_mode", endless_mode)
+	cfg.set_value("run", "endless_cycle", endless_cycle)
+	cfg.set_value("run", "endless_depth", endless_depth)
+	cfg.set_value("run", "run_stats", run_stats.duplicate(true))
 	cfg.set_value("run", "pending_levelups", pending_levelups)
 	cfg.set_value("run", "total_kills", total_kills)
 	cfg.set_value("run", "total_earned_gold", total_earned_gold)
@@ -211,6 +309,19 @@ func load_run(path: String = SAVE_PATH) -> bool:
 	gold = maxi(0, int(cfg.get_value("run", "gold", 0)))
 	location_index = clampi(int(cfg.get_value("run", "location_index", 0)), 0, DB.LOCATIONS.size() - 1)
 	ascension = clampi(int(cfg.get_value("run", "ascension", 0)), 0, DB.ASCENSION_MAX)
+	run_seed = maxi(0, int(cfg.get_value("run", "run_seed", 0)))
+	daily_run = bool(cfg.get_value("run", "daily_run", false))
+	daily_date = str(cfg.get_value("run", "daily_date", ""))
+	endless_mode = bool(cfg.get_value("run", "endless_mode", false))
+	endless_cycle = maxi(0, int(cfg.get_value("run", "endless_cycle", 0)))
+	endless_depth = maxi(0, int(cfg.get_value("run", "endless_depth", 0)))
+	run_stats = default_run_stats()
+	var raw_stats: Variant = cfg.get_value("run", "run_stats", {})
+	if raw_stats is Dictionary:
+		for key in raw_stats.keys():
+			run_stats[str(key)] = float(raw_stats[key])
+	if run_seed != 0:
+		rng.seed = run_seed
 	pending_levelups = maxi(0, int(cfg.get_value("run", "pending_levelups", 0)))
 	total_kills = maxi(0, int(cfg.get_value("run", "total_kills", 0)))
 	total_earned_gold = maxi(0, int(cfg.get_value("run", "total_earned_gold", 0)))
@@ -267,6 +378,13 @@ func abandon_run() -> void:
 	blessings.clear()
 	duos.clear()
 	ascension = 0
+	run_seed = 0
+	daily_run = false
+	daily_date = ""
+	endless_mode = false
+	endless_cycle = 0
+	endless_depth = 0
+	run_stats = default_run_stats()
 	pending_levelups = 0
 	total_kills = 0
 	total_earned_gold = 0
@@ -303,11 +421,15 @@ func add_xp(raw_amount: float) -> void:
 	xp += amount
 	total_xp += amount
 	var leveled := false
+	var gained_levels := 0
 	while xp >= xp_need():
 		xp -= xp_need()
 		level += 1
 		pending_levelups += 1
+		gained_levels += 1
 		leveled = true
+	if gained_levels > 0:
+		note_stat("levelups", float(gained_levels))
 	if leveled:
 		recalc_stats()
 		if character_allows_items() and has_legendary("crystal"):
@@ -353,6 +475,7 @@ func add_gold(raw_amount: float) -> void:
 		return
 	gold += amount
 	total_earned_gold += amount
+	note_stat("gold", float(amount))
 	gold_changed.emit(gold)
 
 
@@ -376,7 +499,10 @@ func add_item(item_id: String, rarity: int, source: String) -> int:
 		add_gold(20.0)
 		message.emit("Инвентарь полон: предмет обращён в золото")
 		return 3
-	items.append({"id": item_id, "rarity": clampi(rarity, 0, DB.RARITY_NAMES.size() - 1)})
+	var clamped_rarity := clampi(rarity, 0, DB.RARITY_NAMES.size() - 1)
+	items.append({"id": item_id, "rarity": clamped_rarity})
+	if clamped_rarity >= DB.RARITY_NAMES.size() - 1:
+		note_stat("legendaries", 1.0)
 	recalc_stats()
 	items_changed.emit()
 	return 1
@@ -390,6 +516,7 @@ func sell_item(index: int) -> int:
 	items.remove_at(index)
 	recalc_stats()
 	items_changed.emit()
+	note_stat("sold", 1.0)
 	var before := gold
 	add_gold(float(DB.item_sell_price(rarity)))
 	return gold - before
@@ -526,6 +653,7 @@ func add_blessing(theme: String, rarity: int) -> Dictionary:
 	for key in stats.keys():
 		add_location_bonus(str(key), float(stats[key]))
 	blessings.append(theme)
+	note_stat("gifts", 1.0)
 	var out := {
 		"theme": theme,
 		"rarity": r,
@@ -543,6 +671,7 @@ func add_blessing(theme: String, rarity: int) -> Dictionary:
 			for key in duo_stats.keys():
 				add_location_bonus(str(key), float(duo_stats[key]))
 			duos.append(pair_id)
+			note_stat("duos", 1.0)
 			out["duo"] = {"id": pair_id, "name": str(duo_cfg.get("name", "")), "desc": str(duo_cfg.get("desc", ""))}
 			break
 	return out

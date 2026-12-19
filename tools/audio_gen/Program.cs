@@ -189,6 +189,8 @@ class Program
         MakeMines(Path.Combine(outDir, "music_mines.wav"));
         MakeVow(Path.Combine(outDir, "music_vow.wav"));
         MakeBoss(Path.Combine(outDir, "music_boss.wav"));
+        MakeBossRage(Path.Combine(outDir, "music_boss_rage.wav"));
+        MakeAmbients(outDir);
 
         MakeSfx(outDir);
         Console.WriteLine("Готово: музыка и SFX записаны в " + Path.GetFullPath(outDir));
@@ -202,6 +204,7 @@ class Program
         double bar = beat * 4;
         var s = new Synth(bars * bar + 0.05);
         int chordCount = progression.Length;
+        bool isBoss = style == "boss" || style == "boss_rage";
 
         for (int b = 0; b < bars; b++)
         {
@@ -215,12 +218,12 @@ class Program
                        style == "menu" ? 0.075 : 0.05, 0.3, 0.5, 0.0, 0.004);
 
             // --- бас ---
-            if (style == "mines" || style == "boss")
+            if (style == "mines" || isBoss)
             {
                 for (int e = 0; e < 8; e++)
                 {
                     int note = chord.Root - 24 + (e % 4 == 3 ? 7 : 0);
-                    double amp = style == "boss" ? 0.20 : 0.17;
+                    double amp = isBoss ? 0.20 : 0.17;
                     s.Note(t0 + e * beat * 0.5, beat * 0.42, note, Wave.Saw, amp, 0.004, 0.03);
                 }
             }
@@ -261,13 +264,13 @@ class Program
             else
             {
                 int[] seq = { 0, 1, 2, 1, 0, 2, 1, 2, 0, 1, 2, 1, 2, 1, 0, 2 };
-                int steps = style == "mines" ? 16 : 8;
+                int steps = (style == "mines" || style == "boss_rage") ? 16 : 8;
                 for (int e = 0; e < steps; e++)
                 {
                     int note = tones[seq[e % seq.Length]] + 12;
-                    double amp = style == "boss" ? 0.05 : 0.042;
+                    double amp = isBoss ? 0.05 : 0.042;
                     s.Note(t0 + e * (bar / steps), bar / steps * 0.62, note,
-                           style == "boss" ? Wave.Square : Wave.Triangle, amp, 0.006, 0.08);
+                           isBoss ? Wave.Square : Wave.Triangle, amp, 0.006, 0.08);
                 }
             }
 
@@ -283,7 +286,7 @@ class Program
                 s.Note(t0 + beat * 2.5, beat * 0.8, tones[2] + 24, Wave.Square, 0.058, 0.005, 0.12);
                 s.Note(t0 + beat * 3.5, beat * 0.35, tones[1] + 24, Wave.Square, 0.045, 0.005, 0.1);
             }
-            if (style == "boss")
+            if (isBoss)
             {
                 int stab = b % 2 == 0 ? tones[2] : tones[1];
                 s.Note(t0 + beat * 3.5, beat * 0.3, stab + 24, Wave.Saw, 0.06, 0.004, 0.08);
@@ -322,6 +325,15 @@ class Program
                     for (int h = 0; h < 8; h++)
                         s.Hat(t0 + h * beat * 0.5, h % 2 == 0 ? 0.06 : 0.035);
                     if (b % 4 == 3) s.Noise(t0 + beat * 3.5, 0.22, 0.10, 1.4, false);
+                    break;
+                case "boss_rage":
+                    for (int k = 0; k < 8; k++) s.Kick(t0 + k * beat * 0.5, k % 2 == 0 ? 0.44 : 0.26);
+                    s.Snare(t0 + beat, 0.22);
+                    s.Snare(t0 + beat * 2.5, 0.16);
+                    s.Snare(t0 + beat * 3, 0.24);
+                    for (int h = 0; h < 16; h++)
+                        s.Hat(t0 + h * beat * 0.25, h % 4 == 0 ? 0.065 : 0.034);
+                    if (b % 2 == 1) s.Noise(t0 + beat * 3.5, 0.25, 0.11, 1.3, false);
                     break;
                 case "menu":
                     if (b % 2 == 0) s.Kick(t0, 0.12);
@@ -363,6 +375,47 @@ class Program
         MusicLoop(path, 144, 16, prog, "boss", 0);
     }
 
+    static void MakeBossRage(string path)
+    {
+        var prog = new[] { new Chord(53, true), new Chord(49, false), new Chord(46, false), new Chord(48, false) };
+        MusicLoop(path, 152, 16, prog, "boss_rage", 1);
+    }
+
+    static void MakeAmbients(string dir)
+    {
+        MakeAmbient(Path.Combine(dir, "amb_wastes.wav"), "wastes");
+        MakeAmbient(Path.Combine(dir, "amb_mines.wav"), "mines");
+        MakeAmbient(Path.Combine(dir, "amb_vow.wav"), "vow");
+    }
+
+    static void MakeAmbient(string path, string kind)
+    {
+        var s = new Synth(8.0);
+        for (int i = 0; i < 32; i++)
+        {
+            double t0 = i * 0.25;
+            if (kind == "wastes")
+            {
+                s.Noise(t0, 0.6, 0.05, 0.6, false);
+                if (i % 8 == 0) s.Note(t0, 1.4, 38, Wave.Sine, 0.05, 0.4, 0.8);
+            }
+            else if (kind == "mines")
+            {
+                if (i % 2 == 0) s.Noise(t0, 0.18, 0.035, 2.2, true);
+                if (i % 16 == 3) s.Note(t0, 1.8, 45, Wave.Sine, 0.045, 0.5, 1.0);
+                if (i % 16 == 11) s.Note(t0, 0.5, 74, Wave.Triangle, 0.02, 0.005, 0.4);
+            }
+            else
+            {
+                s.Noise(t0, 0.8, 0.035, 0.5, false);
+                if (i % 8 == 4) s.Note(t0, 2.0, 50, Wave.Sine, 0.04, 0.6, 1.2, 0.0, 0.005);
+                if (i % 8 == 0) s.Note(t0, 1.5, 62, Wave.Triangle, 0.022, 0.5, 1.0);
+            }
+        }
+        s.Finish(0.35, true);
+        s.WriteWav(path);
+    }
+
     static void MakeSfx(string dir)
     {
         void Save(string name, Action<Synth> build, double seconds, double peak = 0.8)
@@ -397,5 +450,15 @@ class Program
             s.Note(0.9, 1.2, 64, Wave.Triangle, 0.2, 0.03, 1.0);
             s.Note(0.9, 1.2, 67, Wave.Triangle, 0.2, 0.03, 1.0);
         }, 2.2, 0.8);
+        Save("gift", s => { s.Note(0, 0.12, 72, Wave.Sine, 0.3, 0.004, 0.2); s.Note(0.08, 0.14, 79, Wave.Sine, 0.28, 0.004, 0.25); s.Note(0.16, 0.2, 84, Wave.Triangle, 0.26, 0.004, 0.35); s.Note(0.24, 0.35, 88, Wave.Sine, 0.22, 0.004, 0.5); s.Noise(0, 0.25, 0.04, 1.5, true); }, 0.7, 0.7);
+        Save("altar", s => { s.Note(0, 0.7, 36, Wave.Saw, 0.3, 0.05, 0.6); s.Note(0.1, 0.7, 43, Wave.Sine, 0.22, 0.08, 0.6); s.Noise(0, 0.5, 0.12, 1.2, false); s.Sweep(0.25, 0.45, 180, 90, Wave.Triangle, 0.16); }, 1.0, 0.75);
+        Save("block", s => { s.Note(0, 0.03, 96, Wave.Square, 0.35, 0.001, 0.05); s.Noise(0, 0.05, 0.3, 3.0, true); s.Note(0.01, 0.14, 103, Wave.Triangle, 0.18, 0.002, 0.18); }, 0.2, 0.65);
+        Save("heal", s => { s.Note(0, 0.1, 76, Wave.Sine, 0.28, 0.01, 0.2); s.Note(0.09, 0.14, 81, Wave.Sine, 0.26, 0.01, 0.3); s.Note(0.18, 0.3, 88, Wave.Triangle, 0.22, 0.01, 0.5); }, 0.6, 0.6);
+        Save("crit", s => { s.Sweep(0, 0.08, 1400, 2100, Wave.Square, 0.3); s.Note(0.02, 0.12, 91, Wave.Triangle, 0.28, 0.002, 0.2); s.Noise(0, 0.06, 0.2, 2.5, true); }, 0.25, 0.7);
+        Save("whistle", s => { s.Sweep(0, 0.62, 1500, 520, Wave.Sine, 0.3); s.Sweep(0.05, 0.5, 1480, 540, Wave.Triangle, 0.1); }, 0.7, 0.55);
+        Save("campfire", s => { for (int i = 0; i < 6; i++) s.Noise(i * 0.07, 0.045, 0.22, 2.0, true); s.Note(0, 0.4, 55, Wave.Sine, 0.18, 0.03, 0.4); }, 0.55, 0.55);
+        Save("fork", s => { s.Note(0, 0.05, 55, Wave.Triangle, 0.32, 0.002, 0.06); s.Note(0.09, 0.05, 62, Wave.Triangle, 0.3, 0.002, 0.06); s.Note(0.2, 0.25, 79, Wave.Sine, 0.24, 0.005, 0.35); }, 0.55, 0.6);
+        Save("legendary", s => { int[] ns = { 67, 71, 74, 79, 83, 86 }; for (int i = 0; i < ns.Length; i++) s.Note(i * 0.08, 0.22, ns[i], i < 3 ? Wave.Square : Wave.Triangle, 0.24, 0.004, 0.3); s.Note(0.5, 0.6, 67, Wave.Triangle, 0.22, 0.02, 0.6); }, 1.15, 0.75);
+        Save("dodge", s => { s.Noise(0, 0.18, 0.32, 1.1, true); s.Sweep(0, 0.16, 600, 1500, Wave.Sine, 0.2); s.Note(0.1, 0.2, 88, Wave.Sine, 0.2, 0.004, 0.3); }, 0.36, 0.55);
     }
 }

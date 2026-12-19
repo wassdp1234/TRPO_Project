@@ -9,6 +9,8 @@ func _ready() -> void:
 	await get_tree().process_frame
 	GameState.persist_enabled = false
 	Meta.persist_enabled = false
+	Records.persist_enabled = false
+	Records.reset_memory()
 	Meta.ash = 0
 	Meta.ranks = {}
 	GameState.recalc_stats()
@@ -22,6 +24,7 @@ func _ready() -> void:
 	_test_meta()
 	_test_persistence()
 	_test_settings_and_controls()
+	await _test_modes_codex_summary()
 	for index in DB.LOCATIONS.size():
 		await _test_location(index)
 	await _test_ui()
@@ -614,11 +617,68 @@ func _test_settings_and_controls() -> void:
 	print("-- Настройки и ввод --")
 	_check(AudioServer.get_bus_index("Music") != -1, "Аудиошина музыки создана")
 	_check(AudioServer.get_bus_index("SFX") != -1, "Аудиошина звуков создана")
+	_check(AudioServer.get_bus_index("Ambient") != -1, "Аудиошина эмбиента создана")
 	for action in ["move_left", "dash", "attack", "aim_left", "pause", "interact"]:
 		_check(InputMap.has_action(action), "Действие %s зарегистрировано" % action)
 	_check(_has_joypad_event("dash"), "У рывка есть кнопка геймпада")
 	_check(_has_joypad_event("aim_left"), "У прицела есть ось геймпада")
 	_check(_has_joypad_event("pause"), "У паузы есть кнопка геймпада")
+
+
+func _test_modes_codex_summary() -> void:
+	print("-- Режимы, звук, кодекс и итоги забега --")
+	Records.persist_enabled = false
+	Records.reset_memory()
+	# Новые звуки, адаптивная музыка и эмбиент.
+	for key in ["gift", "altar", "block", "heal", "crit", "whistle", "campfire", "fork", "legendary", "dodge"]:
+		_check(Audio.SFX_PATHS.has(key), "Новый звук %s зарегистрирован" % key)
+	_check(Audio.MUSIC.has("boss_rage"), "Адаптивная музыка ярости босса зарегистрирована")
+	_check(Audio.AMBIENT.has("wastes") and Audio.AMBIENT.has("mines") and Audio.AMBIENT.has("vow"), "Эмбиент всех трёх локаций зарегистрирован")
+	_check(ResourceLoader.exists("res://audio/sfx_gift.wav") and ResourceLoader.exists("res://audio/music_boss_rage.wav") and ResourceLoader.exists("res://audio/amb_wastes.wav"), "Новые аудиофайлы существуют")
+	# Ежедневный забег.
+	GameState.next_run_mode = "daily"
+	GameState.start_run("knight")
+	_check(GameState.daily_run and GameState.run_seed == GameState.daily_seed(), "Ежедневный забег стартует с сидом от даты")
+	_check(GameState.ascension == 0, "Ежедневный забег фиксирует договор 0")
+	GameState.start_run("knight")
+	_check(not GameState.daily_run and GameState.run_seed == 0, "Обычный забег после ежедневного снова без сида")
+	# Кодекс.
+	var codex: Node = load("res://scenes/codex.tscn").instantiate()
+	add_child(codex)
+	await get_tree().process_frame
+	_check(codex.get_child_count() > 0, "Кодекс строится")
+	for tab in ["characters", "items", "enemies", "bosses", "places", "records"]:
+		codex.call("_select_tab", tab)
+		await get_tree().process_frame
+	_check(codex.get_child_count() > 1, "Вкладки кодекса переключаются без ошибок")
+	codex.queue_free()
+	await get_tree().process_frame
+	# Главное меню: новые кнопки.
+	var menu: Node = load("res://scenes/main_menu.tscn").instantiate()
+	add_child(menu)
+	await get_tree().process_frame
+	_check(menu.has_method("_on_daily") and menu.has_method("_on_codex"), "В главном меню есть ежедневный забег и кодекс")
+	menu.queue_free()
+	await get_tree().process_frame
+	# Экран итогов забега и рекорды.
+	GameState.start_run("knight")
+	GameState.start_location(0)
+	var game: Node = load("res://scenes/game.tscn").instantiate()
+	add_child(game)
+	await get_tree().create_timer(0.8).timeout
+	game.hud.call("show_run_summary", GameState.build_summary(false), ["Тестовый рекорд"])
+	await get_tree().process_frame
+	_check(bool(game.hud.get("_summary_open")), "Экран итогов забега открывается")
+	var flags: Array = Records.submit_run({"gold": 77, "kills": 9, "time": 40.0, "ascension": 1}, false)
+	_check(flags.size() >= 1 and int(Records.data.get("best_gold", 0)) >= 77, "Рекорды фиксируют результаты забега")
+	game.hud.call("_close_summary")
+	await get_tree().process_frame
+	_check(not bool(game.hud.get("_summary_open")), "Экран итогов закрывается")
+	game.queue_free()
+	Records.reset_memory()
+	GameState.abandon_run()
+	await get_tree().process_frame
+	await get_tree().process_frame
 
 
 func _has_joypad_event(action: String) -> bool:

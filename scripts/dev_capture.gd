@@ -11,12 +11,15 @@ var _current: Node
 func _ready() -> void:
 	GameState.persist_enabled = false
 	Meta.persist_enabled = false
+	Records.persist_enabled = false
+	Records.reset_memory()
 	Meta.ash = 0
 	Meta.ranks = {}
 	DirAccess.make_dir_recursive_absolute(OUT_DIR)
 	await get_tree().process_frame
 	await _capture_scene("res://scenes/main_menu.tscn", "01_main_menu.png", 0.8)
 	await _capture_ui_panels()
+	await _capture_codex()
 	_prepare_run()
 	await _capture_scene("res://scenes/character_select.tscn", "02_character_select.png", 0.6)
 	await _capture_scene("res://scenes/location_select.tscn", "03_location_select.png", 0.6)
@@ -60,6 +63,23 @@ func _capture_ui_panels() -> void:
 	await get_tree().create_timer(0.25).timeout
 	await _shot("14_ash_memory.png")
 	menu.call("_close_meta")
+	_free_current()
+	await get_tree().process_frame
+
+
+func _capture_codex() -> void:
+	_free_current()
+	var codex: Node = load("res://scenes/codex.tscn").instantiate()
+	_current = codex
+	get_tree().root.add_child(codex)
+	await get_tree().create_timer(0.5).timeout
+	await _shot("29_codex.png")
+	codex.call("_select_tab", "items")
+	await get_tree().create_timer(0.3).timeout
+	await _shot("29b_codex_items.png")
+	codex.call("_select_tab", "enemies")
+	await get_tree().create_timer(0.3).timeout
+	await _shot("29c_codex_enemies.png")
 	_free_current()
 	await get_tree().process_frame
 
@@ -159,6 +179,11 @@ func _capture_game() -> void:
 			game.boss.take_damage(999999.0)
 			await get_tree().create_timer(3.0).timeout
 			await _shot("09_victory.png")
+			if is_instance_valid(game) and game.hud != null:
+				game.hud.call("show_run_summary", GameState.build_summary(true), game.get("last_record_flags"))
+				await get_tree().create_timer(0.3).timeout
+				await _shot("31_run_summary.png")
+				game.hud.call("_close_summary")
 	get_tree().paused = false
 	_free_current()
 	await _capture_death()

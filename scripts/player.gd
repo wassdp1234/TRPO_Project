@@ -228,6 +228,8 @@ func _fire_fan(count: int, spread_total: float, bonus_pierce: int, empowered: bo
 	attack_cd = maxf(0.08, float(cfg.get("cooldown", 0.5)) / maxf(0.2, float(stats.get("attack_speed", 1.0))))
 	muzzle_t = 0.08
 	Audio.sfx("shoot", -11.0, float(cfg.get("sfx_pitch", 1.0)), 0.05)
+	if force_crit:
+		Audio.sfx("crit", -9.0, 1.05, 0.03)
 	game.spawn_muzzle(global_position + aim_dir * 26.0, cfg.get("color", Color.WHITE))
 
 
@@ -305,6 +307,8 @@ func _melee_attack() -> void:
 	var color: Color = cfg.get("color", Color.WHITE)
 	game.spawn_melee_arc(global_position, radius, color, 0.24, aim_dir.angle(), arc_deg)
 	Audio.sfx("shoot", -14.0 if not spin else -11.0, float(cfg.get("sfx_pitch", 0.8)), 0.04)
+	if rage_crit:
+		Audio.sfx("crit", -9.0, 1.0, 0.03)
 	if not targets.is_empty():
 		game.shake(3.8 if spin else 1.8)
 	if spin:
@@ -504,6 +508,7 @@ func take_damage(amount: float) -> void:
 			health_changed.emit(hp, max_hp)
 			return
 	hp -= dmg
+	GameState.note_stat("damage_taken", dmg)
 	invuln = 0.5
 	flash = 0.12
 	if game != null:

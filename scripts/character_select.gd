@@ -42,7 +42,10 @@ func _build() -> void:
 	top.add_child(meta)
 
 	v.add_child(UIKit.title("ВЫБЕРИ ПЕРСОНАЖА", 38, UIKit.ACCENT))
-	v.add_child(UIKit.label("Каждый идёт своим путём: модификаторы меняют и бой, и доступ к предметам.", 13, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	if GameState.next_run_mode == "daily":
+		v.add_child(UIKit.label("ЕЖЕДНЕВНЫЙ ЗАБЕГ  ·  СИД %d  ·  договор 0  ·  рекорды дня — в кодексе" % GameState.daily_seed(), 14, UIKit.ACCENT_2, HORIZONTAL_ALIGNMENT_CENTER))
+	else:
+		v.add_child(UIKit.label("Каждый идёт своим путём: модификаторы меняют и бой, и доступ к предметам.", 13, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 
 	var row := UIKit.hbox(14)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER

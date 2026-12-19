@@ -82,6 +82,16 @@ func _build() -> void:
 	if _first_button == null:
 		_first_button = start
 
+	var mode_row := UIKit.hbox(8)
+	mode_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	buttons.add_child(mode_row)
+	var daily := UIKit.button("ЕЖЕДНЕВНЫЙ ЗАБЕГ", 13, UIKit.ACCENT_2, Vector2(176, 40))
+	daily.pressed.connect(_on_daily)
+	mode_row.add_child(daily)
+	var codex := UIKit.button("КОДЕКС", 13, UIKit.MUTED, Vector2(156, 40))
+	codex.pressed.connect(_on_codex)
+	mode_row.add_child(codex)
+
 	var settings := UIKit.button("НАСТРОЙКИ", 16, UIKit.MUTED, Vector2(340, 44))
 	settings.pressed.connect(_on_settings)
 	buttons.add_child(settings)
@@ -143,8 +153,23 @@ func _on_start() -> void:
 
 func _start_new_run() -> void:
 	GameState.abandon_run()
+	GameState.next_run_mode = "normal"
 	Audio.play_music("menu", 0.4)
 	get_tree().change_scene_to_file("res://scenes/character_select.tscn")
+
+
+## Ежедневный забег: сид от текущей даты, договор 0, отдельные рекорды дня.
+func _on_daily() -> void:
+	Audio.click()
+	GameState.abandon_run()
+	GameState.next_run_mode = "daily"
+	Audio.play_music("menu", 0.4)
+	get_tree().change_scene_to_file("res://scenes/character_select.tscn")
+
+
+func _on_codex() -> void:
+	Audio.click()
+	get_tree().change_scene_to_file("res://scenes/codex.tscn")
 
 
 func _on_continue() -> void:
@@ -330,7 +355,8 @@ func _build_howto() -> void:
 		"• Враги: Бегуны делают рывки, Скелеты стреляют веером, Громилы бьют по площади, Бомбисты взрываются, Слизни делятся, Шаманы лечат союзников, Мортирщики бьют минами, Фалангиты прикрываются щитом (обходите с фланга); лидеры отрядов получают элитные модули.\n" +
 		"• Перед вратами стоит мини-босс Стражник врат. Врата: Пустошь — дойти, Шахты — убить 28 врагов, Пустошь Обетов — снять 3 Печати с Клятвоносцев.\n" +
 		"• Боссы используют веер, слэмы, призыв, таран, спиральный обстрел и крестовой залп; на половине HP — вторая фаза.\n\n" +
-		"ЗАБЕГ СОХРАНЯЕТСЯ между локациями. Настройки — громкость, полный экран, разрешение и тряска камеры — в меню «НАСТРОЙКИ».",
+		"ЗАБЕГ СОХРАНЯЕТСЯ между локациями. В меню — «Ежедневный забег» (сид от даты), «Кодекс» (предметы, враги, боссы, рекорды) и настройки.\n" +
+		"После финала доступен режим «Бесконечная пустошь»: локации идут по кругу, враги и награды растут. На экранах победы и поражения — «Итоги забега».",
 		12, UIKit.TEXT)
 	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(text)

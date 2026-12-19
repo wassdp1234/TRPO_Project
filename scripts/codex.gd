@@ -1,0 +1,364 @@
+extends Control
+## Кодекс: персонажи, предметы (с легендарными эффектами), враги, боссы,
+## места интереса и рекорды забегов. Открывается из главного меню.
+
+const TABS := [
+	{"id": "characters", "name": "Персонажи"},
+	{"id": "items", "name": "Предметы"},
+	{"id": "enemies", "name": "Враги"},
+	{"id": "bosses", "name": "Боссы"},
+	{"id": "places", "name": "Места и события"},
+	{"id": "records", "name": "Рекорды"},
+]
+
+const ATTACK_NAMES := {
+	"radial": "Веер снарядов",
+	"slam": "Слэм по площади",
+	"summon": "Призыв свиты",
+	"charge": "Таран-рывок",
+	"spiral": "Спиральный обстрел",
+	"cross": "Крестовой залп",
+}
+
+var _tab := "characters"
+var _tab_buttons := {}
+var _content: VBoxContainer
+var _scroll: ScrollContainer
+var _back_button: Button
+
+
+func _ready() -> void:
+	Audio.play_music("menu", 0.6)
+	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	_build()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("pause"):
+		_back()
+
+
+func _build() -> void:
+	_add_gradient()
+	var backdrop := Control.new()
+	backdrop.set_script(load("res://scripts/menu_backdrop.gd"))
+	UIKit.set_full_rect(backdrop)
+	backdrop.modulate = Color(0.7, 0.7, 0.85, 0.45)
+	add_child(backdrop)
+
+	var margin := MarginContainer.new()
+	UIKit.set_full_rect(margin)
+	margin.add_theme_constant_override("margin_left", 28)
+	margin.add_theme_constant_override("margin_right", 28)
+	margin.add_theme_constant_override("margin_top", 14)
+	margin.add_theme_constant_override("margin_bottom", 14)
+	add_child(margin)
+
+	var v := UIKit.vbox(8)
+	margin.add_child(v)
+
+	var top := UIKit.hbox(10)
+	v.add_child(top)
+	_back_button = UIKit.button("← В МЕНЮ", 13, UIKit.MUTED, Vector2(150, 36))
+	_back_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_back_button.pressed.connect(_back)
+	top.add_child(_back_button)
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(spacer)
+	var records_label := UIKit.label("РЕКОРДЫ · ЗАБЕГОВ: %d · ПОБЕД: %d" % [int(Records.data.get("runs", 0)), int(Records.data.get("wins", 0))], 12, UIKit.MUTED)
+	records_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	records_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	top.add_child(records_label)
+
+	v.add_child(UIKit.title("КОДЕКС ПЕПЕЛЬНОГО ОБЕТА", 34, UIKit.ACCENT))
+
+	var tabs_row := UIKit.hbox(8)
+	tabs_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_child(tabs_row)
+	for tab in TABS:
+		var btn := UIKit.button(str(tab["name"]), 13, UIKit.MUTED, Vector2(170, 38))
+		btn.pressed.connect(_select_tab.bind(str(tab["id"])))
+		tabs_row.add_child(btn)
+		_tab_buttons[str(tab["id"])] = btn
+
+	var panel := UIKit.panel(Color(0.07, 0.06, 0.095, 0.94), Color(0.27, 0.23, 0.34), 8, 1)
+	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(panel)
+	_scroll = ScrollContainer.new()
+	_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	panel.add_child(_scroll)
+	_content = UIKit.vbox(8)
+	_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_scroll.add_child(_content)
+
+	v.add_child(UIKit.label("ESC — назад · Рекорды и справка доступны из главного меню и кодекса", 11, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	_select_tab(_tab)
+
+
+func _select_tab(tab_id: String) -> void:
+	_tab = tab_id
+	Audio.click()
+	for id in _tab_buttons.keys():
+		var btn: Button = _tab_buttons[id]
+		btn.add_theme_color_override("font_color", UIKit.ACCENT if id == tab_id else UIKit.MUTED)
+	_clear(_content)
+	match tab_id:
+		"characters":
+			_build_characters()
+		"items":
+			_build_items()
+		"enemies":
+			_build_enemies()
+		"bosses":
+			_build_bosses()
+		"places":
+			_build_places()
+		"records":
+			_build_records()
+	_scroll.scroll_vertical = 0
+
+
+func _clear(container: Node) -> void:
+	for child in container.get_children():
+		container.remove_child(child)
+		child.queue_free()
+
+
+func _text_label(text: String, font_size: int, color: Color, align: int = HORIZONTAL_ALIGNMENT_LEFT) -> Label:
+	var l := UIKit.label(text, font_size, color, align)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return l
+
+
+func _row_panel() -> Array:
+	var p := UIKit.panel(Color(0.1, 0.09, 0.135, 0.9), Color(0.24, 0.21, 0.3), 6, 1)
+	_content.add_child(p)
+	var h := UIKit.hbox(12)
+	p.add_child(h)
+	return [p, h]
+
+
+func _icon(path: String, size: int, modulate: Color = Color.WHITE) -> TextureRect:
+	var tex := TextureRect.new()
+	if ResourceLoader.exists(path):
+		tex.texture = load(path)
+	tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	tex.custom_minimum_size = Vector2(size, size)
+	tex.modulate = modulate
+	tex.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	return tex
+
+
+func _section_title(text: String) -> void:
+	var l := UIKit.label(text, 16, UIKit.ACCENT_2, HORIZONTAL_ALIGNMENT_CENTER)
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_content.add_child(l)
+
+
+func _build_characters() -> void:
+	for id in DB.CHARACTER_ORDER:
+		var cfg: Dictionary = DB.character(str(id))
+		var accent: Color = cfg.get("color", UIKit.ACCENT)
+		var parts := _row_panel()
+		var h: HBoxContainer = parts[1]
+		h.add_child(_icon(str(cfg.get("sprite", "")), 78))
+		var box := UIKit.vbox(3)
+		box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		h.add_child(box)
+		box.add_child(UIKit.label("%s  ·  %s" % [str(cfg.get("name", "")), str(cfg.get("role", ""))], 20, accent))
+		box.add_child(_text_label(str(cfg.get("desc", "")), 13, UIKit.TEXT))
+		box.add_child(_text_label("Пассивно: %s" % str(cfg.get("passive", "")), 12, UIKit.MUTED))
+		var weapon: Dictionary = cfg.get("weapon", {})
+		var skill: Dictionary = cfg.get("skill", {})
+		box.add_child(_text_label("Атака: %s  ·  Умение (ПКМ / RB): %s (перезарядка %.0f с)" % [str(weapon.get("name", "")), str(skill.get("name", "")), float(skill.get("cooldown", 9.0))], 12, UIKit.GOLD))
+
+
+func _build_items() -> void:
+	_section_title("ПРЕДМЕТЫ · 4 РЕДКОСТИ · ×1 / ×1.8 / ×3 / ×4.6 К СТАТАМ")
+	for id in DB.ITEMS.keys():
+		var cfg: Dictionary = DB.item(str(id))
+		var parts := _row_panel()
+		var h: HBoxContainer = parts[1]
+		h.add_child(_icon(DB.item_icon_path(str(id)), 54))
+		var box := UIKit.vbox(2)
+		box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		h.add_child(box)
+		box.add_child(UIKit.label(str(cfg.get("name", str(id))), 16, UIKit.ACCENT))
+		box.add_child(_text_label("Обычный: %s  ·  Легендарный: %s" % [
+			DB.stats_description(DB.item_stats(str(id), 0)),
+			DB.stats_description(DB.item_stats(str(id), 3))], 12, UIKit.MUTED))
+		var leg := DB.legendary_effect(str(id))
+		if not leg.is_empty():
+			box.add_child(_text_label("«%s»: %s" % [str(leg.get("name", "")), str(leg.get("desc", ""))], 12, UIKit.GOLD))
+
+
+func _build_enemies() -> void:
+	var order := ["slime", "slimelet", "runner", "skeleton", "bomber", "brute", "shaman", "bulwark", "mortar", "elite"]
+	for type_id in order:
+		if not DB.ENEMIES.has(type_id):
+			continue
+		var cfg: Dictionary = DB.ENEMIES[type_id]
+		var parts := _row_panel()
+		var h: HBoxContainer = parts[1]
+		h.add_child(_icon(str(cfg.get("sprite", "")), 58))
+		var box := UIKit.vbox(2)
+		box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		h.add_child(box)
+		box.add_child(UIKit.label(str(cfg.get("name", type_id)), 15, UIKit.TEXT))
+		box.add_child(_text_label(str(cfg.get("desc", "")), 12, UIKit.MUTED))
+		box.add_child(_text_label("HP %d · урон %d · опыт %d · золото %d" % [int(cfg.get("hp", 0)), int(cfg.get("damage", 0)), int(cfg.get("xp", 0)), int(cfg.get("gold", 0))], 11, UIKit.MUTED))
+
+	_section_title("ЭЛИТНЫЕ МОДИФИКАТОРЫ ЛИДЕРОВ ОТРЯДОВ")
+	var mod_desc := {
+		"shield": "Двойной запас здоровья; выглядит крупнее и светлее.",
+		"venom": "Сильнее бьёт; зеленоватый оттенок.",
+		"necro": "После смерти призывает двух малых слизней.",
+		"volatile": "Взрывается при гибели, задевая героя рядом.",
+	}
+	for mod_id in DB.ELITE_MOD_ORDER:
+		var mod_cfg: Dictionary = DB.ELITE_MODS.get(mod_id, {})
+		var parts := _row_panel()
+		var h: HBoxContainer = parts[1]
+		var box := UIKit.vbox(2)
+		box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		h.add_child(box)
+		box.add_child(UIKit.label(str(mod_cfg.get("name", mod_id)), 14, Color(mod_cfg.get("tint", UIKit.ACCENT))))
+		box.add_child(_text_label(str(mod_desc.get(mod_id, "")), 12, UIKit.MUTED))
+
+	var gk: Dictionary = DB.GATEKEEPER
+	var gk_parts := _row_panel()
+	var gk_h: HBoxContainer = gk_parts[1]
+	gk_h.add_child(_icon(str(gk.get("sprite", "")), 64, gk.get("tint", Color.WHITE)))
+	var gk_box := UIKit.vbox(2)
+	gk_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	gk_h.add_child(gk_box)
+	gk_box.add_child(UIKit.label(str(gk.get("name", "Стражник врат")), 16, Color(1.0, 0.72, 0.45)))
+	gk_box.add_child(_text_label("Мини-босс перед ареной Хранителя: рывки и площадной слэм. Пока он жив, врата не открываются. Даёт много опыта и золота.", 12, UIKit.MUTED))
+
+
+func _build_bosses() -> void:
+	for id in DB.BOSSES.keys():
+		var cfg: Dictionary = DB.BOSSES[id]
+		var parts := _row_panel()
+		var h: HBoxContainer = parts[1]
+		h.add_child(_icon(str(cfg.get("sprite", "")), 86))
+		var box := UIKit.vbox(3)
+		box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		h.add_child(box)
+		box.add_child(UIKit.label(str(cfg.get("name", id)), 20, cfg.get("color", UIKit.ACCENT)))
+		box.add_child(UIKit.label(str(cfg.get("subtitle", "")), 12, UIKit.MUTED))
+		box.add_child(_text_label(str(cfg.get("lore", "")), 13, UIKit.TEXT))
+		var attack_names: Array[String] = []
+		for attack_id in cfg.get("attacks", []):
+			attack_names.append(str(ATTACK_NAMES.get(str(attack_id), str(attack_id))))
+		box.add_child(_text_label("Атаки: %s" % ", ".join(attack_names), 12, UIKit.GOLD))
+		box.add_child(_text_label("HP %d · на половине здоровья входит во вторую фазу: атаки чаще и плотнее." % int(cfg.get("hp", 0)), 11, UIKit.MUTED))
+
+
+func _build_places() -> void:
+	var entries := [
+		["Точка появления", "Круг с руной в начале маршрута. Отсюда начинается дорога с пунктиром и стрелками; экранная стрелка ведёт к вратам или Печати."],
+		["Обелиск (Hades-стиль)", "Выбор из трёх даров с редкостью: Война (+урон), Ветер (+скорость), Стойкость (+макс. HP), Кровь (+вампиризм), Точность (+крит). Дары разных тем складываются в дуо-синергии (10 пар)."],
+		["Привал (Slay the Spire-стиль)", "Костёр даёт один выбор: отдохнуть (+25% HP), заточить предмет (ранг +1) или помолиться (случайный дар до конца локации)."],
+		["Алтарь риска (Risk of Rain 2-стиль)", "20 золота запускают волну из 6 врагов с элитным лидером и Клятвоносцем. После зачистки — золото, лечение и 1–2 предмета не ниже редкого."],
+		["Развилка пути", "Выбор тропы: Тропа битвы (засада с элитным лидером и Клятвоносцем, награда — золото, предмет, лечение) или Тихая тропа (+20% HP и золото)."],
+		["Сундук", "Открывается по E: золото и предмет не ниже редкого (или опыт для тех, кому предметы не выпадают)."],
+		["Лагерь", "Два шатра и сундук с добычей. Сундук откроется только после того, как перебита охрана рядом."],
+		["Источник", "Одноразово восстанавливает 40% здоровья."],
+		["Ящики и бочки", "Ящики разбиваются и роняют золото, лечение, иногда предмет или опыт. Взрывные бочки детонируют по площади 155 px (48 урона врагам, 16 герою вблизи) и цепляют соседние бочки."],
+		["Караван Мародёра", "Патрулирует дорогу туда-обратно и стреляет веером. Уничтожение даёт 2 предмета, золото, опыт и шанс лечения. Доступен только Мародёру."],
+		["Стражник врат и врата", "Перед ареной Хранителя стоит мини-босс: пока он жив, врата закрыты. Условия врат: Пустошь — дойти, Шахты — убить 28 врагов, Пустошь Обетов — снять 3 Печати с Клятвоносцев."],
+		["Ежедневный забег и бесконечность", "Ежедневный забег использует сид от даты: враги, лавка и награды одинаковы для всех. После финала можно уйти в Бесконечную пустошь — локации идут по кругу, враги и награды растут."],
+	]
+	for entry in entries:
+		var parts := _row_panel()
+		var h: HBoxContainer = parts[1]
+		var box := UIKit.vbox(2)
+		box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		h.add_child(box)
+		box.add_child(UIKit.label(str(entry[0]), 15, UIKit.ACCENT))
+		box.add_child(_text_label(str(entry[1]), 12, UIKit.TEXT))
+
+
+func _build_records() -> void:
+	var d: Dictionary = Records.data
+	_section_title("РЕКОРДЫ ЗАБЕГОВ")
+	var fastest := float(d.get("fastest_win", 0.0))
+	var asc := int(d.get("highest_ascension_win", -1))
+	var rows := [
+		["Всего забегов", str(int(d.get("runs", 0)))],
+		["Побед (финал обычного забега)", str(int(d.get("wins", 0)))],
+		["Лучшее золото", str(int(d.get("best_gold", 0)))],
+		["Больше всего убийств", str(int(d.get("best_kills", 0)))],
+		["Быстрейшее прохождение", (Records.format_time(fastest) if fastest > 0.0 else "—")],
+		["Победа на договоре сложности", (str(asc) if asc >= 0 else "—")],
+		["Бесконечная пустошь — глубина", str(int(d.get("best_endless", 0)))],
+	]
+	var parts := _row_panel()
+	var grid := GridContainer.new()
+	grid.columns = 4
+	grid.add_theme_constant_override("h_separation", 26)
+	grid.add_theme_constant_override("v_separation", 8)
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	parts[1].add_child(grid)
+	for row_data in rows:
+		var k := UIKit.label(str(row_data[0]), 13, UIKit.MUTED)
+		k.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var val := UIKit.label(str(row_data[1]), 14, UIKit.GOLD, HORIZONTAL_ALIGNMENT_RIGHT)
+		val.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		grid.add_child(k)
+		grid.add_child(val)
+
+	_section_title("ЕЖЕДНЕВНЫЙ ЗАБЕГ")
+	var daily_fast := float(d.get("daily_fastest", 0.0))
+	var daily_date := str(d.get("daily_date", ""))
+	var daily_rows := [
+		["Дата рекорда", (daily_date if daily_date != "" else "—")],
+		["Рекорд дня по золоту", str(int(d.get("daily_best_gold", 0)))],
+		["Лучшее время дня", (Records.format_time(daily_fast) if daily_fast > 0.0 else "—")],
+		["Побед в ежедневном забеге", str(int(d.get("daily_wins", 0)))],
+	]
+	var dparts := _row_panel()
+	var dgrid := GridContainer.new()
+	dgrid.columns = 4
+	dgrid.add_theme_constant_override("h_separation", 26)
+	dgrid.add_theme_constant_override("v_separation", 8)
+	dgrid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	dparts[1].add_child(dgrid)
+	for row_data in daily_rows:
+		var k := UIKit.label(str(row_data[0]), 13, UIKit.MUTED)
+		k.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var val := UIKit.label(str(row_data[1]), 14, UIKit.GOLD, HORIZONTAL_ALIGNMENT_RIGHT)
+		val.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		dgrid.add_child(k)
+		dgrid.add_child(val)
+	_content.add_child(_text_label("Рекорды сохраняются в user://records.cfg и не сбрасываются при смерти. Экран итогов текущего забега доступен с экранов победы и поражения.", 12, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+
+
+func _back() -> void:
+	Audio.click()
+	get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
+
+
+func _add_gradient() -> void:
+	var grad := Gradient.new()
+	grad.offsets = PackedFloat32Array([0.0, 0.6, 1.0])
+	grad.colors = PackedColorArray([Color(0.03, 0.027, 0.045), Color(0.07, 0.05, 0.09), Color(0.15, 0.07, 0.07)])
+	var tex := GradientTexture2D.new()
+	tex.gradient = grad
+	tex.width = 16
+	tex.height = 256
+	tex.fill_from = Vector2(0, 0)
+	tex.fill_to = Vector2(0, 1)
+	var rect := TextureRect.new()
+	rect.texture = tex
+	rect.stretch_mode = TextureRect.STRETCH_SCALE
+	rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	UIKit.set_full_rect(rect)
+	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(rect)

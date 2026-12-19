@@ -88,14 +88,19 @@ var shake_amount := 0.0
 var rng := RandomNumberGenerator.new()
 
 var boss_cfg: Dictionary = {}
+## Новые рекорды последнего завершённого боя/забега (для экрана итогов).
+var last_record_flags: Array[String] = []
 
 
 func _ready() -> void:
 	add_to_group("game")
-	rng.randomize()
 	if not GameState.run_active:
 		GameState.start_run("knight")
 	GameState.start_location(GameState.location_index)
+	if GameState.run_seed != 0:
+		rng.seed = GameState.run_seed + (GameState.location_index + 1) * 7919 + GameState.endless_cycle * 104729
+	else:
+		rng.randomize()
 	location = GameState.get_location()
 	_build_route()
 
@@ -128,6 +133,7 @@ func _ready() -> void:
 	hud.update_objective(_objective_text(), _objective_ratio())
 
 	Audio.play_music(str(location.get("music", "wastes")), 0.9)
+	Audio.play_ambient(str(location.get("music", "wastes")), 1.4)
 	var accent: Color = location.get("palette", {}).get("accent", UIKit.ACCENT)
 	hud.banner(str(location.get("name", "ЛОКАЦИЯ")), str(location.get("modifier_text", "")), accent)
 	if not GameState.character_allows_shop():
@@ -146,6 +152,7 @@ func _process(delta: float) -> void:
 	if player == null or not is_instance_valid(player):
 		return
 
+	GameState.note_stat("time", delta)
 	if not boss_active and not goal_done:
 		elapsed += delta
 		_update_plan()
@@ -1113,8 +1120,8 @@ func _spawn_miniboss(entry: Dictionary) -> void:
 	var base: Dictionary = DB.GATEKEEPER.duplicate(true)
 	var lm: Dictionary = location.get("mods", {})
 	var power := _enemy_power()
-	base["hp"] = float(base.get("hp", 520.0)) * power * ascension_enemy_hp_mult() * float(lm.get("enemy_hp_mult", 1.0))
-	base["damage"] = float(base.get("damage", 18.0)) * (0.8 + 0.3 * power) * ascension_enemy_damage_mult() * float(lm.get("enemy_damage_mult", 1.0))
+	base["hp"] = float(base.get("hp", 520.0)) * power * ascension_enemy_hp_mult() * _endless_hp_mult() * float(lm.get("enemy_hp_mult", 1.0))
+	base["damage"] = float(base.get("damage", 18.0)) * (0.8 + 0.3 * power) * ascension_enemy_damage_mult() * _endless_dmg_mult() * float(lm.get("enemy_damage_mult", 1.0))
 	base["speed"] = float(base.get("speed", 66.0)) * ascension_enemy_speed_mult() * float(lm.get("enemy_speed_mult", 1.0))
 	var enemy := ENEMY_SCENE.instantiate()
 	enemy.position = clamp_to_level(center, 60.0)
@@ -1140,11 +1147,12 @@ func _gatekeeper_alive() -> bool:
 
 
 func on_perfect_dodge(pos: Vector2) -> void:
+	GameState.note_stat("perfect_dodges", 1.0)
 	toast("Идеальный рывок! +30% урона на 3 секунды")
 	spawn_blast(pos, 96.0, Color(1.0, 0.88, 0.45), 0.4)
 	spawn_burst(pos, Color(1.0, 0.88, 0.45), 14, 230.0, 0.8, 0.4, Vector2.ZERO)
 	shake(2.5)
-	Audio.sfx("levelup", -8.0, 1.3, 0.03)
+	Audio.sfx("dodge", -5.0, 1.05, 0.03)
 
 
 func on_skill_used(_kind: String) -> void:
@@ -1171,6 +1179,7 @@ func open_campfire(fire: Node) -> void:
 		{"title": "Заточить", "subtitle": "Ранг предмета +1", "desc": sharpen_desc, "color": Color(1.0, 0.62, 0.3), "enabled": sharpen_enabled, "footer": "Выбрать [2]"},
 		{"title": "Помолиться", "subtitle": "Случайный дар", "desc": "Случайный бонус до конца локации: урон, скорость, крит, броня, вампиризм, HP и другое.", "color": Color(0.75, 0.6, 1.0), "enabled": true, "footer": "Выбрать [3]"},
 	]
+	Audio.sfx("campfire", -8.0, 1.0, 0.05)
 	hud.open_choice("ПРИВАЛ", "Костёр даёт один выбор. Что ты сделаешь перед дорогой?", options, func(idx: int): _campfire_choose(fire, idx))
 
 
@@ -1183,7 +1192,7 @@ func _campfire_choose(fire: Node, idx: int) -> void:
 				player.heal(player.max_hp * 0.25)
 			toast("Привал: здоровье восстановлено на 25%")
 			spawn_blast(fire.global_position, 110.0, Color(0.6, 0.95, 0.6), 0.5)
-			Audio.sfx("pickup", -6.0, 1.2, 0.04)
+			Audio.sfx("heal", -6.0, 1.05, 0.04)
 		1:
 			var res := GameState.sharpen_item()
 			if res.is_empty():
@@ -1202,7 +1211,7 @@ func _campfire_choose(fire: Node, idx: int) -> void:
 			GameState.add_location_bonus(str(pick[0]), float(pick[1]))
 			toast("Молитва услышана: %s до конца локации" % str(pick[2]))
 			spawn_blast(fire.global_position, 120.0, Color(0.78, 0.62, 1.0), 0.55)
-			Audio.sfx("gate", -7.0, 1.3, 0.03)
+			Audio.sfx("gift", -6.0, 1.0, 0.04)
 	fire.mark_used()
 
 
@@ -1248,7 +1257,9 @@ func _blessing_choose(poi: Node, options: Array, idx: int) -> void:
 		msg += "  ·  ДУО «%s»: %s" % [str(duo.get("name", "")), str(duo.get("desc", ""))]
 	toast(msg)
 	spawn_blast(poi.global_position, 125.0, opt.get("color", Color(1.0, 0.8, 0.4)), 0.55)
-	Audio.sfx("levelup", -5.0, 1.1, 0.03)
+	Audio.sfx("gift", -5.0, 1.0, 0.04)
+	if not duo.is_empty():
+		Audio.sfx("legendary", -11.0, 1.15, 0.03)
 
 
 ## --- Алтарь риска (Risk of Rain 2-стиль): плата, волна, награда ---
@@ -1263,7 +1274,7 @@ func activate_altar(poi: Node) -> bool:
 	poi.set("active", true)
 	spawn_blast(poi.global_position, 140.0, Color(1.0, 0.35, 0.45), 0.5)
 	shake(6.0)
-	Audio.sfx("gate", -6.0, 0.85, 0.03)
+	Audio.sfx("altar", -5.0, 1.0, 0.03)
 	var count := _spawn_event_wave(poi, oid, 5, true)
 	wave_events[oid] = {"poi": poi, "remaining": count, "kind": "altar"}
 	toast("Алтарь риска: испытание началось — зачистите волну (%d врагов)" % count)
@@ -1278,6 +1289,7 @@ func open_fork(poi: Node) -> void:
 		{"title": "Тропа битвы", "subtitle": "Элитный отряд и награда", "desc": "Пробудить засаду: 4 врага (лидер с элитным модулем) и Клятвоносец. За победу — золото, предмет и лечение.", "color": Color(0.86, 0.4, 0.34), "enabled": true, "footer": "Выбрать [1]"},
 		{"title": "Тихая тропа", "subtitle": "Передышка без боя", "desc": "Восстановить 20% здоровья и забрать припасы с обочины (золото).", "color": Color(0.42, 0.8, 0.52), "enabled": true, "footer": "Выбрать [2]"},
 	]
+	Audio.sfx("fork", -7.0, 1.0, 0.04)
 	hud.open_choice("РАЗВИЛКА ПУТИ", "Две тропы — две награды. Выбор один.", options, func(idx: int): _fork_choose(poi, idx))
 
 
@@ -1352,6 +1364,7 @@ func _on_wave_enemy_killed(owner_id: int) -> void:
 
 
 func _reward_altar(pos: Vector2) -> void:
+	GameState.note_stat("altars", 1.0)
 	toast("Алтарь риска: награда зачищена!")
 	spawn_blast(pos, 150.0, Color(1.0, 0.8, 0.4), 0.55)
 	Audio.sfx("victory", -10.0, 0.9, 0.03)
@@ -1427,10 +1440,10 @@ func spawn_caravan() -> Node2D:
 	var index := GameState.location_index
 	var lm: Dictionary = location.get("mods", {})
 	var hp := float(cfg.get("hp", 200.0)) + float(index) * float(cfg.get("hp_per_location", 80.0))
-	hp *= float(lm.get("enemy_hp_mult", 1.0))
+	hp *= float(lm.get("enemy_hp_mult", 1.0)) * _endless_hp_mult()
 	var speed := float(cfg.get("speed", 76.0)) * float(lm.get("enemy_speed_mult", 1.0))
 	var damage := float(cfg.get("damage", 8.0)) * (1.0 + float(index) * 0.15)
-	damage *= float(lm.get("enemy_damage_mult", 1.0))
+	damage *= float(lm.get("enemy_damage_mult", 1.0)) * _endless_dmg_mult()
 
 	var caravan: Node2D = CARAVAN_SCENE.instantiate()
 	caravans_root.add_child(caravan)
@@ -1491,6 +1504,18 @@ func _clear_caravans() -> void:
 		hud.hide_caravan_tracker()
 
 
+func _endless_hp_mult() -> float:
+	if not GameState.endless_mode or GameState.endless_cycle <= 1:
+		return 1.0
+	return 1.0 + 0.35 * float(GameState.endless_cycle - 1)
+
+
+func _endless_dmg_mult() -> float:
+	if not GameState.endless_mode or GameState.endless_cycle <= 1:
+		return 1.0
+	return 1.0 + 0.15 * float(GameState.endless_cycle - 1)
+
+
 func _enemy_power() -> float:
 	if boss_active:
 		return 1.35
@@ -1501,8 +1526,8 @@ func spawn_enemy(type_id: String, pos: Vector2, opts: Dictionary = {}) -> Node2D
 	var base := DB.enemy(type_id).duplicate(true)
 	var lm: Dictionary = location.get("mods", {})
 	var power := _enemy_power()
-	base["hp"] = float(base.get("hp", 20.0)) * power * ascension_enemy_hp_mult() * float(lm.get("enemy_hp_mult", 1.0))
-	base["damage"] = float(base.get("damage", 5.0)) * (0.8 + 0.3 * power) * ascension_enemy_damage_mult() * float(lm.get("enemy_damage_mult", 1.0))
+	base["hp"] = float(base.get("hp", 20.0)) * power * ascension_enemy_hp_mult() * _endless_hp_mult() * float(lm.get("enemy_hp_mult", 1.0))
+	base["damage"] = float(base.get("damage", 5.0)) * (0.8 + 0.3 * power) * ascension_enemy_damage_mult() * _endless_dmg_mult() * float(lm.get("enemy_damage_mult", 1.0))
 	base["speed"] = float(base.get("speed", 60.0)) * ascension_enemy_speed_mult() * float(lm.get("enemy_speed_mult", 1.0))
 	for key in opts.keys():
 		base[key] = opts[key]
@@ -1666,6 +1691,8 @@ func on_boss_phase_two() -> void:
 	if hud != null:
 		hud.toast("Хранитель в ярости! Атаки учащаются")
 		hud.banner("ВТОРАЯ ФАЗА", "Хранитель больше не сдерживается", Color(1.0, 0.35, 0.3))
+	# Адаптивная музыка: вторая фаза Хранителя звучит агрессивнее.
+	Audio.play_music("boss_rage", 0.5)
 	if boss != null and is_instance_valid(boss):
 		var bcol: Color = boss_cfg.get("color", Color(1.0, 0.5, 0.2))
 		spawn_burst(boss.global_position, bcol, 28, 320.0, 1.2, 0.6, Vector2.ZERO)
@@ -1681,12 +1708,14 @@ func on_boss_defeated(dead_boss: Node2D) -> void:
 	game_over = true
 	var pos := dead_boss.global_position if is_instance_valid(dead_boss) else boss_point
 	var index := GameState.location_index
-	var is_last := index >= DB.LOCATIONS.size() - 1
+	var is_last := index >= DB.LOCATIONS.size() - 1 and not GameState.endless_mode
+	var cycle_bonus := 1.0 + 0.15 * float(maxi(0, GameState.endless_cycle - 1))
 	var base_ash := 20 + index * 20 + (100 if is_last else 0)
-	var ash_reward := int(round(float(base_ash) * GameState.ascension_reward_mult()))
+	var ash_reward := int(round(float(base_ash) * GameState.ascension_reward_mult() * cycle_bonus))
 	Meta.earn(ash_reward)
-	var raw_gold := int(round(float(110 + index * 65) * (1.0 + 0.08 * float(_asc()))))
-	var raw_xp := 60.0 + index * 28.0
+	var raw_gold := int(round(float(110 + index * 65) * (1.0 + 0.08 * float(_asc())) * cycle_bonus))
+	var raw_xp := (60.0 + index * 28.0) * (1.0 + 0.1 * float(maxi(0, GameState.endless_cycle - 1)))
+	GameState.note_stat("bosses", 1.0)
 	var gold_before := GameState.gold
 	var xp_before := GameState.total_xp
 	GameState.add_gold(raw_gold)
@@ -1712,10 +1741,16 @@ func on_boss_defeated(dead_boss: Node2D) -> void:
 		spawn_blast(pos + Vector2.RIGHT.rotated(randf() * TAU) * rng.randf_range(20, 110), rng.randf_range(50, 120), boss_cfg.get("color", Color(1, 0.6, 0.2)), 0.7)
 	shake(20.0)
 	hud.hide_boss_bar()
+	# Рекорды: финал обычного забега или глубина бесконечной пустоши.
+	last_record_flags = []
+	if GameState.endless_mode:
+		last_record_flags = Records.submit_endless(GameState.endless_depth + 1)
+	elif is_last:
+		last_record_flags = Records.submit_run(GameState.build_summary(true), true)
 	await get_tree().create_timer(1.2).timeout
 	if not is_inside_tree():
 		return
-	hud.show_victory(location, boss_cfg, gained_gold, gained_xp, gained_items, is_last, ash_reward)
+	hud.show_victory(location, boss_cfg, gained_gold, gained_xp, gained_items, is_last, ash_reward, last_record_flags)
 	get_tree().paused = true
 
 
@@ -1769,6 +1804,7 @@ func player_died() -> void:
 	game_over = true
 	Audio.sfx("death", -3.0)
 	Audio.stop_music(1.4)
+	last_record_flags = Records.submit_run(GameState.build_summary(false), false)
 	get_tree().paused = true
 	if hud != null:
 		hud.show_death(location)
@@ -1799,7 +1835,10 @@ func collect_pickup(pickup: Node) -> void:
 			var code := GameState.add_item(str(pickup.item_id), int(pickup.rarity), str(pickup.source))
 			if code == 1:
 				hud.toast("%s — %s" % [DB.item_name(pickup.item_id, pickup.rarity), DB.item_description(pickup.item_id, pickup.rarity)])
-				Audio.sfx("item", -5.0)
+				if int(pickup.rarity) >= DB.RARITY_NAMES.size() - 1:
+					Audio.sfx("legendary", -5.0, 1.0, 0.02)
+				else:
+					Audio.sfx("item", -5.0)
 			else:
 				Audio.sfx("pickup", -8.0, 0.8)
 		"sigil":
@@ -2022,6 +2061,18 @@ func to_menu_keep_run() -> void:
 func continue_after_boss() -> void:
 	get_tree().paused = false
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	if GameState.endless_mode:
+		# Бесконечная пустошь: локации идут по кругу, каждый круг усиливает врагов и награды.
+		GameState.endless_depth += 1
+		var next_index := GameState.location_index + 1
+		if next_index >= DB.LOCATIONS.size():
+			next_index = 0
+			GameState.endless_cycle += 1
+		GameState.location_index = next_index
+		GameState.recalc_stats()
+		GameState.save_run()
+		get_tree().change_scene_to_file("res://scenes/location_select.tscn")
+		return
 	if GameState.location_index >= DB.LOCATIONS.size() - 1:
 		GameState.clear_saved_run()
 		get_tree().change_scene_to_file("res://scenes/ending.tscn")
@@ -2030,6 +2081,19 @@ func continue_after_boss() -> void:
 		GameState.recalc_stats()
 		GameState.save_run()
 		get_tree().change_scene_to_file("res://scenes/location_select.tscn")
+
+
+## Переход в бесконечный режим с финального экрана победы.
+func continue_endless() -> void:
+	get_tree().paused = false
+	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	GameState.endless_mode = true
+	GameState.endless_depth = 0
+	GameState.endless_cycle = 1
+	GameState.location_index = 0
+	GameState.recalc_stats()
+	GameState.save_run()
+	get_tree().change_scene_to_file("res://scenes/location_select.tscn")
 
 
 func _exit_tree() -> void:

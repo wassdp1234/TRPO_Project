@@ -11,6 +11,8 @@ func _ready() -> void:
 	await get_tree().process_frame
 	GameState.persist_enabled = false
 	Meta.persist_enabled = false
+	Records.persist_enabled = false
+	Records.reset_memory()
 	_run_all()
 	print("")
 	if failures == 0:
@@ -41,6 +43,7 @@ func _run_all() -> void:
 	_run("Забег: крафт двух предметов", test_game_state_craft_merges_commons)
 	_run("Забег: правила предметов у персонажей", test_game_state_character_item_rules)
 	_run("Забег: сохранение и загрузка", test_game_state_save_load_roundtrip)
+	_run("Режимы и рекорды: ежедневный сид, бесконечность, итоги", test_records_and_modes)
 
 
 ## ---------------------------------------------------------------------------
@@ -58,6 +61,8 @@ func _run(label: String, method: Callable) -> void:
 func _reset_state() -> void:
 	GameState.persist_enabled = false
 	Meta.persist_enabled = false
+	Records.persist_enabled = false
+	GameState.next_run_mode = "normal"
 	GameState.abandon_run()
 	Meta.ash = 0
 	Meta.ranks = {}
@@ -410,3 +415,65 @@ func test_game_state_save_load_roundtrip() -> void:
 
 	GameState.clear_saved_run(path)
 	_ok(not GameState.has_saved_run(path), "Сохранение удаляется")
+
+
+func test_records_and_modes() -> void:
+	# Ежедневный забег: сид от даты, договор 0, детерминированный rng.
+	_eq(GameState.daily_seed(), int(GameState.daily_date_string().replace("-", "")), "Сид дня строится из даты")
+	GameState.next_run_mode = "daily"
+	GameState.ascension = 3
+	GameState.start_run("knight")
+	_ok(GameState.daily_run, "Режим daily включает ежедневный забег")
+	_eq(GameState.run_seed, GameState.daily_seed(), "Ежедневный забег получает сид дня")
+	_eq(GameState.ascension, 0, "В ежедневном забеге договор фиксирован на 0")
+	_eq(GameState.next_run_mode, "normal", "Режим сбрасывается после старта")
+	var roll_a := GameState.rng.randi()
+	GameState.next_run_mode = "daily"
+	GameState.start_run("knight")
+	_eq(GameState.rng.randi(), roll_a, "Одинаковый сид даёт одинаковые случайные числа")
+	_ok(GameState.run_stats.has("gold") and GameState.run_stats.has("time"), "Статистика забега создаётся при старте")
+	GameState.add_gold(50.0)
+	_ok(GameState.stat("gold") >= 50.0, "Золото учитывается в статистике забега")
+	GameState.start_run("knight")
+	_ok(not GameState.daily_run and GameState.run_seed == 0, "Обычный забег идёт без фиксированного сида")
+
+	# Бесконечный режим и статистика сохраняются в сохранении забега.
+	GameState.start_location(0)
+	GameState.endless_mode = true
+	GameState.endless_cycle = 2
+	GameState.endless_depth = 4
+	GameState.note_stat("gifts", 3.0)
+	var endless_path := "user://test_run_endless.cfg"
+	_ok(GameState.save_run(endless_path), "Забег с бесконечностью сохраняется")
+	GameState.start_run("ranger")
+	_ok(GameState.load_run(endless_path), "Забег с бесконечностью загружается")
+	_ok(GameState.endless_mode and GameState.endless_cycle == 2 and GameState.endless_depth == 4, "Параметры бесконечности восстановлены")
+	_approx(GameState.stat("gifts"), 3.0, "Статистика забега восстановлена")
+	GameState.clear_saved_run(endless_path)
+
+	# Рекорды: обычный забег, ежедневный, бесконечность.
+	Records.reset_memory()
+	var summary := {"gold": 120, "kills": 30, "time": 95.0, "ascension": 2, "daily": false, "endless": false}
+	var flags := Records.submit_run(summary, true)
+	_ok(flags.size() >= 4, "Первая победа ставит несколько рекордов")
+	_eq(int(Records.data.get("wins", 0)), 1, "Победа засчитана")
+	_eq(int(Records.data.get("best_gold", 0)), 120, "Лучшее золото записано")
+	_approx(float(Records.data.get("fastest_win", 0.0)), 95.0, "Быстрейшее прохождение записано")
+	_eq(int(Records.data.get("highest_ascension_win", -1)), 2, "Договор победы записан")
+	var flags2 := Records.submit_run({"gold": 80, "kills": 10, "time": 130.0, "ascension": 1}, true)
+	_ok(flags2.is_empty() and int(Records.data.get("wins", 0)) == 2, "Слабый забег не перебивает рекорды, но считается победой")
+	var daily_flags := Records.submit_run({"gold": 60, "kills": 12, "time": 70.0, "ascension": 0, "daily": true, "daily_date": "2026-12-19"}, true)
+	_ok(daily_flags.size() >= 2 and int(Records.data.get("daily_wins", 0)) == 1, "Ежедневный забег ведёт отдельные рекорды дня")
+	_ok(int(Records.data.get("daily_best_gold", 0)) == 60, "Рекорд дня по золоту записан")
+	Records.submit_run({"gold": 40, "kills": 5, "time": 50.0, "ascension": 0, "daily": true, "daily_date": "2026-12-20"}, true)
+	_eq(int(Records.data.get("daily_wins", 0)), 1, "Новый день сбрасывает рекорды дня")
+	_ok(not Records.submit_endless(3).is_empty() and int(Records.data.get("best_endless", 0)) == 3, "Глубина бесконечности сохраняется как рекорд")
+	_ok(Records.submit_endless(2).is_empty(), "Меньшая глубина не перебивает рекорд бесконечности")
+	var rec_path := "user://test_records.cfg"
+	_ok(Records.save_records(rec_path), "Рекорды сохраняются в файл")
+	Records.reset_memory()
+	_ok(Records.load_records(rec_path) and int(Records.data.get("best_gold", 0)) == 120, "Рекорды загружаются из файла")
+	Records.clear_data(rec_path)
+	_ok(not FileAccess.file_exists(rec_path), "Тестовый файл рекордов удалён")
+	var full := GameState.build_summary(false)
+	_ok(full.has("stats") and full.has("character_name") and full.has("endless"), "Сводка забега содержит статистику и режим")

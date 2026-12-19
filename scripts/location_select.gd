@@ -91,7 +91,9 @@ func _make_card(index: int) -> Control:
 	var loc := DB.location(index)
 	var current_index := GameState.location_index
 	var state := "current"
-	if index < current_index:
+	if GameState.endless_mode:
+		state = "current" if index == current_index else "locked"
+	elif index < current_index:
 		state = "done"
 	elif index > current_index:
 		state = "locked"
@@ -178,6 +180,8 @@ func _make_location_preview(loc: Dictionary, active: bool) -> Control:
 
 
 func _change_ascension(delta: int) -> void:
+	if GameState.daily_run:
+		return
 	Audio.click()
 	GameState.set_ascension(GameState.ascension_level() + delta)
 	_refresh_pact()
@@ -186,13 +190,18 @@ func _change_ascension(delta: int) -> void:
 func _refresh_pact() -> void:
 	if _pact_label == null:
 		return
+	if GameState.daily_run:
+		_pact_label.text = "ЕЖЕДНЕВНЫЙ ЗАБЕГ  ·  СИД %d  ·  договор 0  ·  одинаковые враги, лавка и награды для всех" % GameState.run_seed
+		_pact_label.add_theme_color_override("font_color", UIKit.ACCENT_2)
+		return
 	var lvl := GameState.ascension_level()
 	var info: Dictionary = DB.ASCENSION_INFO[lvl]
-	_pact_label.text = "ДОГОВОР СЛОЖНОСТИ  %d / %d — %s: %s  ·  пепел ×%.1f" % [
-		lvl, DB.ASCENSION_MAX, str(info.get("name", "")), str(info.get("desc", "")),
+	var prefix := "БЕСКОНЕЧНАЯ ПУСТОШЬ · ГЛУБИНА %d · КРУГ %d  ·  " % [GameState.endless_depth + 1, GameState.endless_cycle] if GameState.endless_mode else ""
+	_pact_label.text = "%sДОГОВОР СЛОЖНОСТИ  %d / %d — %s: %s  ·  пепел ×%.1f" % [
+		prefix, lvl, DB.ASCENSION_MAX, str(info.get("name", "")), str(info.get("desc", "")),
 		GameState.ascension_reward_mult(),
 	]
-	_pact_label.add_theme_color_override("font_color", UIKit.ACCENT_2 if lvl > 0 else UIKit.MUTED)
+	_pact_label.add_theme_color_override("font_color", UIKit.ACCENT_2 if (lvl > 0 or GameState.endless_mode) else UIKit.MUTED)
 
 
 func _start() -> void:

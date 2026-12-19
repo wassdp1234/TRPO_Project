@@ -353,12 +353,14 @@ const ENEMIES := {
 		"hp": 24.0, "speed": 55.0, "damage": 7.0, "xp": 4.0, "gold": 1,
 		"radius": 15.0, "scale": 1.0, "ranged": false,
 		"split": 2, "split_type": "slimelet",
+		"desc": "Медлит, но при гибели распадается на двух малых слизней.",
 	},
 	"slimelet": {
 		"type": "slimelet", "name": "Осколок слизня",
 		"sprite": "res://art/enemy_slime.svg",
 		"hp": 10.0, "speed": 80.0, "damage": 4.0, "xp": 2.0, "gold": 0,
 		"radius": 9.0, "scale": 0.56, "ranged": false, "no_split": true,
+		"desc": "Осколок слизня: быстрый и хрупкий.",
 	},
 	"runner": {
 		"type": "runner", "name": "Бегун",
@@ -366,6 +368,7 @@ const ENEMIES := {
 		"hp": 16.0, "speed": 118.0, "damage": 6.0, "xp": 5.0, "gold": 1,
 		"radius": 13.0, "scale": 1.0, "ranged": false,
 		"dash_every": 2.6, "dash_range": 360.0, "dash_speed_mult": 3.3,
+		"desc": "Сближается и периодически делает рывок с замахом-вспышкой.",
 	},
 	"skeleton": {
 		"type": "skeleton", "name": "Скелет-лучник",
@@ -375,6 +378,7 @@ const ENEMIES := {
 		"keep_distance": 230.0, "shot_cooldown": 2.4, "shot_speed": 250.0,
 		"shot_damage": 8.0, "shot_color": Color(0.75, 1.0, 0.8),
 		"fan_every": 3, "fan_count": 3, "fan_spread": 0.26,
+		"desc": "Держит дистанцию; каждый третий выстрел — веер из трёх стрел.",
 	},
 	"bomber": {
 		"type": "bomber", "name": "Пепельный бомбист",
@@ -382,6 +386,7 @@ const ENEMIES := {
 		"hp": 26.0, "speed": 86.0, "damage": 8.0, "xp": 7.0, "gold": 2,
 		"radius": 15.0, "scale": 1.0, "ranged": false,
 		"explode_radius": 118.0, "explode_damage": 16.0,
+		"desc": "Быстрый преследователь; при гибели взрывается и задевает героя рядом.",
 	},
 	"brute": {
 		"type": "brute", "name": "Ржавый громила",
@@ -389,6 +394,7 @@ const ENEMIES := {
 		"hp": 72.0, "speed": 48.0, "damage": 13.0, "xp": 14.0, "gold": 3,
 		"radius": 22.0, "scale": 1.15, "ranged": false,
 		"slam_every": 4.4, "slam_radius": 96.0, "slam_damage": 14.0,
+		"desc": "Крепкий и медленный; вблизи бьёт площадной волной с телеграфом.",
 	},
 	"shaman": {
 		"type": "shaman", "name": "Пепельный шаман",
@@ -398,6 +404,7 @@ const ENEMIES := {
 		"keep_distance": 250.0, "shot_cooldown": 2.8, "shot_speed": 220.0,
 		"shot_damage": 7.0, "shot_color": Color(0.6, 1.0, 0.65),
 		"heal_every": 4.6, "heal_radius": 250.0, "heal_amount": 22.0,
+		"desc": "Держит дистанцию, стреляет и лечит раненых союзников в радиусе 250 px.",
 	},
 	"bulwark": {
 		"type": "bulwark", "name": "Фалангит",
@@ -405,6 +412,7 @@ const ENEMIES := {
 		"hp": 82.0, "speed": 46.0, "damage": 12.0, "xp": 13.0, "gold": 3,
 		"radius": 20.0, "scale": 1.15, "ranged": false,
 		"shield_arc_deg": 140.0, "shield_chip": 0.2,
+		"desc": "Медленно поворачивает щит к герою: удар спереди почти гасится, с фланга проходит полностью.",
 	},
 	"mortar": {
 		"type": "mortar", "name": "Пепельный мортирщик",
@@ -415,6 +423,7 @@ const ENEMIES := {
 		"shot_damage": 8.0, "shot_color": Color(1.0, 0.6, 0.3),
 		"mortar": true, "mortar_every": 3.4, "mortar_radius": 78.0,
 		"mortar_damage": 16.0, "mortar_range": 540.0,
+		"desc": "Стреляет минами по площади с упреждением по движению героя.",
 	},
 	"elite": {
 		"type": "elite", "name": "Клятвоносец",
@@ -422,6 +431,7 @@ const ENEMIES := {
 		"hp": 150.0, "speed": 68.0, "damage": 15.0, "xp": 30.0, "gold": 10,
 		"radius": 24.0, "scale": 1.25, "ranged": false, "elite": true,
 		"slam_every": 3.8, "slam_radius": 124.0, "slam_damage": 18.0,
+		"desc": "Элита: площадной удар 124 px. В Пустоши Обетов роняет Печать обета.",
 	},
 }
 

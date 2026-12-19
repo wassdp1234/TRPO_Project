@@ -117,6 +117,10 @@ var _choice_open := false
 var _choice_options: Array = []
 var _choice_callback: Callable = Callable()
 var _skill_label: Label
+## Экран итогов забега (открывается с экранов победы/смерти).
+var _summary_layer: Control
+var _summary_open := false
+var _summary_close_button: Button
 
 
 func setup(game_ref: Node) -> void:
@@ -142,7 +146,12 @@ func setup(game_ref: Node) -> void:
 	_on_xp_changed(GameState.xp, GameState.xp_need())
 	_on_gold_changed(GameState.gold)
 	_refresh_top_items()
-	_location_label.text = str(game.location.get("name", ""))
+	var loc_text := str(game.location.get("name", ""))
+	if GameState.daily_run:
+		loc_text += "  ·  ЕЖЕДНЕВНЫЙ ЗАБЕГ"
+	elif GameState.endless_mode:
+		loc_text += "  ·  БЕСКОНЕЧНОСТЬ · ГЛУБИНА %d" % (GameState.endless_depth + 1)
+	_location_label.text = loc_text
 
 	Input.set_mouse_mode(Input.MOUSE_MODE_HIDDEN)
 	_crosshair.visible = true
@@ -775,9 +784,11 @@ func _update_skill_label() -> void:
 func _process(_delta: float) -> void:
 	_update_skill_label()
 	_update_screen_fx()
+	# Приглушаем музыку, пока открыт любой оверлей (пауза, лавка, выбор, итоги).
+	Audio.set_overlay_duck(_pause_open or _levelup_open or _shop_open or _choice_open or _settings_open or _intro_open or _death_open or _victory_open or _summary_open)
 	if _guide == null:
 		return
-	if game == null or not is_instance_valid(game) or _levelup_open or _pause_open or _death_open or _victory_open or _intro_open or _settings_open or _shop_open or _choice_open:
+	if game == null or not is_instance_valid(game) or _levelup_open or _pause_open or _death_open or _victory_open or _intro_open or _settings_open or _shop_open or _choice_open or _summary_open:
 		_guide.visible = false
 		return
 	if bool(game.get("game_over")) or bool(game.get("boss_active")) or bool(game.get("goal_done")):
@@ -1081,6 +1092,16 @@ func _choose_upgrade(index: int) -> void:
 func _input(event: InputEvent) -> void:
 	if _settings_open:
 		return
+	if _summary_open:
+		if event is InputEventKey:
+			if event.pressed and not event.echo and (event.physical_keycode == KEY_ESCAPE or event.physical_keycode == KEY_ENTER or event.physical_keycode == KEY_E or event.physical_keycode == KEY_TAB):
+				_close_summary()
+			get_viewport().set_input_as_handled()
+		elif event is InputEventJoypadButton:
+			if event.pressed:
+				_close_summary()
+			get_viewport().set_input_as_handled()
+		return
 	if _choice_open:
 		if event is InputEventKey:
 			if event.pressed and not event.echo:
@@ -1160,7 +1181,7 @@ func _input(event: InputEvent) -> void:
 ## ---------------------------------------------------------------------------
 
 func _open_pause() -> void:
-	if _levelup_open or _death_open or _victory_open or _intro_open or _shop_open or _choice_open:
+	if _levelup_open or _death_open or _victory_open or _intro_open or _shop_open or _choice_open or _summary_open:
 		return
 	_pause_open = true
 	get_tree().paused = true
@@ -1355,6 +1376,108 @@ func _on_craft_pressed() -> void:
 ## СМЕРТЬ / ПОБЕДА
 ## ---------------------------------------------------------------------------
 
+func _close_summary() -> void:
+	if not _summary_open:
+		return
+	_summary_open = false
+	if _summary_layer != null and is_instance_valid(_summary_layer):
+		_summary_layer.visible = false
+
+
+func _on_summary_pressed(victory: bool) -> void:
+	Audio.click()
+	var flags: Array = []
+	if game != null and is_instance_valid(game) and "last_record_flags" in game:
+		flags = game.last_record_flags
+	show_run_summary(GameState.build_summary(victory), flags)
+
+
+## Экран итогов забега: статистика, рекорды и новые достижения.
+func show_run_summary(summary: Dictionary, record_flags: Array = []) -> void:
+	_set_os_cursor(true)
+	_crosshair.visible = false
+	if _summary_layer != null and is_instance_valid(_summary_layer):
+		_summary_layer.queue_free()
+	_summary_open = true
+	_summary_layer = _make_overlay(0.88)
+	_root.add_child(_summary_layer)
+	var center := CenterContainer.new()
+	UIKit.set_full_rect(center)
+	_summary_layer.add_child(center)
+	var panel := UIKit.panel(Color(0.075, 0.065, 0.1, 0.98), UIKit.ACCENT_2, 10, 2)
+	panel.custom_minimum_size = Vector2(880, 0)
+	center.add_child(panel)
+	var v := UIKit.vbox(8)
+	panel.add_child(v)
+	v.add_child(UIKit.title("ИТОГИ ЗАБЕГА", 36, UIKit.ACCENT))
+	var mode_text := "ОБЫЧНЫЙ ЗАБЕГ"
+	if bool(summary.get("daily", false)):
+		mode_text = "ЕЖЕДНЕВНЫЙ ЗАБЕГ  ·  %s" % str(summary.get("daily_date", ""))
+	elif bool(summary.get("endless", false)):
+		mode_text = "БЕСКОНЕЧНАЯ ПУСТОШЬ  ·  ГЛУБИНА %d  ·  КРУГ %d" % [int(summary.get("endless_depth", 0)) + 1, int(summary.get("endless_cycle", 0))]
+	var result_text := "ПОБЕДА" if bool(summary.get("victory", false)) else "ПОРАЖЕНИЕ"
+	v.add_child(UIKit.label("%s  ·  %s  ·  %s  ·  договор %d" % [str(summary.get("character_name", "")), mode_text, result_text, int(summary.get("ascension", 0))], 13, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	v.add_child(UIKit.label("", 2, UIKit.BORDER))
+	var st: Dictionary = summary.get("stats", {})
+	var grid := GridContainer.new()
+	grid.columns = 4
+	grid.add_theme_constant_override("h_separation", 26)
+	grid.add_theme_constant_override("v_separation", 6)
+	v.add_child(grid)
+	var rows := [
+		["Время в пути", Records.format_time(float(summary.get("time", 0.0)))],
+		["Уровень", str(int(summary.get("level", 1)))],
+		["Золото", str(int(summary.get("gold", 0)))],
+		["Убито врагов", str(int(summary.get("kills", 0)))],
+		["Нанесено урона", str(int(round(float(summary.get("total_damage", 0.0)))))],
+		["Получено урона", str(int(round(float(st.get("damage_taken", 0.0)))))],
+		["Куплено предметов", str(int(round(float(st.get("items_bought", 0.0)))))],
+		["Продано предметов", str(int(round(float(st.get("sold", 0.0)))))],
+		["Обновлений лавки", str(int(round(float(st.get("rerolls", 0.0)))))],
+		["Даров обелисков", str(int(round(float(st.get("gifts", 0.0)))))],
+		["Дуо-синергий", str(int(round(float(st.get("duos", 0.0)))))],
+		["Алтарей зачищено", str(int(round(float(st.get("altars", 0.0)))))],
+		["Идеальных рывков", str(int(round(float(st.get("perfect_dodges", 0.0)))))],
+		["Легендарных предметов", str(int(round(float(st.get("legendaries", 0.0)))))],
+		["Боссов побеждено", str(int(round(float(st.get("bosses", 0.0)))))],
+		["Новых уровней", str(int(round(float(st.get("levelups", 0.0)))))],
+	]
+	for row_data in rows:
+		var k := UIKit.label(str(row_data[0]), 13, UIKit.MUTED)
+		k.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var val := UIKit.label(str(row_data[1]), 13, UIKit.TEXT, HORIZONTAL_ALIGNMENT_RIGHT)
+		val.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		grid.add_child(k)
+		grid.add_child(val)
+	v.add_child(UIKit.spacer(2))
+	if not record_flags.is_empty():
+		var rec := UIKit.label("НОВЫЕ РЕКОРДЫ: %s" % ", ".join(record_flags), 14, UIKit.GOLD, HORIZONTAL_ALIGNMENT_CENTER)
+		rec.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		v.add_child(rec)
+	else:
+		v.add_child(UIKit.label("Новых рекордов нет — но пепел и опыт остаются с тобой.", 12, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	var rec_data: Dictionary = Records.data
+	var fastest := float(rec_data.get("fastest_win", 0.0))
+	var best_asc := int(rec_data.get("highest_ascension_win", -1))
+	var best_line := "РЕКОРДЫ:  золото %d  ·  убийства %d  ·  быстрейшая победа %s  ·  договор %s  ·  бесконечность %d  ·  забегов %d" % [
+		int(rec_data.get("best_gold", 0)), int(rec_data.get("best_kills", 0)),
+		(Records.format_time(fastest) if fastest > 0.0 else "—"),
+		(str(best_asc) if best_asc >= 0 else "—"),
+		int(rec_data.get("best_endless", 0)), int(rec_data.get("runs", 0)),
+	]
+	var best_label := UIKit.label(best_line, 12, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+	best_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(best_label)
+	var btn_row := UIKit.hbox(0)
+	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_child(btn_row)
+	_summary_close_button = UIKit.button("ЗАКРЫТЬ  [ESC]", 15, UIKit.ACCENT, Vector2(240, 44))
+	_summary_close_button.pressed.connect(_close_summary)
+	btn_row.add_child(_summary_close_button)
+	if not Input.get_connected_joypads().is_empty():
+		_summary_close_button.grab_focus()
+
+
 func show_death(location: Dictionary) -> void:
 	if _death_open:
 		return
@@ -1384,17 +1507,20 @@ func show_death(location: Dictionary) -> void:
 	var row := UIKit.hbox(12)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_child(row)
-	var retry := UIKit.button("ПОВТОРИТЬ ЛОКАЦИЮ", 15, UIKit.ACCENT, Vector2(260, 46))
+	var retry := UIKit.button("ПОВТОРИТЬ ЛОКАЦИЮ", 15, UIKit.ACCENT, Vector2(240, 46))
 	retry.pressed.connect(func(): game.retry_location())
 	row.add_child(retry)
-	var menu := UIKit.button("В ГЛАВНОЕ МЕНЮ", 14, UIKit.MUTED, Vector2(220, 46))
+	var summary_btn := UIKit.button("ИТОГИ ЗАБЕГА", 14, UIKit.GOLD, Vector2(180, 46))
+	summary_btn.pressed.connect(func(): _on_summary_pressed(false))
+	row.add_child(summary_btn)
+	var menu := UIKit.button("В ГЛАВНОЕ МЕНЮ", 14, UIKit.MUTED, Vector2(200, 46))
 	menu.pressed.connect(func(): game.to_menu_keep_run())
 	row.add_child(menu)
 	if not Input.get_connected_joypads().is_empty():
 		retry.grab_focus()
 
 
-func show_victory(location: Dictionary, boss_cfg: Dictionary, gold: int, xp: int, items: Array, is_last: bool, ash_reward: int = 0) -> void:
+func show_victory(location: Dictionary, boss_cfg: Dictionary, gold: int, xp: int, items: Array, is_last: bool, ash_reward: int = 0, record_flags: Array = []) -> void:
 	_victory_open = true
 	_set_os_cursor(true)
 	_crosshair.visible = false
@@ -1429,18 +1555,42 @@ func show_victory(location: Dictionary, boss_cfg: Dictionary, gold: int, xp: int
 		var item_label := UIKit.label("Добыча: %s" % names, 13, UIKit.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
 		item_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		v.add_child(item_label)
-	if is_last:
+	if GameState.endless_mode:
+		v.add_child(UIKit.label("БЕСКОНЕЧНАЯ ПУСТОШЬ  ·  ГЛУБИНА %d  ·  КРУГ %d" % [GameState.endless_depth + 1, GameState.endless_cycle], 15, UIKit.ACCENT_2, HORIZONTAL_ALIGNMENT_CENTER))
+		var next_endless := DB.location((GameState.location_index + 1) % DB.LOCATIONS.size())
+		v.add_child(UIKit.label("Дальше: %s" % str(next_endless.get("name", "")), 14, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	elif is_last:
 		v.add_child(UIKit.label("Три печати сняты. Башня Обета ждёт ответа.", 15, UIKit.TEXT, HORIZONTAL_ALIGNMENT_CENTER))
 	else:
 		var next_loc := DB.location(GameState.location_index + 1)
 		v.add_child(UIKit.label("Дальше: %s — %s" % [str(next_loc.get("name", "")), str(next_loc.get("modifier_text", ""))], 14, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	if not record_flags.is_empty():
+		var rec_label := UIKit.label("НОВЫЕ РЕКОРДЫ: %s" % ", ".join(record_flags), 13, UIKit.GOLD, HORIZONTAL_ALIGNMENT_CENTER)
+		rec_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		v.add_child(rec_label)
 	v.add_child(UIKit.spacer(6))
 	var row := UIKit.hbox(10)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_child(row)
-	var go := UIKit.button("К ФИНАЛУ" if is_last else "ПРОДОЛЖИТЬ ПУТЬ", 16, UIKit.ACCENT, Vector2(320, 48))
-	go.pressed.connect(func(): game.continue_after_boss())
-	row.add_child(go)
+	var go: Button
+	if GameState.endless_mode:
+		go = UIKit.button("ПРОДОЛЖИТЬ БЕСКОНЕЧНОСТЬ", 15, UIKit.ACCENT, Vector2(300, 48))
+		go.pressed.connect(func(): game.continue_after_boss())
+		row.add_child(go)
+	elif is_last:
+		go = UIKit.button("К ФИНАЛУ", 15, UIKit.ACCENT, Vector2(210, 48))
+		go.pressed.connect(func(): game.continue_after_boss())
+		row.add_child(go)
+		var endless_btn := UIKit.button("БЕСКОНЕЧНЫЙ РЕЖИМ", 14, UIKit.ACCENT_2, Vector2(240, 48))
+		endless_btn.pressed.connect(func(): game.continue_endless())
+		row.add_child(endless_btn)
+	else:
+		go = UIKit.button("ПРОДОЛЖИТЬ ПУТЬ", 16, UIKit.ACCENT, Vector2(280, 48))
+		go.pressed.connect(func(): game.continue_after_boss())
+		row.add_child(go)
+	var summary_btn := UIKit.button("ИТОГИ ЗАБЕГА", 13, UIKit.GOLD, Vector2(170, 48))
+	summary_btn.pressed.connect(func(): _on_summary_pressed(true))
+	row.add_child(summary_btn)
 	if not Input.get_connected_joypads().is_empty():
 		go.grab_focus()
 
@@ -1466,7 +1616,7 @@ func _set_os_cursor(visible_mode: bool) -> void:
 
 
 func _resume_if_possible() -> void:
-	if _levelup_open or _pause_open or _death_open or _victory_open or _intro_open or _settings_open or _shop_open or _choice_open:
+	if _levelup_open or _pause_open or _death_open or _victory_open or _intro_open or _settings_open or _shop_open or _choice_open or _summary_open:
 		return
 	get_tree().paused = false
 	_crosshair.visible = true

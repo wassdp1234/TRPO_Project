@@ -139,8 +139,12 @@ func buy_offer(index: int) -> int:
 		GameState.add_gold(float(price))
 		return 3
 	offer["bought"] = true
+	GameState.note_stat("items_bought", 1.0)
 	toast("%s — %s" % [DB.item_name(item_id, rarity), DB.item_description(item_id, rarity)])
-	Audio.sfx("item", -6.0)
+	if rarity >= DB.RARITY_NAMES.size() - 1:
+		Audio.sfx("legendary", -5.0, 1.0, 0.02)
+	else:
+		Audio.sfx("item", -6.0)
 	return 1
 
 
@@ -158,6 +162,7 @@ func reroll() -> int:
 		Audio.sfx("click", -12.0, 0.8)
 		return 4
 	_roll_offers()
+	GameState.note_stat("rerolls", 1.0)
 	Audio.sfx("coin", -9.0, 1.1, 0.03)
 	return 1
 

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720">
+<defs><linearGradient id="sky" x2="0" y2="1"><stop stop-color="#211920"/><stop offset="1" stop-color="#8a493c"/></linearGradient><radialGradient id="moon"><stop stop-color="#fff0bd"/><stop offset="1" stop-color="#dba47a"/></radialGradient></defs>
+<rect width="1280" height="720" fill="url(#sky)"/>
+<circle cx="1000" cy="170" r="118" fill="url(#moon)" stroke="#4b2d32" stroke-width="8"/>
+<path d="M0 420L80 250 140 320 210 180 300 325 374 250 440 380 520 230 610 390 690 260 780 390 920 255 1000 380 1080 220 1190 380 1280 260V720H0Z" fill="#57343a"/>
+<path d="M0 470Q120 390 270 450T560 455T850 420T1280 460V720H0Z" fill="#38272d" stroke="#291d24" stroke-width="5"/>
+<g fill="#251c23" stroke="#160f16" stroke-width="5" stroke-linejoin="round"><path d="M20 690L45 340 9 250 60 290 80 165 103 300 155 223 122 355 135 690Z"/><path d="M170 690L194 440 159 390 201 410 220 300 235 429 280 365 250 460 260 690Z"/><path d="M1150 720L1167 395 1120 310 1173 350 1190 174 1210 340 1267 245 1230 399 1260 720Z"/><path d="M1005 720L1015 480 976 423 1030 446 1044 358 1060 470 1100 411 1075 503 1083 720Z"/></g>
+<g stroke="#c89d71" stroke-width="2" fill="none" opacity=".8"><path d="M70 80L55 120 70 160 85 120Z M1210 80L1195 120 1210 160 1225 120Z"/><path d="M70 100V140 M1200 120H1220"/><circle cx="70" cy="120" r="42"/><circle cx="1210" cy="120" r="42"/></g>
+<g fill="#d0a176" opacity=".6"><circle cx="145" cy="189" r="2"/><circle cx="175" cy="130" r="3"/><circle cx="260" cy="184" r="2"/><circle cx="1104" cy="198" r="3"/><circle cx="1140" cy="130" r="2"/><circle cx="93" cy="525" r="3"/><circle cx="1180" cy="558" r="3"/></g>
+<path d="M0 680Q170 608 330 660T660 655T960 658T1280 640V720H0Z" fill="#1e171e"/>
+<g fill="#a76b4e" stroke="#1b151c" stroke-width="3"><path d="M82 672L67 639L89 653L100 618L109 649L130 634L117 676Z"/><path d="M1170 675L1150 650L1172 652L1184 620L1195 650L1216 640L1201 677Z"/></g>
+<rect x="14" y="14" width="1252" height="692" rx="14" fill="none" stroke="#b18665" stroke-width="2" opacity=".65"/>
+</svg>

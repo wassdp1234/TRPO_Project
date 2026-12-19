@@ -40,40 +40,36 @@ func _ready() -> void:
 
 
 func _build() -> void:
-	var gradient := _make_gradient()
-	add_child(gradient)
-
-	var backdrop := Control.new()
-	backdrop.set_script(load("res://scripts/menu_backdrop.gd"))
+	var backdrop := TextureRect.new()
+	backdrop.texture = preload("res://art/vampire_castle.png")
+	backdrop.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	backdrop.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	UIKit.set_full_rect(backdrop)
 	add_child(backdrop)
+	var storm := Control.new()
+	storm.set_script(preload("res://scripts/castle_storm.gd"))
+	UIKit.set_full_rect(storm)
+	add_child(storm)
 
 	var center := CenterContainer.new()
 	UIKit.set_full_rect(center)
+	center.anchor_right = 0.82
 	add_child(center)
 
 	var v := UIKit.vbox(8)
-	v.custom_minimum_size = Vector2(780, 0)
+	v.custom_minimum_size = Vector2(620, 0)
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
 	center.add_child(v)
 
-	var tag := UIKit.label("2D ROGUELITE · ПРОТОТИП", 12, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
-	v.add_child(tag)
-	var title := UIKit.title("ПЕПЕЛЬНЫЙ ОБЕТ", 64, UIKit.ACCENT)
+	var title := UIKit.title("ПЕПЕЛЬНЫЙ ОБЕТ", 60, PaperUI.PAPER)
+	PaperUI.title(title)
 	v.add_child(title)
-	v.add_child(UIKit.label("Четыре печати. Четыре хранителя. Один путь.", 18, UIKit.TEXT, HORIZONTAL_ALIGNMENT_CENTER))
+	var subtitle := UIKit.label("Кровь помнит. Ночь ждёт.", 18, PaperUI.PAPER, HORIZONTAL_ALIGNMENT_CENTER)
+	PaperUI.label(subtitle)
+	v.add_child(subtitle)
 	v.add_child(UIKit.spacer(10))
 
-	var lore_panel := UIKit.panel(Color(0.055, 0.045, 0.075, 0.86), Color(0.3, 0.24, 0.36), 8)
-	v.add_child(lore_panel)
-	var lore := UIKit.label(
-		"Мир сгорел. Пепел стёр имена, но не память.\n" +
-		"Ты идёшь к Башне Обета: четыре локации, четыре хранителя, четыре печати.\n" +
-		"Убей достаточно врагов, найди свой лут — или стань опытом для следующего.",
-		14, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
-	lore_panel.add_child(lore)
-
-	v.add_child(UIKit.spacer(8))
 	var buttons := UIKit.vbox(8)
 	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_child(buttons)
@@ -87,13 +83,13 @@ func _build() -> void:
 		var info := UIKit.label(_save_caption(saved), 12, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
 		buttons.add_child(info)
 
-	var start := UIKit.button("НОВЫЙ ЗАБЕГ" if not saved.is_empty() else "НАЧАТЬ ПУТЬ", 16 if not saved.is_empty() else 20, UIKit.MUTED if not saved.is_empty() else UIKit.ACCENT, Vector2(360, 44 if not saved.is_empty() else 54))
+	var start := UIKit.button("НОВАЯ ИГРА" if not saved.is_empty() else "ИГРАТЬ", 16 if not saved.is_empty() else 20, UIKit.MUTED if not saved.is_empty() else UIKit.ACCENT, Vector2(360, 44 if not saved.is_empty() else 54))
 	start.pressed.connect(_on_start)
 	buttons.add_child(start)
 	if _first_button == null:
 		_first_button = start
 
-	var mode_row := UIKit.hbox(6)
+	var mode_row := UIKit.hbox(10)
 	mode_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	buttons.add_child(mode_row)
 	var daily := UIKit.button("ЕЖЕДНЕВНЫЙ ЗАБЕГ", 11, UIKit.ACCENT_2, Vector2(154, 38))
@@ -133,7 +129,21 @@ func _build() -> void:
 	buttons.add_child(quit)
 
 	v.add_child(UIKit.spacer(6))
-	v.add_child(UIKit.label("4 персонажа · 4 локации · 4 босса · 3 слота сохранений", 12, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	for child in buttons.get_children():
+		if child is Button:
+			_style_menu_button(child)
+		elif child is HBoxContainer:
+			for button in child.get_children():
+				if button is Button:
+					_style_menu_button(button)
+
+
+func _style_menu_button(button: Button) -> void:
+	var primary := button == _first_button or button.text == "НОВАЯ ИГРА"
+	PaperUI.button(button, primary)
+	if button.get_parent() is VBoxContainer:
+		button.custom_minimum_size.x = 420.0 if primary else 340.0
+		button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 
 
 func _save_caption(saved: Dictionary) -> String:
@@ -544,17 +554,18 @@ func _build_howto() -> void:
 		"SPACE / A — рывок с неуязвимостью (идеальный рывок сквозь снаряд даёт +30% урона на 3 с) · E / X — взаимодействие · TAB / ESC — пауза.\n" +
 		"Геймпад: левый стик — движение, правый стик — прицел, RT — атака, RB — умение, A — рывок, X — взаимодействие.\n\n" +
 		"ПЕРСОНАЖИ (у каждого своя атака и второе умение)\n" +
-		"• Страж — конусный взмах, каждый 3-й удар по кругу; умение «Землетрясение» бьёт по площади вокруг.\n" +
-		"• Следопыт — веер из 3 стрел, каждый 4-й залп усилен; умение «Град стрел» — 12 стрел по кругу.\n" +
-		"• Мародёр — нож рикошетит до 3 врагов; умение «Веер ножей» — 8 рикошетящих ножей; добыча — только караваны.\n" +
-		"• Аскет — искра взрывается по площади; умение «Нова обета» бьёт вокруг и лечит; предметы не работают, но ×2 опыта и улучшений.\n\n" +
+		"• Алый рыцарь — конусный взмах, каждый 3-й удар по кругу; умение «Алая волна» бьёт по площади вокруг.\n" +
+		"• Ночной охотник — веер из 3 стрел, каждый 4-й залп усилен; умение «Лунный град» — 12 стрел по кругу.\n" +
+		"• Теневой убийца — нож рикошетит до 3 врагов; умение «Теневой вихрь» — 8 рикошетящих ножей; добыча — только караваны.\n" +
+		"• Кровавый маг — сгусток крови взрывается по площади; умение «Кровавая нова» бьёт вокруг и лечит; предметы не работают, но ×2 опыта и улучшений.\n\n" +
 		"ЛАВКА И ПРОКАЧКА (в духе Brotato)\n" +
 		"• Каждый уровень — выбор одного из четырёх усилений. Редкости: обычный → редкий → эпический → легендарный.\n" +
 		"• Лавка на привале: 4 товара, покупка клавишами 1–4, обновление ассортимента (R) за золото, продажа предметов в инвентаре (TAB).\n" +
 		"• Два предмета одной редкости крафтятся в ранг выше (до легендарного). На экране локации — договор сложности 0–5 за больший пепел.\n" +
 		"• У каждого предмета своя иконка, а легендарный даёт особый эффект (щит крови, второе сердце, рикошет, кровотечение, метка смерти и др.).\n" +
 		"• Сет-бонусы: 3 предмета одной темы (Кровь, Охота, Ветер, Удача, Стойкость) включают эффект сета — прогресс виден в паузе и кодексе.\n" +
-		"• Эволюция приёма: 2 легендарных предмета + побеждённый Стражник врат (Аскету — 3 дара обелисков) усиливают атаку героя (Клинок-вихрь, Буря стрел, Бумеранг, Цепная молния).\n\n" +
+		"• Хранитель склепа — цепной звон и кольцо разрядов, умение «Погребальный набат» лечит героя.\n" +
+		"• Эволюция приёма: 2 легендарных предмета + побеждённый Стражник врат (Кровавому магу — 3 дара обелисков) усиливают атаку героя (Клинок-вихрь, Буря стрел, Бумеранг, Цепная молния).\n\n" +
 		"ЛОКАЦИИ И МЕСТА ИНТЕРЕСА\n" +
 		"• Каждая локация — большая долина с маршрутом от точки появления до арены Хранителя; стрелка у края экрана ведёт к цели.\n" +
 		"• Обелиски (Hades-стиль): выбор из 3 даров с редкостью; дары разных тем складываются в дуо-синергии (например, Война + Ветер = «Натиск»).\n" +

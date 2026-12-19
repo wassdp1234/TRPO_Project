@@ -56,6 +56,9 @@ var no_split := false
 var elite_mod := ""
 var altar_owner := 0
 var gatekeeper := false
+## «Метка охотника»: элитный преследователь с наградой за голову.
+var hunter := false
+var bounty := false
 ## Особые роли: щит Фалангита, лечение Шамана, миномёт Мортирщика; статусы от легендарок.
 var shield_arc_deg := 0.0
 var shield_chip := 0.2
@@ -121,6 +124,8 @@ func setup(cfg: Dictionary, game_ref: Node) -> void:
 	elite_mod = str(config.get("elite_mod", ""))
 	altar_owner = int(config.get("altar_owner", 0))
 	gatekeeper = bool(config.get("gatekeeper", false))
+	hunter = bool(config.get("hunter", false))
+	bounty = bool(config.get("bounty", false))
 	shield_arc_deg = float(config.get("shield_arc_deg", 0.0))
 	shield_chip = float(config.get("shield_chip", 0.2))
 	heal_every = float(config.get("heal_every", 0.0))
@@ -146,6 +151,15 @@ func setup(cfg: Dictionary, game_ref: Node) -> void:
 		elif elite_mod == "volatile" and explode_radius <= 0.0:
 			explode_radius = 110.0
 			explode_damage = 14.0
+	# Охотник «Метки охотника» быстрее и живучее обычного Клятвоносца.
+	if hunter:
+		speed *= 1.22
+		max_hp *= 1.12
+		hp = max_hp
+		elite = true
+		bounty = true
+		if not config.has("tint"):
+			config["tint"] = Color(1.0, 0.64, 0.5)
 
 	strafe_sign = 1.0 if randf() < 0.5 else -1.0
 	shot_cd = randf_range(0.4, 1.6)
@@ -196,6 +210,12 @@ func _draw() -> void:
 		draw_line(Vector2(0, -radius - 21.0), Vector2(0, -radius - 13.0), Color(1.0, 0.4, 0.36, 0.9), 3.0, true)
 	if bleed_t > 0.0:
 		draw_circle(Vector2(radius * 0.4, radius * 0.6), 3.0, Color(0.85, 0.12, 0.16, 0.8))
+	if hunter:
+		var hpulse := 0.5 + 0.5 * sin(bob_t * 3.0)
+		draw_arc(Vector2.ZERO, radius + 20.0 + hpulse * 3.0, 0.0, TAU, 32, Color(1.0, 0.34, 0.28, 0.55 + hpulse * 0.25), 2.5, true)
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(0, -radius - 36.0), Vector2(8, -radius - 24.0), Vector2(-8, -radius - 24.0),
+		]), Color(1.0, 0.4, 0.32, 0.9))
 
 
 func _physics_process(delta: float) -> void:
@@ -476,6 +496,10 @@ func _die() -> void:
 		if elite or gatekeeper:
 			game.hitstop(0.05)
 			game.camera_kick(0.02)
+		if hunter:
+			game.toast("Охотник повержен! Награда получена")
+			game.spawn_blast(global_position, 130.0, Color(1.0, 0.55, 0.35), 0.5)
+			Audio.sfx("victory", -11.0, 1.05, 0.03)
 		# Бомбист взрывается при гибели.
 		if explode_radius > 0.0:
 			game.spawn_blast(global_position, explode_radius, Color(1.0, 0.55, 0.2), 0.38)
@@ -532,3 +556,22 @@ func _drop_loot() -> void:
 				"rarity": rarity,
 				"source": "drop",
 			})
+	# Награда за голову охотника («Метка охотника»): золото, предмет и лечение.
+	if bounty:
+		for i in 4:
+			game.spawn_pickup({
+				"type": "gold",
+				"pos": global_position + Vector2(randf_range(-46, 46), randf_range(-16, 40)),
+				"value": randf_range(8.0, 12.0),
+			})
+		if GameState.character_allows_world_loot():
+			game.spawn_pickup({
+				"type": "item",
+				"pos": global_position + Vector2(0, -34),
+				"item_id": DB.random_item_id(GameState.rng),
+				"rarity": maxi(1, DB.roll_rarity(GameState.rng)),
+				"source": "world",
+			})
+		else:
+			game.spawn_pickup({"type": "xp", "pos": global_position + Vector2(0, -24), "value": 24.0})
+		game.spawn_pickup({"type": "heal", "pos": global_position + Vector2(24, 20), "value": 18.0})

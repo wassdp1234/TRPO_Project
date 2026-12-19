@@ -44,6 +44,7 @@ func _run_all() -> void:
 	_run("Забег: правила предметов у персонажей", test_game_state_character_item_rules)
 	_run("Забег: сохранение и загрузка", test_game_state_save_load_roundtrip)
 	_run("Режимы и рекорды: ежедневный сид, бесконечность, итоги", test_records_and_modes)
+	_run("Глубина билдов: сеты, реликвии, эволюции, погода, контракты, события", test_build_depth_content)
 
 
 ## ---------------------------------------------------------------------------
@@ -477,3 +478,157 @@ func test_records_and_modes() -> void:
 	_ok(not FileAccess.file_exists(rec_path), "Тестовый файл рекордов удалён")
 	var full := GameState.build_summary(false)
 	_ok(full.has("stats") and full.has("character_name") and full.has("endless"), "Сводка забега содержит статистику и режим")
+
+
+func test_build_depth_content() -> void:
+	# --- Контент: сеты, погода, контракты, реликвии, события ---
+	_eq(DB.SET_ORDER.size(), 5, "Определено 5 сетов предметов")
+	var covered := {}
+	for set_id in DB.SET_ORDER:
+		var cfg: Dictionary = DB.SETS[set_id]
+		var items: Array = cfg.get("items", [])
+		_eq(items.size(), 3, "Сет «%s» состоит из 3 предметов" % str(cfg.get("name", set_id)))
+		var all_exist := true
+		for item_id in items:
+			if not DB.ITEMS.has(str(item_id)):
+				all_exist = false
+			covered[str(item_id)] = true
+		_ok(all_exist and not (cfg.get("stats", {}) as Dictionary).is_empty(), "Сет «%s» ссылается на существующие предметы и даёт бонусы" % str(cfg.get("name", set_id)))
+	_ok(covered.size() == DB.ITEMS.size(), "Все %d предметов входят хотя бы в один сет" % DB.ITEMS.size())
+	_ok(DB.item_set_ids("charm").size() == 2, "Оберег входит в два сета (Удача и Стойкость)")
+	_eq(DB.EVOLUTIONS.size(), DB.CHARACTER_ORDER.size(), "У каждого героя есть эволюция приёма")
+	_eq(DB.WEATHER_ORDER.size(), 5, "Определено 5 погодных модификаторов")
+	for wid in DB.WEATHER_ORDER:
+		_ok(DB.WEATHERS.has(wid) and not str(DB.WEATHERS[wid].get("desc", "")).is_empty(), "Погода %s описана" % wid)
+	_eq(DB.CONTRACT_ORDER.size(), 5, "Определено 5 контрактов локации")
+	for cid in DB.CONTRACT_ORDER:
+		var ccfg: Dictionary = DB.CONTRACTS.get(cid, {})
+		_ok(int(ccfg.get("gold", 0)) > 0 and int(ccfg.get("ash", 0)) > 0, "Контракт %s даёт золото и пепел" % cid)
+	_eq(DB.RELIC_ORDER.size(), 6, "Определено 6 стартовых реликвий")
+	_eq(DB.EVENT_ORDER.size(), 4, "Определено 4 события-выбора")
+	for eid in DB.EVENT_ORDER:
+		var ev: Dictionary = DB.EVENTS.get(eid, {})
+		var opts: Array = ev.get("options", [])
+		var opts_ok := opts.size() >= 2 and opts.size() <= 4
+		for opt in opts:
+			if not (opt is Dictionary) or str(opt.get("action", "")) == "" or str(opt.get("title", "")) == "":
+				opts_ok = false
+		_ok(opts_ok, "Событие %s содержит 2–4 корректных варианта выбора" % eid)
+		_ok(not bool((DB.LOCATIONS[0].get("pois", []) as Array).filter(func(p): return str(p.get("kind", "")) == "event").is_empty()), "В первой локации есть POI-событие")
+		break
+
+	# --- Сет-бонусы: 2 предмета не активируют сет, 3-й включает ---
+	GameState.start_run("knight")
+	GameState.start_location(0)
+	GameState.items = [{"id": "fang", "rarity": 0}, {"id": "amulet", "rarity": 0}]
+	GameState.recalc_stats()
+	var blood_before_ok := GameState.active_sets().is_empty()
+	var ls_two := float(GameState.stats.get("lifesteal", 0.0))
+	var dp_two := float(GameState.stats.get("damage_pct", 0.0))
+	GameState.items.append({"id": "fang2", "rarity": 0})
+	GameState.recalc_stats()
+	_ok(blood_before_ok and GameState.active_sets().has("blood"), "Третий предмет темы «Кровь» активирует сет «Кровавый пир»")
+	_approx(float(GameState.stats.get("lifesteal", 0.0)) - ls_two, 2.0, "Сет «Кровавый пир» даёт +2 вампиризма")
+	_approx(float(GameState.stats.get("damage_pct", 0.0)) - dp_two, 17.0, "Сет «Кровавый пир» даёт +10% урона (и +7% от третьего предмета)")
+	var progress := GameState.set_progress()
+	var blood_entry := {}
+	for entry in progress:
+		if str(entry.get("id", "")) == "blood":
+			blood_entry = entry
+	_ok(int(blood_entry.get("count", 0)) == 3 and bool(blood_entry.get("active", false)), "Прогресс сета показывает 3/3 и активность")
+
+	# «Тропа охоты» повышает множитель крита; Оберег сразу собирает два сета.
+	GameState.items = [{"id": "eye", "rarity": 0}, {"id": "glove", "rarity": 0}, {"id": "prism", "rarity": 0}]
+	GameState.recalc_stats()
+	_ok(GameState.active_sets().has("hunt"), "Сет «Тропа охоты» активируется")
+	_approx(float(GameState.stats.get("crit_mult", 0.0)), 2.1, "Сет «Тропа охоты» повышает множитель крита до 2.1")
+	GameState.items = [
+		{"id": "charm", "rarity": 0}, {"id": "shell", "rarity": 0}, {"id": "heart", "rarity": 0},
+		{"id": "idol", "rarity": 0}, {"id": "crystal", "rarity": 0},
+	]
+	GameState.recalc_stats()
+	var sets_multi := GameState.active_sets()
+	_ok(sets_multi.has("fortitude") and sets_multi.has("luck"), "Оберег одновременно собирает сеты «Нерушимая стена» и «Улыбка судьбы»")
+
+	# --- Реликвии: 3 варианта, выбор применяет статы, неверный id отклоняется ---
+	GameState.start_run("ranger")
+	GameState.start_location(0)
+	_eq(GameState.relic_choices.size(), 3, "На локацию предлагаются 3 стартовые реликвии")
+	_eq(GameState.relic_id, "", "До выбора реликвия не активна")
+	var distinct_relics := {}
+	for rid in GameState.relic_choices:
+		distinct_relics[rid] = true
+	_eq(distinct_relics.size(), 3, "Все предложенные реликвии различны")
+	_ok(not GameState.select_relic("not_a_relic"), "Нельзя выбрать реликвию не из предложенных")
+	var chosen_relic := str(GameState.relic_choices[1])
+	var stats_before_relic := GameState.stats.duplicate(true)
+	_ok(GameState.select_relic(chosen_relic) and GameState.relic_id == chosen_relic, "Реликвия выбирается из предложенных")
+	var changed_stats := 0
+	for key in stats_before_relic.keys():
+		if key != "loot_chance" and absf(float(stats_before_relic[key]) - float(GameState.stats.get(key, 0.0))) > 0.0001:
+			changed_stats += 1
+	_ok(changed_stats >= 1 and not GameState.relic_stats().is_empty(), "Выбранная реликвия меняет характеристики героя")
+
+	# --- Эволюции: условия для обычных героев и Аскета ---
+	GameState.start_run("knight")
+	GameState.start_location(0)
+	GameState.items = [{"id": "fang", "rarity": 3}, {"id": "heart", "rarity": 3}]
+	GameState.recalc_stats()
+	_ok(not GameState.has_evolution(), "Без побеждённого Стражника врат эволюция не активна")
+	GameState.note_stat("gatekeepers", 1.0)
+	_ok(GameState.has_evolution(), "2 легендарных предмета + Стражник врат открывают эволюцию Стража")
+	_ok(GameState.evolution_progress_text().contains("Клинок-вихрь"), "Текст прогресса называет эволюцию Стража")
+	GameState.items = [{"id": "fang", "rarity": 3}, {"id": "heart", "rarity": 2}]
+	GameState.recalc_stats()
+	_ok(not GameState.has_evolution(), "Одного легендарного предмета недостаточно для эволюции")
+	GameState.start_run("ascetic")
+	GameState.start_location(0)
+	GameState.note_stat("gatekeepers", 1.0)
+	GameState.note_stat("gifts", 2.0)
+	_ok(not GameState.has_evolution(), "Аскету двух даров для эволюции недостаточно")
+	GameState.note_stat("gifts", 1.0)
+	_ok(GameState.has_evolution(), "Аскету 3 дара обелисков + Стражник врат открывают «Цепную молнию»")
+
+	# --- Ежедневный забег: погода/контракт/событие/реликвии одинаковы при одном сиде ---
+	GameState.next_run_mode = "daily"
+	GameState.start_run("knight")
+	GameState.start_location(1)
+	var daily_w := GameState.weather_id
+	var daily_c := GameState.contract_id
+	var daily_e := GameState.event_id
+	var daily_r := GameState.relic_choices.duplicate()
+	_ok(DB.WEATHERS.has(daily_w) and DB.CONTRACTS.has(daily_c) and DB.EVENTS.has(daily_e), "Для локации разыграны погода, контракт и событие")
+	GameState.next_run_mode = "daily"
+	GameState.start_run("knight")
+	GameState.start_location(1)
+	_ok(GameState.weather_id == daily_w and GameState.contract_id == daily_c and GameState.event_id == daily_e, "Ежедневный забег повторяет погоду, контракт и событие")
+	_eq(GameState.relic_choices, daily_r, "Ежедневный забег повторяет набор реликвий")
+
+	# --- Сохранение/загрузка новых полей локации ---
+	var path := "user://test_run_depth.cfg"
+	GameState.start_run("ranger")
+	GameState.start_location(2)
+	GameState.add_gold(100.0)
+	var gold_before_contract := GameState.gold
+	var ash_before_contract := Meta.ash
+	_ok(GameState.complete_contract(), "Контракт выполняется и выдаёт награду")
+	_eq(GameState.gold, gold_before_contract + int(GameState.contract_cfg().get("gold", 0)), "За контракт начисляется золото")
+	_eq(Meta.ash, ash_before_contract + int(GameState.contract_cfg().get("ash", 0)), "За контракт начисляется пепел")
+	_approx(GameState.stat("contracts"), 1.0, "Выполненный контракт учитывается в статистике")
+	_ok(not GameState.complete_contract(), "Повторно выполнить контракт нельзя")
+	GameState.select_relic(GameState.relic_choices[2])
+	GameState.note_stat("events", 2.0)
+	var saved_weather := GameState.weather_id
+	var saved_contract := GameState.contract_id
+	var saved_event := GameState.event_id
+	var saved_relic := GameState.relic_id
+	var saved_relics := GameState.relic_choices.duplicate()
+	_ok(GameState.save_run(path), "Забег с модификаторами локации сохраняется")
+	GameState.start_run("knight")
+	_ok(GameState.load_run(path), "Забег с модификаторами локации загружается")
+	_ok(GameState.weather_id == saved_weather and GameState.contract_id == saved_contract and GameState.event_id == saved_event, "Погода, контракт и событие восстановлены")
+	_ok(GameState.relic_id == saved_relic and GameState.relic_choices == saved_relics and GameState.contract_done, "Реликвия, выбор и статус контракта восстановлены")
+	_ok(GameState.location_prepared, "Подготовленность локации восстановлена")
+	_approx(GameState.stat("events"), 2.0, "Статистика событий восстановлена")
+	GameState.clear_saved_run(path)
+	_eq(DB.format_clock(270.0), "4:30", "Формат времени контракта: 4:30")

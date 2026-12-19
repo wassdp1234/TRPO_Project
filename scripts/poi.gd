@@ -2,8 +2,8 @@ extends Node2D
 ## Место интереса: обелиск (бонус до конца локации), сундук, источник или
 ## лагерь с охраняемой добычей. Взаимодействие — клавиша E рядом с объектом.
 
-const CLEARING_RADII := {"obelisk": 440.0, "chest": 400.0, "spring": 420.0, "camp": 530.0, "altar": 440.0, "fork": 460.0}
-const LABEL_Y := {"obelisk": -168.0, "chest": -82.0, "spring": -92.0, "camp": -128.0, "altar": -124.0, "fork": -138.0}
+const CLEARING_RADII := {"obelisk": 440.0, "chest": 400.0, "spring": 420.0, "camp": 530.0, "altar": 440.0, "fork": 460.0, "event": 450.0}
+const LABEL_Y := {"obelisk": -168.0, "chest": -82.0, "spring": -92.0, "camp": -128.0, "altar": -124.0, "fork": -138.0, "event": -152.0}
 const BUFF_COLORS := {
 	"war": Color(1.0, 0.45, 0.3),
 	"swift": Color(0.45, 0.9, 0.95),
@@ -83,6 +83,12 @@ func setup(cfg: Dictionary, game_ref: Node) -> void:
 				light_col = accent.lerp(Color(1.0, 0.85, 0.55), 0.4)
 				light_radius = 320.0
 				light_flicker = 0.06
+			"event":
+				var ev_cfg: Dictionary = DB.story_event(GameState.event_id)
+				light_col = ev_cfg.get("color", accent.lerp(Color(1.0, 0.75, 0.45), 0.5))
+				light_radius = 360.0
+				light_energy = 0.66
+				light_flicker = 0.1
 			_:
 				light_col = glow
 				light_energy = 0.68
@@ -128,6 +134,9 @@ func _title_text() -> String:
 			return "АЛТАРЬ РИСКА"
 		"fork":
 			return "РАЗВИЛКА ПУТИ"
+		"event":
+			var ev: Dictionary = DB.story_event(GameState.event_id)
+			return str(ev.get("name", "СОБЫТИЕ"))
 	return "МЕСТО"
 
 
@@ -145,6 +154,8 @@ func _prompt_text() -> String:
 			return "E — бросить вызов (20 ◈)"
 		"fork":
 			return "E — выбрать тропу"
+		"event":
+			return "E — подойти и решить"
 	return "E — взаимодействовать"
 
 
@@ -205,6 +216,14 @@ func interact() -> bool:
 			game.open_fork(self)
 			return true
 		return false
+	if kind == "event":
+		if active:
+			if game != null and is_instance_valid(game):
+				game.toast("Событие ещё не завершено — перебейте врагов")
+			return true
+		if game != null and is_instance_valid(game) and game.has_method("open_event"):
+			return game.open_event(self)
+		return false
 	if _blocked():
 		if game != null and is_instance_valid(game):
 			game.toast("Лагерь ещё охраняется — перебейте отряд")
@@ -246,6 +265,8 @@ func _draw() -> void:
 			_draw_altar()
 		"fork":
 			_draw_fork()
+		"event":
+			_draw_event()
 		_:
 			_draw_obelisk()
 
@@ -534,3 +555,100 @@ func _draw_fork() -> void:
 	]), Color(0.05, 0.07, 0.05, 0.9), 2.2, true)
 	draw_circle(Vector2(48, -51), 7.5, Color(1.0, 0.96, 0.85, 0.9))
 	draw_circle(Vector2(48, -51), 3.2, green.darkened(0.25))
+
+
+func _draw_event() -> void:
+	var ev: Dictionary = DB.story_event(GameState.event_id)
+	var col: Color = ev.get("color", accent)
+	var dim := 0.5 if used else 0.0
+	var grey := Color(0.34, 0.32, 0.38)
+	var wood := Color(0.44, 0.31, 0.2).lerp(grey, dim)
+	var wood_dark := Color(0.27, 0.19, 0.12).lerp(grey.darkened(0.2), dim)
+	var cloth_bright := col.lightened(0.12).lerp(grey, dim)
+	var cloth_plain := Color(0.82, 0.76, 0.66).lerp(grey, dim)
+	_ground_shadow(104.0)
+
+	# --- Дорожная повозка с полосатым навесом ---
+	# Кузов
+	draw_colored_polygon(PackedVector2Array([
+		Vector2(-60, -22), Vector2(-50, 12), Vector2(46, 12), Vector2(56, -22),
+	]), wood.darkened(0.15))
+	draw_polyline(PackedVector2Array([
+		Vector2(-60, -22), Vector2(-50, 12), Vector2(46, 12), Vector2(56, -22), Vector2(-60, -22),
+	]), Color(0.07, 0.05, 0.05, 0.9), 2.4, true)
+	for x in [-34.0, -10.0, 14.0, 34.0]:
+		draw_line(Vector2(x, -20), Vector2(x * 0.86, 10), wood_dark, 2.0, true)
+	draw_rect(Rect2(-58, -8, 112, 5), Color(0.62, 0.5, 0.34).lerp(grey, dim))
+
+	# Колёса (два видимых)
+	for wx in [-30.0, 34.0]:
+		draw_circle(Vector2(wx, 22), 17.0, wood_dark)
+		draw_arc(Vector2(wx, 22), 17.0, 0.0, TAU, 24, Color(0.09, 0.06, 0.05, 0.95), 3.0, true)
+		draw_circle(Vector2(wx, 22), 6.0, Color(0.56, 0.44, 0.3).lerp(grey, dim))
+		for k in 4:
+			var a := TAU * float(k) / 4.0 + 0.4
+			draw_line(Vector2(wx, 22), Vector2(wx, 22) + Vector2(cos(a), sin(a)) * 15.0, wood_dark, 2.0, true)
+
+	# Навес: трапеция из чередующихся цветных полос
+	var top_y := -96.0
+	var bot_y := -50.0
+	var bot_half := 52.0
+	var top_half := 26.0
+	for i in 4:
+		var f0 := float(i) / 4.0
+		var f1 := float(i + 1) / 4.0
+		var stripe := cloth_bright if i % 2 == 0 else cloth_plain
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(lerpf(-bot_half, bot_half, f0) + 2.0, bot_y),
+			Vector2(lerpf(-bot_half, bot_half, f1) + 2.0, bot_y),
+			Vector2(lerpf(-top_half, top_half, f1) + 2.0, top_y),
+			Vector2(lerpf(-top_half, top_half, f0) + 2.0, top_y),
+		]), Color(stripe.r, stripe.g, stripe.b, 0.95))
+	draw_polyline(PackedVector2Array([
+		Vector2(-bot_half + 2.0, bot_y), Vector2(-top_half + 2.0, top_y), Vector2(top_half + 2.0, top_y),
+		Vector2(bot_half + 2.0, bot_y), Vector2(-bot_half + 2.0, bot_y),
+	]), Color(0.07, 0.05, 0.05, 0.9), 2.4, true)
+	# Стойки навеса
+	draw_line(Vector2(-44, -50), Vector2(-44, -20), wood_dark, 4.0, true)
+	draw_line(Vector2(40, -50), Vector2(40, -20), wood_dark, 4.0, true)
+	# Фонарь под навесом
+	if not used:
+		var lamp := 0.65 + 0.35 * sin(t * 4.0)
+		draw_circle(Vector2(0, -34), 16.0 + lamp * 4.0, Color(col.r, col.g, col.b, 0.14))
+		draw_circle(Vector2(0, -34), 6.5, Color(1.0, 0.86, 0.56, 0.9))
+		draw_circle(Vector2(0, -34), 3.0, Color(1.0, 0.97, 0.85))
+
+	# --- Указатель справа ---
+	var post_x := 88.0
+	draw_line(Vector2(post_x, 26), Vector2(post_x, -78), wood_dark, 8.0, true)
+	draw_line(Vector2(post_x - 1.5, 24), Vector2(post_x - 1.5, -76), wood, 4.0, true)
+	var board_col := col.lerp(Color(0.36, 0.32, 0.38), dim)
+	draw_colored_polygon(PackedVector2Array([
+		Vector2(post_x - 34, -70), Vector2(post_x + 30, -70), Vector2(post_x + 48, -56), Vector2(post_x + 30, -42), Vector2(post_x - 34, -42),
+	]), board_col.darkened(0.12))
+	draw_polyline(PackedVector2Array([
+		Vector2(post_x - 34, -70), Vector2(post_x + 30, -70), Vector2(post_x + 48, -56), Vector2(post_x + 30, -42), Vector2(post_x - 34, -42), Vector2(post_x - 34, -70),
+	]), Color(0.07, 0.05, 0.08, 0.9), 2.2, true)
+	# Руна на указателе: ромб с точкой
+	var mark := Color(1.0, 0.95, 0.86, 0.92)
+	draw_colored_polygon(PackedVector2Array([
+		Vector2(post_x + 4, -67), Vector2(post_x + 15, -56), Vector2(post_x + 4, -45), Vector2(post_x - 7, -56),
+	]), mark)
+	draw_circle(Vector2(post_x + 4, -56), 3.6, board_col.darkened(0.45))
+
+	# --- Парящий знак события над повозкой ---
+	if not used:
+		var bob := sin(t * 2.2) * 5.0
+		var center := Vector2(2.0, -128.0 + bob)
+		var pulse := 0.5 + 0.5 * sin(t * 3.0)
+		draw_circle(center, 30.0 + pulse * 6.0, Color(col.r, col.g, col.b, 0.12 + pulse * 0.06))
+		draw_arc(center, 19.0 + pulse * 3.0, 0.0, TAU, 24, Color(col.r, col.g, col.b, 0.55), 2.0, true)
+		draw_colored_polygon(PackedVector2Array([
+			center + Vector2(0, -11), center + Vector2(9, 0), center + Vector2(0, 11), center + Vector2(-9, 0),
+		]), Color(col.r, col.g, col.b, 0.95))
+		draw_circle(center, 3.4, Color(1, 1, 1, 0.92))
+		# Искры вокруг знака
+		for i in 3:
+			var k := fmod(t * 0.6 + float(i) * 0.33, 1.0)
+			var sp := center + Vector2(cos(t * 1.7 + float(i) * 2.1) * 26.0, -18.0 - 30.0 * k)
+			draw_circle(sp, 2.2 * (1.0 - k), Color(col.r, col.g, col.b, 1.0 - k))

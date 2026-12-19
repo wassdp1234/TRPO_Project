@@ -176,10 +176,21 @@ func _build_characters() -> void:
 		var weapon: Dictionary = cfg.get("weapon", {})
 		var skill: Dictionary = cfg.get("skill", {})
 		box.add_child(_text_label("Атака: %s  ·  Умение (ПКМ / RB): %s (перезарядка %.0f с)" % [str(weapon.get("name", "")), str(skill.get("name", "")), float(skill.get("cooldown", 9.0))], 12, UIKit.GOLD))
+		var evo := DB.evolution(str(id))
+		if not evo.is_empty():
+			var evo_cond := "3 дара обелисков за забег" if str(id) == "ascetic" else "2 легендарных предмета"
+			box.add_child(_text_label("Эволюция приёма «%s»: %s  Условие: побеждённый Стражник врат + %s." % [str(evo.get("name", "")), str(evo.get("desc", "")), evo_cond], 12, UIKit.ACCENT_2))
 
 
 func _build_items() -> void:
 	_section_title("ПРЕДМЕТЫ · 4 РЕДКОСТИ · ×1 / ×1.8 / ×3 / ×4.6 К СТАТАМ")
+	for set_id in DB.SET_ORDER:
+		var set_cfg: Dictionary = DB.SETS[set_id]
+		var names: Array[String] = []
+		for item_id in set_cfg.get("items", []):
+			names.append(str(DB.item(str(item_id)).get("name", item_id)))
+		var set_l := _text_label("Сет «%s» (%s): %s" % [str(set_cfg.get("name", "")), ", ".join(names), str(set_cfg.get("desc", ""))], 11, set_cfg.get("color", UIKit.ACCENT_2))
+		_content.add_child(set_l)
 	for id in DB.ITEMS.keys():
 		var cfg: Dictionary = DB.item(str(id))
 		var parts := _row_panel()
@@ -261,6 +272,50 @@ func _build_bosses() -> void:
 
 
 func _build_places() -> void:
+	_section_title("СОБЫТИЯ-ВЫБОРЫ НА МАРШРУТЕ")
+	for event_id in DB.EVENT_ORDER:
+		var ev: Dictionary = DB.EVENTS[event_id]
+		var ev_parts := _row_panel()
+		var ev_box := UIKit.vbox(2)
+		ev_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		ev_parts[1].add_child(ev_box)
+		ev_box.add_child(UIKit.label(str(ev.get("name", event_id)), 15, ev.get("color", UIKit.ACCENT)))
+		ev_box.add_child(_text_label(str(ev.get("subtitle", "")), 12, UIKit.TEXT))
+		var opt_lines: Array[String] = []
+		for opt in ev.get("options", []):
+			opt_lines.append("• %s (%s)" % [str(opt.get("title", "")), str(opt.get("subtitle", ""))])
+		ev_box.add_child(_text_label("\n".join(opt_lines), 12, UIKit.MUTED))
+
+	_section_title("ПОГОДНЫЕ МОДИФИКАТОРЫ ЛОКАЦИИ")
+	for weather_id in DB.WEATHER_ORDER:
+		var wcfg: Dictionary = DB.WEATHERS[weather_id]
+		var wparts := _row_panel()
+		var wbox := UIKit.vbox(2)
+		wbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		wparts[1].add_child(wbox)
+		wbox.add_child(UIKit.label(str(wcfg.get("name", weather_id)), 14, wcfg.get("color", UIKit.ACCENT)))
+		wbox.add_child(_text_label(str(wcfg.get("desc", "")), 12, UIKit.MUTED))
+
+	_section_title("КОНТРАКТЫ ЛОКАЦИИ · НАГРАДА ЗОЛОТОМ И ПЕПЛОМ")
+	for contract_id in DB.CONTRACT_ORDER:
+		var ccfg: Dictionary = DB.CONTRACTS[contract_id]
+		var cparts := _row_panel()
+		var cbox := UIKit.vbox(2)
+		cbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cparts[1].add_child(cbox)
+		cbox.add_child(UIKit.label("%s  ·  +%d золота, +%d пепла" % [str(ccfg.get("name", contract_id)), int(ccfg.get("gold", 0)), int(ccfg.get("ash", 0))], 14, ccfg.get("color", UIKit.GOLD)))
+		cbox.add_child(_text_label(str(ccfg.get("desc", "")), 12, UIKit.MUTED))
+
+	_section_title("СТАРТОВЫЕ РЕЛИКВИИ · ВЫБОР 1 ИЗ 3 ПЕРЕД ЛОКАЦИЕЙ")
+	for relic_id in DB.RELIC_ORDER:
+		var rcfg: Dictionary = DB.RELICS[relic_id]
+		var rparts := _row_panel()
+		var rbox := UIKit.vbox(2)
+		rbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		rparts[1].add_child(rbox)
+		rbox.add_child(UIKit.label("%s — %s" % [str(rcfg.get("name", relic_id)), str(rcfg.get("desc", ""))], 13, rcfg.get("color", UIKit.ACCENT)))
+	_section_title("МЕСТА ИНТЕРЕСА И МЕХАНИКИ")
+
 	var entries := [
 		["Точка появления", "Круг с руной в начале маршрута. Отсюда начинается дорога с пунктиром и стрелками; экранная стрелка ведёт к вратам или Печати."],
 		["Обелиск (Hades-стиль)", "Выбор из трёх даров с редкостью: Война (+урон), Ветер (+скорость), Стойкость (+макс. HP), Кровь (+вампиризм), Точность (+крит). Дары разных тем складываются в дуо-синергии (10 пар)."],

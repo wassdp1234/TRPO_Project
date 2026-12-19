@@ -36,6 +36,17 @@ var endless_cycle := 0
 var endless_depth := 0
 ## Следующий режим для start_run ("normal" / "daily"), выставляется из меню.
 var next_run_mode := "normal"
+## Модификаторы текущей локации: погода, контракт, событие и стартовая реликвия.
+var event_id := ""
+var weather_id := ""
+var contract_id := ""
+var contract_done := false
+var contract_failed := false
+var contract_snapshot := {}
+var relic_choices: Array[String] = []
+var relic_id := ""
+## true, когда погода/контракт/реликвии уже разыграны для location_index.
+var location_prepared := false
 ## Статистика текущего забега для экрана итогов.
 var run_stats := {}
 var location_index := 0
@@ -79,6 +90,7 @@ func default_run_stats() -> Dictionary:
 		"time": 0.0, "kills": 0.0, "gold": 0.0, "damage_taken": 0.0, "items_bought": 0.0,
 		"sold": 0.0, "rerolls": 0.0, "gifts": 0.0, "duos": 0.0, "altars": 0.0,
 		"perfect_dodges": 0.0, "legendaries": 0.0, "bosses": 0.0, "levelups": 0.0,
+		"contracts": 0.0, "events": 0.0, "gatekeepers": 0.0, "evolutions": 0.0,
 	}
 
 
@@ -105,6 +117,10 @@ func build_summary(victory: bool) -> Dictionary:
 		"endless_depth": endless_depth,
 		"endless_cycle": endless_cycle,
 		"victory": victory,
+		"weather_id": weather_id,
+		"contract_id": contract_id,
+		"contract_done": contract_done,
+		"relic_id": relic_id,
 		"stats": run_stats.duplicate(),
 		"total_damage": total_damage,
 	}
@@ -138,6 +154,15 @@ func start_run(new_character_id: String) -> void:
 	endless_mode = false
 	endless_cycle = 0
 	endless_depth = 0
+	event_id = ""
+	weather_id = ""
+	contract_id = ""
+	contract_done = false
+	contract_failed = false
+	contract_snapshot.clear()
+	relic_choices.clear()
+	relic_id = ""
+	location_prepared = false
 	run_stats = default_run_stats()
 	if daily_run:
 		ascension = 0
@@ -159,10 +184,164 @@ func start_location(index: int) -> void:
 	duos.clear()
 	if run_seed != 0:
 		rng.seed = run_seed + (location_index + 1) * 7919 + endless_cycle * 104729
+	else:
+		rng.randomize()
+	_roll_location_modifiers()
+	location_prepared = true
 	recalc_stats()
 	_emit_all()
 	save_checkpoint()
 	save_run()
+
+
+## Разыграть погоду, контракт, событие и 3 стартовые реликвии для локации.
+## Для ежедневного забега rng уже засеян от даты — набор одинаков для всех.
+func _roll_location_modifiers() -> void:
+	weather_id = str(DB.WEATHER_ORDER[rng.randi_range(0, DB.WEATHER_ORDER.size() - 1)])
+	contract_id = str(DB.CONTRACT_ORDER[rng.randi_range(0, DB.CONTRACT_ORDER.size() - 1)])
+	event_id = str(DB.EVENT_ORDER[rng.randi_range(0, DB.EVENT_ORDER.size() - 1)])
+	var pool: Array = DB.RELIC_ORDER.duplicate()
+	relic_choices.clear()
+	for i in 3:
+		if pool.is_empty():
+			break
+		var j := rng.randi_range(0, pool.size() - 1)
+		relic_choices.append(str(pool[j]))
+		pool.remove_at(j)
+	relic_id = ""
+	contract_done = false
+	contract_failed = false
+	contract_snapshot = {
+		"damage": stat("damage_taken"),
+		"altars": stat("altars"),
+		"items_bought": stat("items_bought"),
+		"kills": float(total_kills),
+	}
+
+
+## Выбрать стартовую реликвию из предложенных трёх (действует до конца локации).
+func select_relic(choice: String) -> bool:
+	if not relic_choices.has(choice) or not DB.RELICS.has(choice):
+		return false
+	if relic_id == choice:
+		return true
+	relic_id = choice
+	recalc_stats()
+	if run_active:
+		save_checkpoint()
+		save_run()
+	return true
+
+
+func relic_stats() -> Dictionary:
+	if relic_id == "" or not DB.RELICS.has(relic_id):
+		return {}
+	return DB.RELICS[relic_id].get("stats", {})
+
+
+## Прогресс по сет-бонусам предметов: [{id, name, desc, color, count, need, active, items}].
+func set_progress() -> Array[Dictionary]:
+	var counts := {}
+	for it in items:
+		var item_id := str(it.get("id", ""))
+		for set_id in DB.SET_ORDER:
+			var set_items: Array = DB.SETS[set_id].get("items", [])
+			if set_items.has(item_id):
+				counts[set_id] = int(counts.get(set_id, 0)) + 1
+	var out: Array[Dictionary] = []
+	for set_id in DB.SET_ORDER:
+		var cfg: Dictionary = DB.SETS[set_id]
+		var set_items2: Array = cfg.get("items", [])
+		var need := set_items2.size()
+		var count := int(counts.get(set_id, 0))
+		out.append({
+			"id": set_id,
+			"name": str(cfg.get("name", set_id)),
+			"desc": str(cfg.get("desc", "")),
+			"color": cfg.get("color", Color.WHITE),
+			"count": count,
+			"need": need,
+			"active": need > 0 and count >= need,
+			"items": set_items2.duplicate(),
+		})
+	return out
+
+
+func active_sets() -> Array[String]:
+	var out: Array[String] = []
+	for entry in set_progress():
+		if bool(entry.get("active", false)):
+			out.append(str(entry.get("id", "")))
+	return out
+
+
+func legendary_count() -> int:
+	var top := DB.RARITY_NAMES.size() - 1
+	var count := 0
+	for it in items:
+		if int(it.get("rarity", 0)) >= top:
+			count += 1
+	return count
+
+
+## Условие эволюции приёма: побеждённый Стражник врат + 2 легендарных предмета
+## (для Аскета, который не носит предметы, — 3 дара обелисков за забег).
+func evolution_condition_met() -> bool:
+	if stat("gatekeepers") < 1.0:
+		return false
+	if character_id == "ascetic":
+		return stat("gifts") >= 3.0
+	return legendary_count() >= 2
+
+
+func has_evolution() -> bool:
+	return evolution_condition_met()
+
+
+func evolution_progress_text() -> String:
+	var evo: Dictionary = DB.evolution(character_id)
+	if evo.is_empty():
+		return ""
+	var name_text := str(evo.get("name", ""))
+	if evolution_condition_met():
+		return "%s — АКТИВНА: %s" % [name_text, str(evo.get("desc", ""))]
+	var gate := "Стражник врат побеждён" if stat("gatekeepers") >= 1.0 else "Стражник врат ещё не побеждён"
+	if character_id == "ascetic":
+		return "%s — не открыта (%s, дары обелисков %d/3)" % [name_text, gate, mini(3, int(stat("gifts")))]
+	return "%s — не открыта (%s, легендарных предметов %d/2)" % [name_text, gate, mini(2, legendary_count())]
+
+
+func contract_cfg() -> Dictionary:
+	return DB.contract(contract_id)
+
+
+## Выполнить текущий контракт локации: награда золотом и пеплом, запись в статистику.
+func complete_contract() -> bool:
+	if contract_id == "" or contract_done or contract_failed:
+		return false
+	var cfg: Dictionary = DB.contract(contract_id)
+	if cfg.is_empty():
+		return false
+	contract_done = true
+	note_stat("contracts", 1.0)
+	add_gold(float(cfg.get("gold", 0)))
+	var ash_reward := int(cfg.get("ash", 0))
+	if ash_reward > 0:
+		Meta.earn(ash_reward)
+	if run_active:
+		save_checkpoint()
+		save_run()
+	return true
+
+
+func fail_contract() -> bool:
+	if contract_id == "" or contract_done or contract_failed:
+		return false
+	contract_failed = true
+	if run_active:
+		save_checkpoint()
+		save_run()
+	return true
 
 
 func save_checkpoint() -> void:
@@ -182,6 +361,15 @@ func save_checkpoint() -> void:
 		"endless_mode": endless_mode,
 		"endless_cycle": endless_cycle,
 		"endless_depth": endless_depth,
+		"event_id": event_id,
+		"weather_id": weather_id,
+		"contract_id": contract_id,
+		"contract_done": contract_done,
+		"contract_failed": contract_failed,
+		"contract_snapshot": contract_snapshot.duplicate(true),
+		"relic_id": relic_id,
+		"relic_choices": relic_choices.duplicate(),
+		"location_prepared": location_prepared,
 		"run_stats": run_stats.duplicate(true),
 		"location_index": location_index,
 		"total_kills": total_kills,
@@ -220,6 +408,23 @@ func restore_checkpoint() -> void:
 	endless_mode = bool(snapshot.get("endless_mode", false))
 	endless_cycle = int(snapshot.get("endless_cycle", 0))
 	endless_depth = int(snapshot.get("endless_depth", 0))
+	event_id = str(snapshot.get("event_id", ""))
+	weather_id = str(snapshot.get("weather_id", ""))
+	contract_id = str(snapshot.get("contract_id", ""))
+	contract_done = bool(snapshot.get("contract_done", false))
+	contract_failed = bool(snapshot.get("contract_failed", false))
+	contract_snapshot = {}
+	var saved_csnap: Variant = snapshot.get("contract_snapshot", {})
+	if saved_csnap is Dictionary:
+		for key in saved_csnap.keys():
+			contract_snapshot[str(key)] = float(saved_csnap[key])
+	relic_choices.clear()
+	for r in snapshot.get("relic_choices", []):
+		relic_choices.append(str(r))
+	relic_id = str(snapshot.get("relic_id", ""))
+	if relic_id != "" and not relic_choices.has(relic_id):
+		relic_id = ""
+	location_prepared = bool(snapshot.get("location_prepared", false))
 	run_stats = default_run_stats()
 	var saved_stats: Variant = snapshot.get("run_stats", {})
 	if saved_stats is Dictionary:
@@ -260,6 +465,15 @@ func save_run(path: String = SAVE_PATH) -> bool:
 	cfg.set_value("run", "endless_mode", endless_mode)
 	cfg.set_value("run", "endless_cycle", endless_cycle)
 	cfg.set_value("run", "endless_depth", endless_depth)
+	cfg.set_value("run", "event_id", event_id)
+	cfg.set_value("run", "weather_id", weather_id)
+	cfg.set_value("run", "contract_id", contract_id)
+	cfg.set_value("run", "contract_done", contract_done)
+	cfg.set_value("run", "contract_failed", contract_failed)
+	cfg.set_value("run", "contract_snapshot", contract_snapshot.duplicate(true))
+	cfg.set_value("run", "relic_id", relic_id)
+	cfg.set_value("run", "relic_choices", relic_choices.duplicate())
+	cfg.set_value("run", "location_prepared", location_prepared)
 	cfg.set_value("run", "run_stats", run_stats.duplicate(true))
 	cfg.set_value("run", "pending_levelups", pending_levelups)
 	cfg.set_value("run", "total_kills", total_kills)
@@ -315,6 +529,32 @@ func load_run(path: String = SAVE_PATH) -> bool:
 	endless_mode = bool(cfg.get_value("run", "endless_mode", false))
 	endless_cycle = maxi(0, int(cfg.get_value("run", "endless_cycle", 0)))
 	endless_depth = maxi(0, int(cfg.get_value("run", "endless_depth", 0)))
+	event_id = str(cfg.get_value("run", "event_id", ""))
+	if not DB.EVENTS.has(event_id):
+		event_id = ""
+	weather_id = str(cfg.get_value("run", "weather_id", ""))
+	if not DB.WEATHERS.has(weather_id):
+		weather_id = ""
+	contract_id = str(cfg.get_value("run", "contract_id", ""))
+	if not DB.CONTRACTS.has(contract_id):
+		contract_id = ""
+	contract_done = bool(cfg.get_value("run", "contract_done", false))
+	contract_failed = bool(cfg.get_value("run", "contract_failed", false))
+	contract_snapshot = {}
+	var raw_csnap: Variant = cfg.get_value("run", "contract_snapshot", {})
+	if raw_csnap is Dictionary:
+		for key in raw_csnap.keys():
+			contract_snapshot[str(key)] = float(raw_csnap[key])
+	relic_choices.clear()
+	var raw_relics: Variant = cfg.get_value("run", "relic_choices", [])
+	if raw_relics is Array:
+		for r in raw_relics:
+			if DB.RELICS.has(str(r)) and not relic_choices.has(str(r)):
+				relic_choices.append(str(r))
+	relic_id = str(cfg.get_value("run", "relic_id", ""))
+	if relic_id != "" and not relic_choices.has(relic_id):
+		relic_id = ""
+	location_prepared = bool(cfg.get_value("run", "location_prepared", false))
 	run_stats = default_run_stats()
 	var raw_stats: Variant = cfg.get_value("run", "run_stats", {})
 	if raw_stats is Dictionary:
@@ -384,6 +624,15 @@ func abandon_run() -> void:
 	endless_mode = false
 	endless_cycle = 0
 	endless_depth = 0
+	event_id = ""
+	weather_id = ""
+	contract_id = ""
+	contract_done = false
+	contract_failed = false
+	contract_snapshot.clear()
+	relic_choices.clear()
+	relic_id = ""
+	location_prepared = false
 	run_stats = default_run_stats()
 	pending_levelups = 0
 	total_kills = 0
@@ -600,13 +849,19 @@ func recalc_stats() -> void:
 		"regen": 0.0,
 		"melee_radius_pct": 0.0,
 		"melee_damage_pct": 0.0,
+		"crit_mult": 0.0,
 	}
 
 	var char_cfg := DB.character(character_id)
 	_merge_stats(s, char_cfg.get("mods", {}))
 	_merge_stats(s, Meta.bonuses())
+	# Стартовая реликвия локации (выбирается на экране пути).
+	_merge_stats(s, relic_stats())
 	for it in items:
 		_merge_stats(s, DB.item_stats(str(it["id"]), int(it["rarity"])))
+	# Сет-бонусы: 3 предмета одной темы включают эффект сета.
+	for set_id in active_sets():
+		_merge_stats(s, DB.SETS[set_id].get("stats", {}))
 	_merge_stats(s, bonuses)
 	_merge_stats(s, loc_bonuses)
 
@@ -625,7 +880,7 @@ func recalc_stats() -> void:
 	out["speed"] = BASE_SPEED * (1.0 + float(s["speed_pct"]) / 100.0)
 	out["attack_speed"] = clampf(1.0 + float(s["attack_speed_pct"]) / 100.0, 0.25, 6.0)
 	out["crit"] = clampf(float(s["crit"]), 0.0, 0.9)
-	out["crit_mult"] = 1.8
+	out["crit_mult"] = 1.8 + float(s["crit_mult"])
 	out["xp_mult"] = 1.0 + float(s["xp_pct"]) / 100.0
 	out["gold_mult"] = 1.0 + float(s["gold_pct"]) / 100.0
 	out["loot_chance"] = clampf(0.05 + float(s["loot_bonus"]), 0.0, 0.8)

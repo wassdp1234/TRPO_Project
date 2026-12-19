@@ -22,6 +22,8 @@ var bounce_mult := 0.85
 ## Взрыв по площади при попадании.
 var splash_radius := 0.0
 var splash_damage := 0.0
+## «Цепная молния» (эволюция Аскета): сколько соседей задевает разряд после взрыва.
+var chain := 0
 
 var sprite: Sprite2D
 var collision: CollisionShape2D
@@ -50,6 +52,7 @@ func setup(cfg: Dictionary) -> void:
 	bounce_mult = float(cfg.get("bounce_mult", 0.85))
 	splash_radius = float(cfg.get("splash_radius", 0.0))
 	splash_damage = float(cfg.get("splash_damage", 0.0))
+	chain = int(cfg.get("chain", 0))
 	var dir: Vector2 = cfg.get("dir", Vector2.RIGHT)
 	vel = dir.normalized() * float(cfg.get("speed", 500.0))
 	rotation = dir.angle()
@@ -101,6 +104,9 @@ func _on_body_entered(body: Node) -> void:
 				game.spawn_blast(global_position, splash_radius, color, 0.32)
 				if game.has_method("damage_enemies_in_radius"):
 					game.damage_enemies_in_radius(global_position, splash_radius, splash_damage, id)
+				# «Цепная молния»: после взрыва разряд перескакивает на соседних врагов.
+				if chain > 0 and game.has_method("chain_lightning"):
+					game.chain_lightning(global_position, id, splash_damage * 1.15, chain, 270.0)
 				dead = true
 				queue_free()
 				return

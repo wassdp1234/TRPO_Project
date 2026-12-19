@@ -26,6 +26,8 @@ var dash_dir := Vector2.RIGHT
 var bleed_t := 0.0
 var bleed_dps := 0.0
 var marked_t := 0.0
+## «Эхо Хранителя»: следующая атака — повтор предыдущей.
+var echo_skip := false
 
 var sprite: Sprite2D
 var collision: CollisionShape2D
@@ -138,12 +140,28 @@ func _physics_process(delta: float) -> void:
 
 	attack_cd -= delta
 	if attack_cd <= 0.0:
-		var attacks := _attack_list()
-		_perform_attack(attack_index)
-		attack_index = (attack_index + 1) % maxi(1, attacks.size())
-		var cycle := float(config.get("cycle", 3.0))
-		attack_cd = cycle * (0.74 if phase == 2 else 1.0)
+		_do_next_attack()
 	_update_visual(dir)
+
+
+## Выполнить следующую атаку по циклу. При погоде «Эхо Хранителя» каждая атака
+## повторяется дважды: удар, короткая пауза, затем его эхо.
+func _do_next_attack() -> void:
+	var attacks := _attack_list()
+	var idx := clampi(attack_index, 0, maxi(0, attacks.size() - 1))
+	_perform_attack(idx)
+	var cycle := float(config.get("cycle", 3.0))
+	var echo: bool = game != null and game.has_method("has_weather") and game.has_weather("keeper_echo")
+	if echo and not echo_skip:
+		echo_skip = true
+		var bcol: Color = config.get("color", Color(1.0, 0.6, 0.3))
+		if game != null and game.has_method("spawn_blast"):
+			game.spawn_blast(global_position, radius * 2.2, bcol, 0.35)
+		attack_cd = cycle * 0.38 * (0.74 if phase == 2 else 1.0)
+		return
+	echo_skip = false
+	attack_index = (attack_index + 1) % maxi(1, attacks.size())
+	attack_cd = cycle * (0.74 if phase == 2 else 1.0)
 
 
 func _update_visual(dir: Vector2) -> void:

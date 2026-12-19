@@ -90,18 +90,32 @@ var rng := RandomNumberGenerator.new()
 var boss_cfg: Dictionary = {}
 ## Новые рекорды последнего завершённого боя/забега (для экрана итогов).
 var last_record_flags: Array[String] = []
+## Время, проведённое в локации (включая бой с Хранителем) — для контрактов.
+var loc_time := 0.0
+## Погода «Метка охотника»: элитный преследователь и признак его появления.
+var hunter_spawned := false
+var hunter_node: Node = null
+## Разрушаемое окружение для контракта «Разрушитель».
+var crates_total := 0
+var crates_broken := 0
+## Эволюция приёма: была ли уже активна на старте и объявлена ли в этой локации.
+var evolution_was_active := false
+var evolution_announced_here := false
 
 
 func _ready() -> void:
 	add_to_group("game")
 	if not GameState.run_active:
 		GameState.start_run("knight")
-	GameState.start_location(GameState.location_index)
+	# Погода/контракт/реликвии уже разыграны на экране пути — не переигрываем их.
+	if not GameState.location_prepared:
+		GameState.start_location(GameState.location_index)
 	if GameState.run_seed != 0:
 		rng.seed = GameState.run_seed + (GameState.location_index + 1) * 7919 + GameState.endless_cycle * 104729
 	else:
 		rng.randomize()
 	location = GameState.get_location()
+	evolution_was_active = GameState.has_evolution()
 	_build_route()
 
 	enemies_root = $Enemies
@@ -135,9 +149,27 @@ func _ready() -> void:
 	Audio.play_music(str(location.get("music", "wastes")), 0.9)
 	Audio.play_ambient(str(location.get("music", "wastes")), 1.4)
 	var accent: Color = location.get("palette", {}).get("accent", UIKit.ACCENT)
-	hud.banner(str(location.get("name", "ЛОКАЦИЯ")), str(location.get("modifier_text", "")), accent)
+	var wcfg: Dictionary = DB.weather(GameState.weather_id)
+	var sub_text := str(location.get("modifier_text", ""))
+	if not wcfg.is_empty():
+		sub_text += "  ·  Погода: %s" % str(wcfg.get("name", ""))
+	hud.banner(str(location.get("name", "ЛОКАЦИЯ")), sub_text, accent)
+	if not wcfg.is_empty() or not GameState.character_allows_shop():
+		_intro_toasts(wcfg)
+
+
+func _intro_toasts(wcfg: Dictionary) -> void:
+	await get_tree().create_timer(1.2).timeout
+	if not is_inside_tree():
+		return
+	if not wcfg.is_empty():
+		var ccfg: Dictionary = DB.contract(GameState.contract_id)
+		var msg := "Погода «%s»: %s" % [str(wcfg.get("name", "")), str(wcfg.get("short", ""))]
+		if not ccfg.is_empty():
+			msg += "  ·  Контракт «%s»: %s" % [str(ccfg.get("name", "")), str(ccfg.get("short", ""))]
+		hud.toast(msg)
 	if not GameState.character_allows_shop():
-		await get_tree().create_timer(1.4).timeout
+		await get_tree().create_timer(1.6).timeout
 		if is_inside_tree():
 			hud.toast(str(GameState.get_character().get("passive", "")))
 
@@ -153,12 +185,17 @@ func _process(delta: float) -> void:
 		return
 
 	GameState.note_stat("time", delta)
+	loc_time += delta
 	if not boss_active and not goal_done:
 		elapsed += delta
 		_update_plan()
 		_update_caravan_spawner(delta)
 		_update_gate(delta)
+		if has_weather("hunter_mark") and not hunter_spawned and elapsed >= 5.0:
+			_spawn_hunter()
 		hud.update_objective(_objective_text(), _objective_ratio())
+	_update_contract()
+	_check_evolution()
 	_update_camera_shake(delta)
 
 
@@ -355,10 +392,32 @@ func _build_glow_texture() -> void:
 	glow_tex.fill_to = Vector2(1.0, 0.5)
 
 
+func has_weather(id: String) -> bool:
+	return id != "" and GameState.weather_id == id
+
+
+func weather_cfg() -> Dictionary:
+	return DB.weather(GameState.weather_id)
+
+
+## +1 враг в каждом отряде во время «Пепельного тумана».
+func weather_pack_bonus() -> int:
+	return 1 if has_weather("fog") else 0
+
+
+## Множитель мощности взрывных бочек («Ржавый дождь» — 1.3).
+func barrel_power_mult() -> float:
+	return 1.3 if has_weather("rust_rain") else 1.0
+
+
 func _setup_lighting() -> void:
 	ambient_mod = CanvasModulate.new()
 	var palette: Dictionary = location.get("palette", {})
 	ambient_mod.color = palette.get("ambient", Color(0.8, 0.74, 0.78))
+	var wcfg := weather_cfg()
+	if not wcfg.is_empty():
+		var tint: Color = wcfg.get("tint", Color.WHITE)
+		ambient_mod.color = Color(ambient_mod.color.r * tint.r, ambient_mod.color.g * tint.g, ambient_mod.color.b * tint.b)
 	add_child(ambient_mod)
 
 
@@ -695,19 +754,26 @@ func _spawn_pois() -> void:
 func _spawn_crates() -> void:
 	if route.is_empty():
 		return
+	crates_total = 0
+	crates_broken = 0
 	var crate_rng := RandomNumberGenerator.new()
 	crate_rng.seed = hash(str(location.get("id", "loc"))) + 911
+	# «Ржавый дождь»: на маршруте больше ящиков и взрывных бочек.
+	var weather_extra := 4 if has_weather("rust_rain") else 0
+	var crate_cap_poi := 9 + weather_extra
+	var crate_cap_extra := 11 + weather_extra
+	var barrel_cap := 7 + weather_extra
 	var crate_count := 0
 	var barrel_count := 0
 	for def in poi_defs:
 		var center: Vector2 = def["pos"]
 		var radius: float = def["radius"]
-		if crate_count < 9:
+		if crate_count < crate_cap_poi:
 			var a := crate_rng.randf_range(0.0, TAU)
 			var cp := clamp_to_level(center + Vector2.RIGHT.rotated(a) * radius * crate_rng.randf_range(0.5, 0.72), 36.0)
 			_add_crate("crate", cp)
 			crate_count += 1
-		if str(def["kind"]) == "camp" and barrel_count < 7:
+		if str(def["kind"]) == "camp" and barrel_count < barrel_cap:
 			for i in 2:
 				var a2 := crate_rng.randf_range(0.0, TAU)
 				var bp := clamp_to_level(center + Vector2.RIGHT.rotated(a2) * crate_rng.randf_range(130.0, 185.0), 36.0)
@@ -719,7 +785,7 @@ func _spawn_crates() -> void:
 			continue
 		if int(entry.get("index", 0)) % 3 != 1:
 			continue
-		if barrel_count >= 7:
+		if barrel_count >= barrel_cap:
 			break
 		var s := float(entry.get("s", 0.0))
 		var side := 1.0 if crate_rng.randf() < 0.5 else -1.0
@@ -727,9 +793,9 @@ func _spawn_crates() -> void:
 		if p.distance_to(camp_point) > 300.0 and p.distance_to(boss_point) > arena_radius + 60.0:
 			_add_crate("barrel", p)
 			barrel_count += 1
-	var extra_fracs := [0.11, 0.33, 0.52, 0.77, 0.90]
+	var extra_fracs := [0.11, 0.33, 0.52, 0.77, 0.90, 0.18, 0.43, 0.64, 0.84]
 	for i in extra_fracs.size():
-		if crate_count >= 11:
+		if crate_count >= crate_cap_extra:
 			break
 		var s2 := route_length * float(extra_fracs[i])
 		var side2 := -1.0 if i % 2 == 0 else 1.0
@@ -744,6 +810,12 @@ func _add_crate(kind: String, pos: Vector2) -> void:
 	crate.position = pos
 	add_child(crate)
 	crate.setup({"kind": kind}, self)
+	crates_total += 1
+
+
+## Вызывается из crate.gd при разрушении ящика или бочки.
+func on_crate_destroyed(_kind: String) -> void:
+	crates_broken += 1
 
 
 ## Добыча из разбитого ящика.
@@ -789,6 +861,40 @@ func damage_enemies_in_radius(pos: Vector2, radius: float, damage: float, exclud
 			continue
 		var dir: Vector2 = (node.global_position - pos).normalized()
 		node.take_damage(damage, false, dir)
+
+
+## «Цепная молния» (эволюция Аскета): разряд перескакивает на ближайших врагов.
+func chain_lightning(pos: Vector2, exclude_id: int, damage: float, jumps: int = 2, radius: float = 260.0) -> int:
+	if damage <= 0.0 or jumps <= 0:
+		return 0
+	var hit := {exclude_id: true}
+	var origin := pos
+	var count := 0
+	for i in jumps:
+		var best: Node = null
+		var best_dist := radius
+		for node in get_tree().get_nodes_in_group("targetable"):
+			if not is_instance_valid(node) or hit.has(node.get_instance_id()):
+				continue
+			if not node.has_method("take_damage"):
+				continue
+			if node.has_method("is_targetable") and not node.is_targetable():
+				continue
+			var d: float = origin.distance_to(node.global_position)
+			if d < best_dist:
+				best_dist = d
+				best = node
+		if best == null:
+			break
+		hit[best.get_instance_id()] = true
+		var col := Color(0.72, 0.88, 1.0)
+		var dir: Vector2 = (best.global_position - origin).normalized()
+		spawn_impact(best.global_position, col)
+		spawn_burst(best.global_position, col, 7, 200.0, 0.7, 0.3, Vector2.ZERO)
+		best.take_damage(damage, false, dir)
+		origin = best.global_position
+		count += 1
+	return count
 
 
 ## Открыть панель лавки (вызывается из shop.gd при взаимодействии).
@@ -866,7 +972,10 @@ func _build_fog_layer() -> void:
 	add_child(layer)
 	var fog: Control = FOG_SCRIPT.new()
 	layer.add_child(fog)
-	fog.setup(self, location.get("palette", {}))
+	var wcfg := weather_cfg()
+	var density := float(wcfg.get("fog", 1.0)) if not wcfg.is_empty() else 1.0
+	var tint: Color = wcfg.get("tint_fog", Color.WHITE) if not wcfg.is_empty() else Color.WHITE
+	fog.setup(self, location.get("palette", {}), density, tint)
 
 
 func _make_weather(amount: int, lifetime: float, dir: Vector2, spread: float, gravity: Vector2, vmin: float, vmax: float, smin: float, smax: float, color: Color, extents: Vector2) -> CPUParticles2D:
@@ -911,6 +1020,11 @@ func _spawn_ash() -> void:
 		extra = _make_weather(20, 4.2, Vector2(0.15, -1.0), 28.0, Vector2(4.0, -14.0), 12.0, 34.0, 1.0, 2.4, Color(1.0, 0.62, 0.3, 0.55), extents)
 	player.add_child(extra)
 	player.move_child(extra, 0)
+	# «Ржавый дождь»: косые тёплые струи поверх пепла.
+	if has_weather("rust_rain"):
+		var rain := _make_weather(95, 0.85, Vector2(0.14, 1.0), 5.0, Vector2(0.0, 420.0), 300.0, 460.0, 1.1, 2.4, Color(0.95, 0.58, 0.34, 0.42), extents)
+		rain.z_index = 4
+		player.add_child(rain)
 
 
 ## ---------------------------------------------------------------------------
@@ -1056,7 +1170,7 @@ func _spawn_pack(entry: Dictionary) -> void:
 	var pool: Array = location.get("enemy_pool", [])
 	if pool.is_empty():
 		pool = [{"type": "slime", "after": 0.0, "weight": 1.0}]
-	var count := int(entry.get("size", 4))
+	var count := int(entry.get("size", 4)) + weather_pack_bonus()
 	var progress := s / maxf(1.0, route_length)
 	var used := {}
 	# Лидер отряда иногда получает элитный модификатор (щит, яд, некромантия, взрыв).
@@ -1357,8 +1471,11 @@ func _on_wave_enemy_killed(owner_id: int) -> void:
 			poi.complete_wave()
 	elif player != null and is_instance_valid(player):
 		pos = player.global_position
-	if str(ev.get("kind", "altar")) == "fork":
+	var ev_kind := str(ev.get("kind", "altar"))
+	if ev_kind == "fork":
 		_reward_fork_battle(pos)
+	elif ev_kind == "event_battle":
+		_reward_event_battle(pos, int(ev.get("tier", 1)))
 	else:
 		_reward_altar(pos)
 
@@ -1392,6 +1509,180 @@ func _reward_fork_battle(pos: Vector2) -> void:
 		for i in 2:
 			spawn_pickup({"type": "xp", "pos": pos + Vector2(rng.randf_range(-30, 30), 20), "value": 12.0})
 	spawn_pickup({"type": "heal", "pos": pos + Vector2(24, 30), "value": 12.0})
+
+
+## ---------------------------------------------------------------------------
+## СОБЫТИЯ-ВЫБОРЫ (Slay the Spire-стиль): раненый путник, идол, склад, костровище
+## ---------------------------------------------------------------------------
+
+func _event_option_enabled(action: String) -> bool:
+	match action:
+		"traveler_help":
+			return player != null and is_instance_valid(player) and float(player.hp) > 25.0
+		"bonfire_offer":
+			return GameState.gold >= 25
+	return true
+
+
+func open_event(poi: Node) -> bool:
+	if hud == null or poi == null or not is_instance_valid(poi):
+		return false
+	var ev: Dictionary = DB.story_event(GameState.event_id)
+	if ev.is_empty():
+		return false
+	var options: Array = []
+	for raw_opt in ev.get("options", []):
+		var opt: Dictionary = raw_opt.duplicate(true)
+		var enabled := _event_option_enabled(str(opt.get("action", "")))
+		opt["enabled"] = enabled
+		opt["footer"] = ("Выбрать [%d]" % (options.size() + 1)) if enabled else "Недоступно"
+		options.append(opt)
+	Audio.sfx("fork", -7.0, 0.94, 0.04)
+	return hud.open_choice(str(ev.get("name", "СОБЫТИЕ")), str(ev.get("subtitle", "")), options, func(idx: int): _event_choose(poi, options, idx))
+
+
+## Наложение награды-предмета из события (или опыта/золота, если предметы недоступны).
+func _event_spawn_item(pos: Vector2, min_rarity: int) -> void:
+	if GameState.character_allows_world_loot():
+		spawn_pickup({
+			"type": "item",
+			"pos": clamp_to_level(pos + Vector2(rng.randf_range(-42.0, 42.0), rng.randf_range(12.0, 46.0)), 30.0),
+			"item_id": DB.random_item_id(rng),
+			"rarity": maxi(min_rarity, DB.roll_rarity(rng)),
+			"source": "world",
+		})
+	else:
+		spawn_pickup({
+			"type": "xp",
+			"pos": clamp_to_level(pos + Vector2(rng.randf_range(-36.0, 36.0), rng.randf_range(12.0, 40.0)), 30.0),
+			"value": 18.0 + float(min_rarity) * 12.0,
+		})
+
+
+func _event_spawn_gold(pos: Vector2, count: int, vmin: float, vmax: float) -> void:
+	for i in count:
+		spawn_pickup({
+			"type": "gold",
+			"pos": clamp_to_level(pos + Vector2(rng.randf_range(-58.0, 58.0), rng.randf_range(12.0, 56.0)), 30.0),
+			"value": rng.randf_range(vmin, vmax),
+		})
+
+
+func _event_spawn_xp(pos: Vector2, count: int, value: float) -> void:
+	for i in count:
+		spawn_pickup({
+			"type": "xp",
+			"pos": clamp_to_level(pos + Vector2(rng.randf_range(-48.0, 48.0), rng.randf_range(10.0, 46.0)), 30.0),
+			"value": value,
+		})
+
+
+func _start_event_battle(poi: Node, count: int, guaranteed_elite: bool, tier: int, message: String) -> void:
+	if poi == null or not is_instance_valid(poi):
+		return
+	var oid: int = poi.get_instance_id()
+	poi.set("active", true)
+	spawn_blast(poi.global_position, 135.0, Color(1.0, 0.48, 0.36), 0.5)
+	Audio.sfx("roar", -8.0, 1.0, 0.04)
+	var spawned := _spawn_event_wave(poi, oid, count, guaranteed_elite)
+	wave_events[oid] = {"poi": poi, "remaining": spawned, "kind": "event_battle", "tier": tier}
+	toast("%s (%d врагов)" % [message, spawned])
+
+
+func _event_choose(poi: Node, options: Array, idx: int) -> void:
+	if poi == null or not is_instance_valid(poi) or idx < 0 or idx >= options.size():
+		return
+	var action := str(options[idx].get("action", ""))
+	var pos: Vector2 = poi.global_position
+	var resolved := true
+	GameState.note_stat("events", 1.0)
+	match action:
+		"traveler_help":
+			if player == null or not is_instance_valid(player) or float(player.hp) <= 25.0:
+				return
+			player.invuln = 0.0
+			player.take_damage(12.0)
+			_event_spawn_item(pos, 1)
+			_event_spawn_gold(pos, 3, 8.0, 12.0)
+			_event_spawn_xp(pos, 2, 12.0)
+			toast("Путник перевязан: редкий предмет и тайник с золотом")
+			spawn_blast(pos, 120.0, Color(0.6, 0.95, 0.65), 0.5)
+			Audio.sfx("gift", -6.0, 1.05, 0.04)
+		"traveler_search":
+			if rng.randf() < 0.45:
+				_start_event_battle(poi, 3, true, 1, "Засада! «Путник» оказался приманкой")
+				resolved = false
+			else:
+				_event_spawn_item(pos, 0)
+				_event_spawn_item(pos, 0)
+				_event_spawn_gold(pos, 3, 7.0, 12.0)
+				_event_spawn_xp(pos, 2, 10.0)
+				toast("Повозка обыскана: 2 предмета и золото")
+				spawn_blast(pos, 110.0, Color(0.85, 0.75, 0.5), 0.5)
+				Audio.sfx("item", -6.0)
+		"traveler_ignore":
+			toast("Ты прошёл мимо путника")
+		"idol_power":
+			GameState.add_location_bonus("damage_pct", 20.0)
+			GameState.add_location_bonus("max_hp", -15.0)
+			toast("Шёпот идола: +20% урона, −15 макс. HP до конца локации")
+			spawn_blast(pos, 135.0, Color(0.9, 0.35, 0.82), 0.55)
+			Audio.sfx("gift", -5.0, 0.85, 0.05)
+		"idol_smash":
+			_start_event_battle(poi, 3, true, 1, "Стражи идола пробудились!")
+			resolved = false
+		"idol_leave":
+			toast("Идол остался шептать в пустоту")
+		"warehouse_careful":
+			_event_spawn_gold(pos, 4, 7.0, 11.0)
+			spawn_pickup({"type": "heal", "pos": clamp_to_level(pos + Vector2(0, 44), 30.0), "value": 18.0})
+			_event_spawn_xp(pos, 3, 12.0)
+			toast("Склад обыскан: золото, лечение и опыт")
+			spawn_blast(pos, 115.0, Color(0.85, 0.68, 0.4), 0.5)
+			Audio.sfx("item", -6.0, 1.05, 0.03)
+		"warehouse_force":
+			_start_event_battle(poi, 3, true, 2, "Погреб взломан — на шум сбежались враги!")
+			resolved = false
+		"warehouse_leave":
+			toast("Ты не стал трогать склад")
+		"bonfire_warm":
+			if player != null and is_instance_valid(player):
+				player.heal(float(player.max_hp) * 0.3)
+			GameState.add_location_bonus("max_hp", 20.0)
+			toast("Костровище: +30% HP и +20 макс. HP до конца локации")
+			spawn_blast(pos, 120.0, Color(1.0, 0.65, 0.35), 0.5)
+			Audio.sfx("campfire", -6.0, 1.05, 0.05)
+		"bonfire_offer":
+			if not GameState.spend_gold(25):
+				return
+			var theme := str(DB.BLESSING_ORDER[rng.randi_range(0, DB.BLESSING_ORDER.size() - 1)])
+			var res := GameState.add_blessing(theme, 1)
+			if not res.is_empty():
+				var msg := "Знамение: дар «%s» — %s" % [str(res.get("name", "")), str(res.get("text", ""))]
+				var duo: Dictionary = res.get("duo", {})
+				if not duo.is_empty():
+					msg += "  ·  ДУО «%s»: %s" % [str(duo.get("name", "")), str(duo.get("desc", ""))]
+				toast(msg)
+			spawn_blast(pos, 125.0, Color(0.78, 0.62, 1.0), 0.55)
+			Audio.sfx("gift", -5.0, 1.0, 0.04)
+		"bonfire_leave":
+			toast("Костровище осталось позади")
+		_:
+			toast("Событие завершено")
+	if resolved:
+		poi.mark_used()
+
+
+func _reward_event_battle(pos: Vector2, tier: int) -> void:
+	toast("Событие: враги повержены — награда получена!")
+	spawn_blast(pos, 140.0, Color(1.0, 0.8, 0.45), 0.55)
+	Audio.sfx("victory", -10.0, 1.0, 0.03)
+	_event_spawn_gold(pos, 4 if tier >= 2 else 3, 8.0, 12.0)
+	_event_spawn_item(pos, 1 if tier >= 2 else 0)
+	if tier >= 2:
+		_event_spawn_item(pos, 1)
+	_event_spawn_xp(pos, 3, 14.0)
+	spawn_pickup({"type": "heal", "pos": clamp_to_level(pos + Vector2(0, 44), 30.0), "value": 18.0})
 
 
 const PACK_KINDS := ["pack", "shrine", "camp_guard", "miniboss"]
@@ -1516,6 +1807,148 @@ func _endless_dmg_mult() -> float:
 	return 1.0 + 0.15 * float(GameState.endless_cycle - 1)
 
 
+## ---------------------------------------------------------------------------
+## КОНТРАКТЫ ЛОКАЦИИ, ЭВОЛЮЦИЯ ПРИЁМА, ПОГОДА-ОХОТНИК
+## ---------------------------------------------------------------------------
+
+## Текущий прогресс контракта для HUD (без статусов «выполнен/провален»).
+func contract_progress_text() -> String:
+	var cfg: Dictionary = GameState.contract_cfg()
+	if cfg.is_empty():
+		return ""
+	var snap: Dictionary = GameState.contract_snapshot
+	match GameState.contract_id:
+		"clean_start":
+			var left := maxf(0.0, float(cfg.get("seconds", 45.0)) - loc_time)
+			return "без урона ещё %.0f с" % ceilf(left)
+		"destroyer":
+			return "разбито %d / %d" % [mini(crates_broken, crates_total), crates_total]
+		"no_shop":
+			var bought := GameState.stat("items_bought") - float(snap.get("items_bought", 0.0))
+			return "покупок в лавке: %d" % maxi(0, int(round(bought)))
+		"swift":
+			return "время %s из %s" % [DB.format_clock(loc_time), DB.format_clock(float(cfg.get("seconds", 270.0)))]
+		"altar":
+			var delta := GameState.stat("altars") - float(snap.get("altars", 0.0))
+			return "алтарь зачищен" if delta > 0.5 else "алтарь ещё не зачищен"
+	return str(cfg.get("short", ""))
+
+
+func _update_contract() -> void:
+	var id := GameState.contract_id
+	if id == "" or GameState.contract_done or GameState.contract_failed or game_over:
+		return
+	var snap: Dictionary = GameState.contract_snapshot
+	match id:
+		"clean_start":
+			var dmg := GameState.stat("damage_taken") - float(snap.get("damage", 0.0))
+			if dmg > 0.01:
+				_fail_contract_now()
+			elif loc_time >= float(DB.CONTRACTS[id].get("seconds", 45.0)):
+				_complete_contract_now()
+		"destroyer":
+			if crates_total > 0 and crates_broken >= crates_total:
+				_complete_contract_now()
+		"no_shop":
+			var bought := GameState.stat("items_bought") - float(snap.get("items_bought", 0.0))
+			if bought > 0.01:
+				_fail_contract_now()
+		"altar":
+			var delta := GameState.stat("altars") - float(snap.get("altars", 0.0))
+			if delta > 0.5:
+				_complete_contract_now()
+
+
+## Перед ареной Хранителя незавершённые «маршрутные» контракты проваливаются.
+func _finalize_contract_before_boss() -> void:
+	var id := GameState.contract_id
+	if id == "" or GameState.contract_done or GameState.contract_failed:
+		return
+	if id == "no_shop" or id == "swift":
+		return
+	_fail_contract_now()
+
+
+## Победа над Хранителем: контракты «Аскеза» и «Скороход» проверяются здесь.
+func _resolve_contract_victory() -> void:
+	var id := GameState.contract_id
+	if id == "" or GameState.contract_done or GameState.contract_failed:
+		return
+	var snap: Dictionary = GameState.contract_snapshot
+	var ok := false
+	match id:
+		"no_shop":
+			ok = GameState.stat("items_bought") - float(snap.get("items_bought", 0.0)) <= 0.01
+		"swift":
+			ok = loc_time <= float(DB.CONTRACTS[id].get("seconds", 270.0))
+	if ok:
+		_complete_contract_now()
+	else:
+		_fail_contract_now()
+
+
+func _complete_contract_now() -> void:
+	var cfg: Dictionary = GameState.contract_cfg()
+	if not GameState.complete_contract():
+		return
+	if cfg.is_empty():
+		return
+	if hud != null:
+		hud.toast("Контракт выполнен: «%s»! Награда: +%d золота, +%d пепла" % [
+			str(cfg.get("name", "")), int(cfg.get("gold", 0)), int(cfg.get("ash", 0))])
+	Audio.sfx("legendary", -9.0, 1.15, 0.03)
+	if player != null and is_instance_valid(player):
+		spawn_blast(player.global_position, 130.0, Color(1.0, 0.82, 0.42), 0.5)
+		spawn_burst(player.global_position, Color(1.0, 0.86, 0.5), 16, 230.0, 0.85, 0.45, Vector2.ZERO)
+
+
+func _fail_contract_now() -> void:
+	var cfg: Dictionary = GameState.contract_cfg()
+	if not GameState.fail_contract():
+		return
+	if hud != null and not cfg.is_empty():
+		hud.toast("Контракт провален: «%s»" % str(cfg.get("name", "")))
+	Audio.sfx("click", -10.0, 0.75, 0.03)
+
+
+## Эволюция приёма: как только условия выполнены, приём героя усиливается.
+func _check_evolution() -> void:
+	var active := GameState.has_evolution()
+	if active and not evolution_was_active and not evolution_announced_here:
+		evolution_announced_here = true
+		GameState.note_stat("evolutions", 1.0)
+		var evo: Dictionary = DB.evolution(GameState.character_id)
+		var col: Color = evo.get("color", UIKit.ACCENT)
+		if hud != null:
+			hud.toast("ЭВОЛЮЦИЯ ПРИЁМА: «%s» — %s" % [str(evo.get("name", "")), str(evo.get("desc", ""))])
+			hud.banner("ЭВОЛЮЦИЯ: %s" % str(evo.get("name", "")).to_upper(), str(evo.get("desc", "")), col)
+		Audio.sfx("legendary", -6.0, 1.1, 0.03)
+		if player != null and is_instance_valid(player):
+			spawn_blast(player.global_position, 160.0, col, 0.55)
+			spawn_burst(player.global_position, col, 22, 290.0, 1.05, 0.55, Vector2.ZERO)
+	evolution_was_active = active
+
+
+## «Метка охотника»: элитный Клятвоносец-охотник выходит на след впереди по маршруту.
+func _spawn_hunter() -> Node2D:
+	if hunter_spawned or player == null or not is_instance_valid(player):
+		return null
+	hunter_spawned = true
+	var progress := float(route_project(player.global_position)["s"]) / maxf(1.0, route_length)
+	var s := clampf(progress + 0.07, 0.06, 0.88)
+	var pos := clamp_to_level(_route_side_point(route_length * s, 150.0), 52.0)
+	if pos.distance_to(player.global_position) < 420.0:
+		pos = clamp_to_level(_route_side_point(route_length * minf(0.92, s + 0.08), -140.0), 52.0)
+	var hunter := spawn_enemy("elite", pos, {"hunter": true, "bounty": true})
+	hunter_node = hunter
+	spawn_blast(pos, 125.0, Color(1.0, 0.45, 0.3), 0.5)
+	spawn_burst(pos, Color(1.0, 0.5, 0.32), 16, 250.0, 0.9, 0.45, Vector2(0, 90))
+	Audio.sfx("roar", -8.0, 1.05, 0.04)
+	if hud != null:
+		hud.toast("Метка охотника: элитный Клятвоносец идёт по следу!")
+	return hunter
+
+
 func _enemy_power() -> float:
 	if boss_active:
 		return 1.35
@@ -1632,6 +2065,7 @@ func _complete_goal() -> void:
 func _start_boss() -> void:
 	if boss_active:
 		return
+	_finalize_contract_before_boss()
 	boss_active = true
 	boss_cfg = DB.boss(str(location.get("boss", "colossus")))
 	hud.boss_intro(boss_cfg)
@@ -1706,6 +2140,7 @@ func on_boss_defeated(dead_boss: Node2D) -> void:
 	boss_finished = true
 	boss_active = false
 	game_over = true
+	_resolve_contract_victory()
 	var pos := dead_boss.global_position if is_instance_valid(dead_boss) else boss_point
 	var index := GameState.location_index
 	var is_last := index >= DB.LOCATIONS.size() - 1 and not GameState.endless_mode
@@ -1766,6 +2201,10 @@ func on_enemy_killed(enemy: Node) -> void:
 	kills += 1
 	GameState.total_kills += 1
 	if enemy != null and is_instance_valid(enemy):
+		if bool(enemy.get("gatekeeper")):
+			GameState.note_stat("gatekeepers", 1.0)
+			if hud != null:
+				hud.toast("Стражник врат повержен! Врата открыты")
 		var owner_id := int(enemy.get("altar_owner"))
 		if owner_id != 0:
 			_on_wave_enemy_killed(owner_id)
@@ -1793,15 +2232,38 @@ func vacuum_pickups(center: Vector2, radius: float) -> int:
 	return count
 
 
-func on_player_hurt() -> void:
+func on_player_hurt(dmg: float = 0.0) -> void:
 	if hud != null:
 		hud.flash_damage()
+	# «Кровавая луна»: враги рядом с героем лечатся от полученного им урона.
+	if dmg > 0.0 and has_weather("blood_moon") and player != null and is_instance_valid(player):
+		var heal := dmg * 0.35
+		var healed_any := false
+		for node in get_tree().get_nodes_in_group("enemies"):
+			if not is_instance_valid(node) or bool(node.get("alive") == false):
+				continue
+			if not ("hp" in node) or not ("max_hp" in node):
+				continue
+			if player.global_position.distance_to(node.global_position) > 620.0:
+				continue
+			var before := float(node.hp)
+			if before >= float(node.max_hp) - 0.01:
+				continue
+			node.set("hp", minf(float(node.max_hp), before + heal))
+			if node.is_in_group("boss"):
+				update_boss_hp(float(node.hp), float(node.max_hp))
+			spawn_damage_number(node.global_position + Vector2(0, -46.0), "+%d" % int(round(float(node.hp) - before)), Color(1.0, 0.45, 0.5), 13)
+			healed_any = true
+		if healed_any:
+			spawn_burst(player.global_position, Color(0.95, 0.3, 0.35), 8, 160.0, 0.8, 0.35, Vector2.ZERO)
 
 
 func player_died() -> void:
 	if game_over:
 		return
 	game_over = true
+	if GameState.contract_id != "" and not GameState.contract_done and not GameState.contract_failed:
+		GameState.fail_contract()
 	Audio.sfx("death", -3.0)
 	Audio.stop_music(1.4)
 	last_record_flags = Records.submit_run(GameState.build_summary(false), false)
@@ -2069,6 +2531,7 @@ func continue_after_boss() -> void:
 			next_index = 0
 			GameState.endless_cycle += 1
 		GameState.location_index = next_index
+		GameState.location_prepared = false
 		GameState.recalc_stats()
 		GameState.save_run()
 		get_tree().change_scene_to_file("res://scenes/location_select.tscn")
@@ -2078,6 +2541,7 @@ func continue_after_boss() -> void:
 		get_tree().change_scene_to_file("res://scenes/ending.tscn")
 	else:
 		GameState.location_index += 1
+		GameState.location_prepared = false
 		GameState.recalc_stats()
 		GameState.save_run()
 		get_tree().change_scene_to_file("res://scenes/location_select.tscn")
@@ -2091,6 +2555,7 @@ func continue_endless() -> void:
 	GameState.endless_depth = 0
 	GameState.endless_cycle = 1
 	GameState.location_index = 0
+	GameState.location_prepared = false
 	GameState.recalc_stats()
 	GameState.save_run()
 	get_tree().change_scene_to_file("res://scenes/location_select.tscn")

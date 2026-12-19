@@ -25,6 +25,7 @@ func _ready() -> void:
 	_test_persistence()
 	_test_settings_and_controls()
 	await _test_modes_codex_summary()
+	await _test_new_systems()
 	for index in DB.LOCATIONS.size():
 		await _test_location(index)
 	await _test_ui()
@@ -681,6 +682,420 @@ func _test_modes_codex_summary() -> void:
 	await get_tree().process_frame
 
 
+func _set_contract_for_test(contract_id: String) -> void:
+	GameState.contract_id = contract_id
+	GameState.contract_done = false
+	GameState.contract_failed = false
+	GameState.contract_snapshot = {
+		"damage": GameState.stat("damage_taken"),
+		"altars": GameState.stat("altars"),
+		"items_bought": GameState.stat("items_bought"),
+	}
+
+
+func _test_new_systems() -> void:
+	print("-- Новые системы: сеты, эволюции, погода, контракты, события, реликвии --")
+	await _test_sets_and_pause()
+	await _test_evolutions()
+	await _test_weathers()
+	await _test_contracts()
+	await _test_events()
+	await _test_relic_ui()
+
+
+func _test_sets_and_pause() -> void:
+	GameState.start_run("knight")
+	GameState.start_location(0)
+	GameState.items = [{"id": "fang", "rarity": 0}, {"id": "amulet", "rarity": 0}]
+	GameState.recalc_stats()
+	var game: Node = load("res://scenes/game.tscn").instantiate()
+	add_child(game)
+	await get_tree().create_timer(0.8).timeout
+	var hero = game.player
+	GameState.items.append({"id": "fang2", "rarity": 0})
+	GameState.recalc_stats()
+	await get_tree().process_frame
+	_check(GameState.active_sets().has("blood"), "Сет «Кровавый пир» активируется при 3 предметах темы")
+	_check(float(GameState.stats.get("lifesteal", 0.0)) >= 2.0 and absf(float(hero.stats.get("lifesteal", 0.0)) - float(GameState.stats.get("lifesteal", 0.0))) < 0.01, "Бонус сета применяется к герою в реальном времени")
+	GameState.items = [{"id": "eye", "rarity": 0}, {"id": "glove", "rarity": 0}, {"id": "prism", "rarity": 0}]
+	GameState.recalc_stats()
+	_check(GameState.active_sets().has("hunt") and absf(float(GameState.stats.get("crit_mult", 0.0)) - 2.1) < 0.01, "Сет «Тропа охоты» повышает множитель крита до 2.1")
+	var hud = game.hud
+	_check(hud.get("_contract_panel") != null and hud._contract_panel.visible, "HUD показывает панель погоды и контракта")
+	_check(str(hud.get("_contract_weather_label").text).contains("ПОГОДА") and str(hud.get("_contract_contract_label").text).contains("КОНТРАКТ"), "В панели HUD есть строки погоды/реликвии и контракта")
+	hud.call("_open_pause")
+	await get_tree().process_frame
+	var ptext := str(hud.get("_passive_label").text)
+	_check(ptext.contains("СИНЕРГИИ") and ptext.contains("Тропа охоты"), "Пауза показывает прогресс сет-бонусов")
+	_check(ptext.contains("ЭВОЛЮЦИЯ") and ptext.contains("РЕЛИКВИЯ"), "Пауза показывает эволюцию приёма и реликвию")
+	hud.call("_close_pause")
+	await get_tree().process_frame
+	get_tree().paused = false
+	game.queue_free()
+	GameState.abandon_run()
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+
+func _test_evolutions() -> void:
+	# --- Страж: «Клинок-вихрь» ---
+	GameState.start_run("knight")
+	GameState.start_location(0)
+	GameState.items = [{"id": "fang", "rarity": 3}, {"id": "heart", "rarity": 3}]
+	GameState.recalc_stats()
+	var game: Node = load("res://scenes/game.tscn").instantiate()
+	add_child(game)
+	await get_tree().create_timer(0.8).timeout
+	_check(not GameState.has_evolution(), "Без побеждённого Стражника врат эволюция не активна")
+	GameState.note_stat("gatekeepers", 1.0)
+	await get_tree().create_timer(0.15).timeout
+	_check(GameState.has_evolution() and bool(game.get("evolution_announced_here")), "2 легендарных + Стражник врат объявляют эволюцию Стража")
+	_check(GameState.stat("evolutions") >= 1.0, "Эволюция учитывается в статистике забега")
+	var hero = game.player
+	var shots_before := _count_projectiles(game, "player")
+	hero.aim_dir = Vector2.RIGHT
+	hero.attack_cd = 0.0
+	hero.force_attack = true
+	hero._attack()
+	hero.force_attack = false
+	await get_tree().process_frame
+	_check(_count_projectiles(game, "player") >= shots_before + 1, "«Клинок-вихрь»: взмах Стража выпускает огненную волну")
+	game.queue_free()
+	GameState.abandon_run()
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	# --- Следопыт: «Буря стрел» (5 стрел вместо 3 даже в обычном залпе) ---
+	GameState.start_run("ranger")
+	GameState.start_location(0)
+	GameState.items = [{"id": "fang", "rarity": 3}, {"id": "heart", "rarity": 3}]
+	GameState.note_stat("gatekeepers", 1.0)
+	GameState.recalc_stats()
+	game = load("res://scenes/game.tscn").instantiate()
+	add_child(game)
+	await get_tree().create_timer(0.8).timeout
+	hero = game.player
+	hero.aim_dir = Vector2.RIGHT
+	hero.attack_cd = 0.0
+	hero.force_attack = true
+	hero._attack()
+	hero.force_attack = false
+	await get_tree().process_frame
+	_check(_count_projectiles(game, "player") == 5, "«Буря стрел»: обычный залп Следопыта выпускает 5 стрел вместо 3")
+	game.queue_free()
+	GameState.abandon_run()
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	# --- Мародёр: «Бумеранг» (+2 рикошета, +1 пробитие) ---
+	GameState.start_run("scavenger")
+	GameState.start_location(0)
+	GameState.items = [{"id": "fang", "rarity": 3}, {"id": "heart", "rarity": 3}]
+	GameState.note_stat("gatekeepers", 1.0)
+	GameState.recalc_stats()
+	game = load("res://scenes/game.tscn").instantiate()
+	add_child(game)
+	await get_tree().create_timer(0.8).timeout
+	hero = game.player
+	hero.aim_dir = Vector2.RIGHT
+	hero.attack_cd = 0.0
+	hero.force_attack = true
+	hero._attack()
+	hero.force_attack = false
+	await get_tree().process_frame
+	var knife: Node = null
+	if game.projectiles_root.get_child_count() > 0:
+		knife = game.projectiles_root.get_child(game.projectiles_root.get_child_count() - 1)
+	_check(knife != null and int(knife.get("bounces")) >= 5 and int(knife.get("pierce")) >= 1, "«Бумеранг»: нож Мародёра получает +2 рикошета и пробитие")
+	game.queue_free()
+	GameState.abandon_run()
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	# --- Аскет: «Цепная молния» (разряд перескакивает за пределы взрыва) ---
+	GameState.start_run("ascetic")
+	GameState.start_location(0)
+	GameState.note_stat("gatekeepers", 1.0)
+	GameState.note_stat("gifts", 3.0)
+	game = load("res://scenes/game.tscn").instantiate()
+	add_child(game)
+	await get_tree().create_timer(0.8).timeout
+	hero = game.player
+	_check(GameState.has_evolution(), "Аскет открывает эволюцию 3 дарами и Стражником врат")
+	var orb_target: Node = game.spawn_enemy("brute", hero.global_position + Vector2(150, 0), {})
+	var chain_target: Node = game.spawn_enemy("brute", orb_target.global_position + Vector2(0, 200), {})
+	await get_tree().create_timer(0.05).timeout
+	hero.aim_dir = Vector2.RIGHT
+	hero.attack_cd = 0.0
+	hero.force_attack = true
+	hero._attack()
+	hero.force_attack = false
+	await get_tree().create_timer(0.65).timeout
+	_check(float(orb_target.hp) < float(orb_target.max_hp) or not bool(orb_target.alive), "Искра Аскета попадает в цель")
+	_check(float(chain_target.hp) < float(chain_target.max_hp) or not bool(chain_target.alive), "«Цепная молния»: разряд бьёт врага за пределами радиуса взрыва")
+	game.queue_free()
+	GameState.abandon_run()
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+
+func _test_weathers() -> void:
+	# --- Туман: плотнее туман и +1 враг в отряде ---
+	GameState.start_run("knight")
+	GameState.start_location(0)
+	GameState.weather_id = "fog"
+	var game: Node = load("res://scenes/game.tscn").instantiate()
+	add_child(game)
+	await get_tree().create_timer(0.7).timeout
+	_check(game.has_weather("fog") and game.weather_pack_bonus() == 1, "Погода «Пепельный туман» даёт +1 врага в отряд")
+	var fog_layer: Node = game.get_node_or_null("FogLayer")
+	var fog_blobs := 0
+	if fog_layer != null and fog_layer.get_child_count() > 0:
+		fog_blobs = (fog_layer.get_child(0).get("blobs") as Array).size()
+	_check(fog_blobs > 20, "Туман уплотняет слой туманных пятен (%d пятен)" % fog_blobs)
+	var enemies_before := _enemy_total()
+	game._spawn_pack({"s": game.route_length * 0.1, "offset": 40.0, "size": 4, "index": 0})
+	await get_tree().create_timer(0.05).timeout
+	_check(_enemy_total() - enemies_before == 5, "Отряд из 4 врагов в тумане превращается в 5 врагов")
+	var fog_crates := int(game.crates_total)
+	game.queue_free()
+	GameState.abandon_run()
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	# --- Ржавый дождь: больше бочек/ящиков и мощнее взрывы ---
+	GameState.start_run("knight")
+	GameState.start_location(0)
+	GameState.weather_id = "rust_rain"
+	game = load("res://scenes/game.tscn").instantiate()
+	add_child(game)
+	await get_tree().create_timer(0.7).timeout
+	_check(absf(float(game.barrel_power_mult()) - 1.3) < 0.001, "«Ржавый дождь» усиливает взрывы бочек на 30%")
+	_check(int(game.crates_total) > fog_crates, "«Ржавый дождь» добавляет ящики и бочки на маршрут (%d против %d)" % [int(game.crates_total), fog_crates])
+	game.queue_free()
+	GameState.abandon_run()
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	# --- Кровавая луна: враги лечатся от урона героя ---
+	GameState.start_run("knight")
+	GameState.start_location(0)
+	GameState.weather_id = "blood_moon"
+	game = load("res://scenes/game.tscn").instantiate()
+	add_child(game)
+	await get_tree().create_timer(0.7).timeout
+	var hero = game.player
+	var brute: Node = game.spawn_enemy("brute", hero.global_position + Vector2(120, 0), {})
+	await get_tree().create_timer(0.05).timeout
+	brute.take_damage(40.0, false, Vector2.RIGHT)
+	var brute_hp_before: float = float(brute.hp)
+	hero.invuln = 0.0
+	hero.take_damage(20.0)
+	await get_tree().process_frame
+	_check(float(brute.hp) > brute_hp_before + 1.0, "«Кровавая луна»: раненый враг рядом лечится от урона героя (%.1f → %.1f)" % [brute_hp_before, float(brute.hp)])
+	game.queue_free()
+	GameState.abandon_run()
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	# --- Метка охотника: элитный охотник с наградой ---
+	GameState.start_run("knight")
+	GameState.start_location(0)
+	GameState.weather_id = "hunter_mark"
+	game = load("res://scenes/game.tscn").instantiate()
+	add_child(game)
+	await get_tree().create_timer(0.7).timeout
+	var hunter = game._spawn_hunter()
+	_check(hunter != null and bool(hunter.get("hunter")) and bool(hunter.get("bounty")), "«Метка охотника»: появляется элитный Клятвоносец-охотник с наградой")
+	_check(game._spawn_hunter() == null, "Охотник появляется только один раз")
+	# --- Эхо Хранителя: каждая атака повторяется дважды ---
+	GameState.weather_id = "keeper_echo"
+	var boss: Node = load("res://scenes/boss.tscn").instantiate()
+	game.add_child(boss)
+	boss.setup(DB.boss("colossus").duplicate(true), game)
+	boss.intro_t = 999.0
+	boss.attack_index = 0
+	boss.echo_skip = false
+	boss._do_next_attack()
+	var idx_after_first: int = int(boss.attack_index)
+	var skip_after_first: bool = bool(boss.echo_skip)
+	boss._do_next_attack()
+	_check(idx_after_first == 0 and skip_after_first and int(boss.attack_index) == 1 and not bool(boss.echo_skip), "«Эхо Хранителя»: атака повторяется, затем цикл идёт дальше")
+	game.queue_free()
+	GameState.abandon_run()
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+
+func _test_contracts() -> void:
+	GameState.start_run("knight")
+	GameState.start_location(0)
+	_set_contract_for_test("clean_start")
+	var game: Node = load("res://scenes/game.tscn").instantiate()
+	add_child(game)
+	await get_tree().create_timer(0.8).timeout
+	var hero = game.player
+	hero.max_hp = 9999.0
+	hero.hp = 9999.0
+	# Успех: 45 секунд без урона (ускоряем таймер локации).
+	var gold_before := GameState.gold
+	game.loc_time = 46.0
+	await get_tree().create_timer(0.1).timeout
+	_check(GameState.contract_done, "Контракт «Невредимый» выполняется через 45 секунд без урона")
+	_check(GameState.gold > gold_before and GameState.stat("contracts") >= 1.0, "За выполненный контракт начисляются золото и статистика")
+	# Провал: получить урон в первые 45 секунд.
+	_set_contract_for_test("clean_start")
+	game.loc_time = 1.0
+	hero.invuln = 0.0
+	hero.take_damage(8.0)
+	await get_tree().create_timer(0.1).timeout
+	_check(GameState.contract_failed, "Контракт «Невредимый» проваливается при уроне в первые 45 секунд")
+	# --- Разрушитель: разбить все ящики и бочки ---
+	_set_contract_for_test("destroyer")
+	await get_tree().process_frame
+	_check(int(game.crates_total) >= 10, "На маршруте достаточно ящиков и бочек для контракта «Разрушитель» (%d)" % int(game.crates_total))
+	var crate_nodes := get_tree().get_nodes_in_group("crates").duplicate()
+	for node in crate_nodes:
+		if is_instance_valid(node):
+			node.take_damage(999999.0)
+	await get_tree().create_timer(0.25).timeout
+	_check(int(game.crates_broken) >= int(game.crates_total) and GameState.contract_done, "Контракт «Разрушитель» выполняется после уничтожения всех ящиков и бочек (%d/%d)" % [int(game.crates_broken), int(game.crates_total)])
+	# --- Аскеза: покупка в лавке проваливает контракт ---
+	_set_contract_for_test("no_shop")
+	GameState.add_gold(200.0)
+	var bought: int = game.shop.buy_offer(0)
+	await get_tree().create_timer(0.1).timeout
+	_check(bought == 1 and GameState.contract_failed, "Контракт «Аскеза» проваливается при покупке в лавке")
+	# --- Жажда риска: зачистка алтаря ---
+	_set_contract_for_test("altar")
+	game._reward_altar(hero.global_position)
+	await get_tree().create_timer(0.1).timeout
+	_check(GameState.contract_done, "Контракт «Жажда риска» выполняется после зачистки алтаря")
+	# --- Скороход: победа над Хранителем быстрее 4:30 ---
+	_set_contract_for_test("swift")
+	game.loc_time = 100.0
+	game._resolve_contract_victory()
+	_check(GameState.contract_done, "Контракт «Скороход» выполняется при победе быстрее 4:30")
+	_set_contract_for_test("swift")
+	game.loc_time = 400.0
+	game._resolve_contract_victory()
+	_check(GameState.contract_failed, "Контракт «Скороход» проваливается при победе после 4:30")
+	# --- Перед ареной незавершённый маршрутный контракт проваливается ---
+	_set_contract_for_test("destroyer")
+	game._finalize_contract_before_boss()
+	_check(GameState.contract_failed, "Незавершённый маршрутный контракт проваливается перед ареной Хранителя")
+	game.queue_free()
+	GameState.abandon_run()
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+
+func _test_events() -> void:
+	GameState.start_run("knight")
+	GameState.start_location(0)
+	GameState.event_id = "cursed_idol"
+	var game: Node = load("res://scenes/game.tscn").instantiate()
+	add_child(game)
+	await get_tree().create_timer(0.8).timeout
+	var hero = game.player
+	hero.max_hp = 9999.0
+	hero.hp = 9999.0
+	var event_poi: Node = null
+	for node in get_tree().get_nodes_in_group("pois"):
+		if is_instance_valid(node) and str(node.get("kind")) == "event":
+			event_poi = node
+			break
+	_check(event_poi != null, "На маршруте есть POI-событие")
+	if event_poi == null:
+		game.queue_free()
+		GameState.abandon_run()
+		return
+	game.player.global_position = game.clamp_to_level(event_poi.global_position + Vector2(72, 34), 30.0)
+	await get_tree().create_timer(0.15).timeout
+	_check(str(event_poi.title_label.text).contains("ИДОЛ"), "У события своё название («Проклятый идол»)")
+	var dmg_before := float(GameState.loc_bonuses.get("damage_pct", 0.0))
+	var hp_bonus_before := float(GameState.loc_bonuses.get("max_hp", 0.0))
+	var opened: bool = event_poi.can_interact() and event_poi.interact()
+	await get_tree().process_frame
+	_check(opened and bool(game.hud.get("_choice_open")), "Событие открывает окно выбора")
+	_check((game.hud.get("_choice_options") as Array).size() == 3, "У события 3 варианта исхода")
+	game.hud.call("_choose_choice", 0)
+	await get_tree().process_frame
+	_check(bool(event_poi.get("used")), "После выбора вариант события применяется, событие завершено")
+	_check(absf(float(GameState.loc_bonuses.get("damage_pct", 0.0)) - dmg_before - 20.0) < 0.01, "«Принять силу» даёт +20% урона до конца локации")
+	_check(absf(float(GameState.loc_bonuses.get("max_hp", 0.0)) - hp_bonus_before + 15.0) < 0.01, "«Принять силу» снижает макс. HP на 15 до конца локации")
+	_check(GameState.stat("events") >= 1.0, "Пройденное событие учитывается в статистике")
+
+	# Боевой исход: «Забытый склад» → взломать силой (волна с элитой).
+	GameState.event_id = "forgotten_warehouse"
+	event_poi.set("used", false)
+	event_poi.set("active", false)
+	await get_tree().process_frame
+	_check(event_poi.can_interact() and event_poi.interact(), "Следующее событие тоже открывается")
+	await get_tree().process_frame
+	game.hud.call("_choose_choice", 1)
+	await get_tree().create_timer(0.15).timeout
+	var oid: int = event_poi.get_instance_id()
+	_check(bool(event_poi.get("active")) and game.wave_events.has(oid), "Боевой исход события запускает волну врагов")
+	var wave_count := 0
+	for node in get_tree().get_nodes_in_group("enemies"):
+		if is_instance_valid(node) and int(node.get("altar_owner")) == oid and bool(node.get("alive")):
+			wave_count += 1
+	_check(wave_count >= 4, "Волна события включает элиту и врагов (%d)" % wave_count)
+	for pass_i in 3:
+		for node in get_tree().get_nodes_in_group("enemies"):
+			if is_instance_valid(node) and int(node.get("altar_owner")) == oid:
+				node.take_damage(999999.0)
+		await get_tree().create_timer(0.15).timeout
+	await get_tree().create_timer(0.25).timeout
+	_check(not game.wave_events.has(oid) and bool(event_poi.get("used")), "После зачистки волны боевое событие завершается и выдаёт награду")
+	# Убираем осколков, оставшихся после волны, чтобы они не мешали проверке выбора.
+	for node in get_tree().get_nodes_in_group("enemies"):
+		if is_instance_valid(node) and not node.is_in_group("boss"):
+			node.queue_free()
+	await get_tree().process_frame
+	await _dismiss_levelups(game)
+	# Недоступный вариант: помощь путнику при HP ≤ 25.
+	hero.hp = 20.0
+	hero.invuln = 5.0
+	GameState.event_id = "wounded_traveler"
+	event_poi.set("used", false)
+	event_poi.set("active", false)
+	await get_tree().process_frame
+	event_poi.interact()
+	await get_tree().process_frame
+	var opts: Array = game.hud.get("_choice_options")
+	_check(bool(game.hud.get("_choice_open")) and opts.size() == 3 and not bool(opts[0].get("enabled", true)), "При низком HP вариант «Перевязать раны» недоступен")
+	game.hud.call("_close_choice")
+	await get_tree().process_frame
+	get_tree().paused = false
+	game.queue_free()
+	GameState.abandon_run()
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+
+func _test_relic_ui() -> void:
+	GameState.start_run("knight")
+	var ls: Node = load("res://scenes/location_select.tscn").instantiate()
+	add_child(ls)
+	await get_tree().process_frame
+	_check(GameState.location_prepared and GameState.relic_choices.size() == 3, "Экран пути разыгрывает локацию и предлагает 3 реликвии")
+	_check(GameState.relic_id == GameState.relic_choices[0], "На экране пути первая реликвия выбрана по умолчанию")
+	var cond_label = ls.get("_cond_label")
+	_check(cond_label != null and str(cond_label.text).contains("ПОГОДА") and str(cond_label.text).contains("КОНТРАКТ"), "Экран пути показывает погоду и контракт локации")
+	var chosen := str(GameState.relic_choices[2])
+	ls.call("_on_relic_pressed", chosen)
+	await get_tree().process_frame
+	_check(GameState.relic_id == chosen, "Кнопка реликвии на экране пути меняет выбор")
+	var rl = ls.get("_relic_row")
+	_check(rl != null and rl.get_child_count() == 3, "На экране пути три кнопки реликвий")
+	ls.queue_free()
+	await get_tree().process_frame
+	GameState.abandon_run()
+	await get_tree().process_frame
+
+
 func _has_joypad_event(action: String) -> bool:
 	for event in InputMap.action_get_events(action):
 		if event is InputEventJoypadButton or event is InputEventJoypadMotion:
@@ -827,7 +1242,10 @@ func _test_location(index: int) -> void:
 		barrel_obj.take_damage(9999.0)
 		_check(not bool(barrel_obj.get("alive")), "Бочка взрывается")
 		await get_tree().create_timer(0.15).timeout
-		_check(float(barrel_victim.hp) < float(barrel_victim.max_hp) or not bool(barrel_victim.alive), "Взрыв бочки бьёт врагов вокруг")
+		var barrel_damaged: bool = not is_instance_valid(barrel_victim)
+		if not barrel_damaged:
+			barrel_damaged = not bool(barrel_victim.alive) or float(barrel_victim.hp) < float(barrel_victim.max_hp)
+		_check(barrel_damaged, "Взрыв бочки бьёт врагов вокруг")
 
 	# Идём по маршруту: отряды, святилища, лагеря и привал срабатывают по мере продвижения.
 	var probe := 0.04

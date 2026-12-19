@@ -188,6 +188,8 @@ func _attack() -> void:
 func _ranged_attack(cfg: Dictionary) -> void:
 	var kind := str(cfg.get("attack_kind", "shot"))
 	var extra := int(stats.get("multishot", 0))
+	# Эволюция приёма (2 легендарных + побеждённый Стражник врат; Аскету — 3 дара).
+	var evolved := GameState.has_evolution()
 	# «Серия» (легендарная перчатка): каждая 4-я атака — гарантированный крит с +35% урона.
 	var rage_crit := false
 	var rage_mult := 1.0
@@ -199,11 +201,18 @@ func _ranged_attack(cfg: Dictionary) -> void:
 	if kind == "volley":
 		salvo_counter += 1
 		var salvo_every := int(cfg.get("salvo_every", 0))
+		# «Буря стрел» (эволюция Следопыта): усиленный залп вдвое чаще.
+		if evolved and salvo_every > 1:
+			salvo_every = maxi(2, int(ceil(float(salvo_every) * 0.5)))
 		var is_salvo := salvo_every > 0 and salvo_counter % salvo_every == 0
 		var shots := int(cfg.get("salvo_shots", 5)) if is_salvo else int(cfg.get("shots", 3))
 		shots += extra
+		if evolved:
+			shots += 2
 		var spread := float(cfg.get("spread", 0.2)) * (1.25 if is_salvo else 1.0)
 		var bonus_pierce := int(cfg.get("salvo_pierce", 0)) if is_salvo else 0
+		if evolved:
+			bonus_pierce += 1
 		_fire_fan(shots, spread, bonus_pierce, is_salvo, rage_crit, rage_mult)
 		return
 	var shots := 1 + extra
@@ -246,7 +255,11 @@ func _spawn_shot(cfg: Dictionary, dir: Vector2, damage: float, bonus_pierce: int
 	var texture_path := "res://art/proj_%s.svg" % texture_name
 	var speed := float(cfg.get("speed", 500.0))
 	var proj_range := float(cfg.get("range", 520.0))
+	var evolved := GameState.has_evolution()
 	var pierce := int(cfg.get("pierce", 0)) + int(stats.get("pierce", 0)) + bonus_pierce
+	# «Бумеранг» (эволюция Мародёра): нож пробивает цель и рикошетит дальше.
+	if evolved and int(cfg.get("bounces", 0)) > 0:
+		pierce += 1
 	var out := {
 		"pos": global_position + dir * 24.0,
 		"dir": dir,
@@ -262,20 +275,30 @@ func _spawn_shot(cfg: Dictionary, dir: Vector2, damage: float, bonus_pierce: int
 		"spin": 7.0 if texture_name == "slash" else (12.0 if texture_name == "knife" else 0.0),
 	}
 	if int(cfg.get("bounces", 0)) > 0:
-		out["bounces"] = int(cfg.get("bounces", 0))
-		out["bounce_range"] = float(cfg.get("bounce_range", 280.0))
-		out["bounce_mult"] = float(cfg.get("bounce_mult", 0.85))
-		out["bounce_damage"] = total * float(cfg.get("bounce_mult", 0.85))
+		var bmult := float(cfg.get("bounce_mult", 0.85))
+		if evolved:
+			bmult = maxf(bmult, 0.95)
+		out["bounces"] = int(cfg.get("bounces", 0)) + (2 if evolved else 0)
+		out["bounce_range"] = float(cfg.get("bounce_range", 280.0)) + (80.0 if evolved else 0.0)
+		out["bounce_mult"] = bmult
+		out["bounce_damage"] = total * bmult
 	if float(cfg.get("splash_radius", 0.0)) > 0.0:
-		out["splash_radius"] = float(cfg.get("splash_radius", 0.0))
-		out["splash_mult"] = float(cfg.get("splash_mult", 0.6))
-		out["splash_damage"] = total * float(cfg.get("splash_mult", 0.6))
+		var splash_mult := float(cfg.get("splash_mult", 0.6)) + (0.25 if evolved else 0.0)
+		# «Цепная молния» (эволюция Аскета): шире, сильнее и с разрядом на 2 соседей.
+		out["splash_radius"] = float(cfg.get("splash_radius", 0.0)) * (1.35 if evolved else 1.0)
+		out["splash_mult"] = splash_mult
+		out["splash_damage"] = total * splash_mult
+		if evolved:
+			out["chain"] = 2
 	game.spawn_projectile(out)
 
 
 func _melee_attack() -> void:
 	var cfg: Dictionary = weapon
+	var evolved := GameState.has_evolution()
 	var radius := float(cfg.get("melee_radius", 135.0)) * (1.0 + float(stats.get("melee_radius_pct", 0.0)) / 100.0)
+	if evolved:
+		radius *= 1.2
 	attack_combo += 1
 	var combo_every := int(cfg.get("combo_every", 3))
 	var spin := combo_every > 0 and attack_combo % combo_every == 0
@@ -313,6 +336,24 @@ func _melee_attack() -> void:
 		game.shake(3.8 if spin else 1.8)
 	if spin:
 		game.spawn_blast(global_position, radius * 0.9, color, 0.3)
+	# «Клинок-вихрь» (эволюция Стража): каждый взмах выпускает огненную волну.
+	if evolved and str(cfg.get("attack_kind", "slash")) == "slash":
+		_launch_evolution_wave(base_damage)
+
+
+func _launch_evolution_wave(base_damage: float) -> void:
+	if game == null:
+		return
+	var wave_dir := aim_dir
+	var dmg := base_damage * 0.75
+	var tex := "res://art/proj_slash.svg" if ResourceLoader.exists("res://art/proj_slash.svg") else "res://art/proj_orb.svg"
+	game.spawn_projectile({
+		"pos": global_position + wave_dir * 34.0,
+		"dir": wave_dir, "team": "player", "damage": dmg, "crit": false,
+		"speed": 640.0, "radius": 20.0, "pierce": 99,
+		"texture": tex, "color": Color(1.0, 0.55, 0.25), "ttl": 0.85, "spin": 8.0,
+		"splash_radius": 72.0, "splash_mult": 0.45, "splash_damage": dmg * 0.45,
+	})
 
 
 ## Второе умение персонажа (ПКМ / RB): у каждого героя свой эффект.
@@ -514,7 +555,7 @@ func take_damage(amount: float) -> void:
 	if game != null:
 		game.shake(7.0)
 		game.spawn_damage_number(global_position + Vector2(0, -38), "-%d" % int(round(dmg)), Color(1.0, 0.35, 0.35), 20)
-		game.on_player_hurt()
+		game.on_player_hurt(dmg)
 		game.spawn_burst(global_position, Color(1.0, 0.32, 0.32), 8, 170.0, 0.7, 0.35, Vector2(0, 120))
 		game.camera_kick(0.035)
 		game.hitstop(0.035)
@@ -584,6 +625,10 @@ func _draw() -> void:
 	if shield > 0.0 and max_hp > 0.0:
 		var sratio := clampf(shield / (max_hp * 0.4), 0.0, 1.0)
 		draw_arc(Vector2.ZERO, 30.0, -PI * 0.5, -PI * 0.5 + TAU * sratio, 32, Color(0.55, 0.78, 1.0, 0.8), 3.0, true)
+	# Эволюция приёма: цветное кольцо вокруг героя.
+	if GameState.has_evolution():
+		var evo_col: Color = DB.evolution(GameState.character_id).get("color", Color(1.0, 0.7, 0.3))
+		draw_arc(Vector2.ZERO, 38.0 + sin(bob_t * 2.0) * 2.0, 0.0, TAU, 32, Color(evo_col.r, evo_col.g, evo_col.b, 0.26), 2.2, true)
 	if bool(weapon.get("melee", false)):
 		var radius := float(weapon.get("melee_radius", 135.0)) * (1.0 + float(stats.get("melee_radius_pct", 0.0)) / 100.0)
 		var arc_deg := float(weapon.get("arc_deg", 120.0))

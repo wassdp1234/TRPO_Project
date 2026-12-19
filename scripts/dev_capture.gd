@@ -29,6 +29,7 @@ func _ready() -> void:
 	await _capture_camp()
 	await _capture_poi()
 	await _capture_features()
+	await _capture_new_systems()
 	await _capture_shop()
 	await _capture_barrel()
 	await _capture_ending()
@@ -105,6 +106,7 @@ func _capture_game() -> void:
 	GameState.add_item("eye", 1, "drop")
 	GameState.add_item("crystal", 0, "drop")
 	GameState.start_location(0)
+	GameState.select_relic(GameState.relic_choices[0])
 
 	var game: Node = load("res://scenes/game.tscn").instantiate()
 	_current = game
@@ -424,6 +426,91 @@ func _capture_features() -> void:
 	get_tree().paused = false
 	if hud != null and is_instance_valid(hud) and bool(hud.get("_choice_open")):
 		hud.call("_close_choice")
+	_free_current()
+	await get_tree().process_frame
+
+
+func _capture_new_systems() -> void:
+	# 1) Событие-выбор на маршруте: сцена у повозки и окно выбора.
+	_free_current()
+	GameState.start_run("knight")
+	GameState.start_location(0)
+	GameState.select_relic(GameState.relic_choices[0])
+	GameState.event_id = "cursed_idol"
+	var game: Node = load("res://scenes/game.tscn").instantiate()
+	_current = game
+	get_tree().root.add_child(game)
+	await get_tree().create_timer(1.3).timeout
+	var event_poi: Node = null
+	for node in get_tree().get_nodes_in_group("pois"):
+		if is_instance_valid(node) and str(node.get("kind")) == "event":
+			event_poi = node
+			break
+	if is_instance_valid(game) and game.player != null and event_poi != null:
+		_clear_enemies_near(event_poi.global_position, 620.0)
+		game.player.global_position = game.clamp_to_level(event_poi.global_position + Vector2(-84, 42), 40.0)
+		game.player.hp = game.player.max_hp
+		await get_tree().create_timer(2.7).timeout
+		_clear_enemies_near(event_poi.global_position, 420.0)
+		await _shot("32_event_scene.png")
+		if event_poi.can_interact():
+			event_poi.interact()
+		await get_tree().create_timer(0.35).timeout
+		if bool(game.hud.get("_choice_open")):
+			await _shot("33_event_choice.png")
+			game.hud.call("_choose_choice", 0)
+			await get_tree().create_timer(0.25).timeout
+	get_tree().paused = false
+	if is_instance_valid(game) and game.hud != null and bool(game.hud.get("_choice_open")):
+		game.hud.call("_close_choice")
+	_free_current()
+	await get_tree().process_frame
+
+	# 2) Сет-бонусы + эволюция приёма: баннер «Клинок-вихрь» и огненная волна.
+	_free_current()
+	GameState.start_run("knight")
+	GameState.start_location(0)
+	GameState.select_relic(GameState.relic_choices[2])
+	game = load("res://scenes/game.tscn").instantiate()
+	_current = game
+	get_tree().root.add_child(game)
+	await get_tree().create_timer(1.3).timeout
+	if is_instance_valid(game) and game.player != null:
+		_clear_enemies_near(game.player.global_position, 800.0)
+		GameState.add_item("fang", 3, "drop")
+		GameState.add_item("amulet", 3, "drop")
+		GameState.add_item("fang2", 0, "drop")
+		GameState.add_item("eye", 3, "drop")
+		GameState.add_item("glove", 3, "drop")
+		GameState.add_item("prism", 0, "drop")
+		await get_tree().create_timer(2.2).timeout
+		var hero = game.player
+		hero.hp = hero.max_hp
+		hero.aim_dir = Vector2.RIGHT
+		game.spawn_enemy("brute", hero.global_position + Vector2(132, -26), {})
+		game.spawn_enemy("brute", hero.global_position + Vector2(170, 46), {})
+		game.spawn_enemy("runner", hero.global_position + Vector2(220, 10), {})
+		await get_tree().create_timer(0.12).timeout
+		# Условие эволюции: побеждённый Стражник врат (2+ легендарных уже в инвентаре).
+		GameState.note_stat("gatekeepers", 1.0)
+		await get_tree().create_timer(0.22).timeout
+		hero.aim_dir = Vector2.RIGHT
+		hero.attack_cd = 0.0
+		hero.force_attack = true
+		hero._attack()
+		hero.force_attack = false
+		await get_tree().create_timer(0.07).timeout
+		await _shot("34_evolution_wave.png")
+		# Пауза: активные сеты, relic, эволюция и прогресс в панели.
+		await get_tree().create_timer(0.25).timeout
+		if game.hud != null and bool(game.hud.get("_levelup_open")):
+			game.hud.call("_choose_upgrade", 0)
+			await get_tree().create_timer(0.15).timeout
+		game.hud.call("_open_pause")
+		await get_tree().create_timer(0.3).timeout
+		await _shot("35_pause_sets_evolution.png")
+		game.hud.call("_close_pause")
+	get_tree().paused = false
 	_free_current()
 	await get_tree().process_frame
 

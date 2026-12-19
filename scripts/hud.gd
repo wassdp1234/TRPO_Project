@@ -121,6 +121,10 @@ var _skill_label: Label
 var _summary_layer: Control
 var _summary_open := false
 var _summary_close_button: Button
+## Панель погоды/реликвии/контракта под целью (обновляется каждый кадр).
+var _contract_panel: PanelContainer
+var _contract_weather_label: Label
+var _contract_contract_label: Label
 
 
 func setup(game_ref: Node) -> void:
@@ -220,10 +224,30 @@ func _build_main() -> void:
 	_objective_bar = UIKit.bar(UIKit.ACCENT, 8.0)
 	ov.add_child(_objective_bar)
 
+	# --- Под целью: погода, реликвия и контракт локации ---
+	_contract_panel = PanelContainer.new()
+	var csb := UIKit.stylebox(Color(0.08, 0.07, 0.11, 0.9), UIKit.BORDER, 8, 1)
+	csb.content_margin_left = 10
+	csb.content_margin_right = 10
+	csb.content_margin_top = 5
+	csb.content_margin_bottom = 5
+	_contract_panel.add_theme_stylebox_override("panel", csb)
+	_contract_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_place(_contract_panel, 0.5, 0, 0.5, 0, -280, 88, 280, 134)
+	_root.add_child(_contract_panel)
+	var cv := UIKit.vbox(1)
+	_contract_panel.add_child(cv)
+	_contract_weather_label = UIKit.label("", 11, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+	_contract_weather_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cv.add_child(_contract_weather_label)
+	_contract_contract_label = UIKit.label("", 12, UIKit.GOLD, HORIZONTAL_ALIGNMENT_CENTER)
+	_contract_contract_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cv.add_child(_contract_contract_label)
+
 	_caravan_label = UIKit.label("КАРАВАН НА МАРШРУТЕ", 11, UIKit.GOLD, HORIZONTAL_ALIGNMENT_CENTER)
 	_caravan_label.add_theme_constant_override("outline_size", 4)
 	_caravan_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
-	_place(_caravan_label, 0.5, 0, 0.5, 0, -220, 120, 220, 141)
+	_place(_caravan_label, 0.5, 0, 0.5, 0, -220, 142, 220, 163)
 	_caravan_label.visible = false
 	_root.add_child(_caravan_label)
 
@@ -360,14 +384,19 @@ func _build_pause() -> void:
 	_stats_grid = GridContainer.new()
 	_stats_grid.columns = 2
 	_stats_grid.add_theme_constant_override("h_separation", 24)
-	_stats_grid.add_theme_constant_override("v_separation", 3)
+	_stats_grid.add_theme_constant_override("v_separation", 2)
 	left.add_child(_stats_grid)
-	left.add_child(UIKit.spacer(6))
+	left.add_child(UIKit.spacer(3))
 	var passive_panel := UIKit.panel(UIKit.PANEL_2, UIKit.BORDER, 6)
 	left.add_child(passive_panel)
-	_passive_label = UIKit.label("", 12, UIKit.MUTED)
+	var passive_scroll := ScrollContainer.new()
+	passive_scroll.custom_minimum_size = Vector2(0, 128)
+	passive_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	passive_panel.add_child(passive_scroll)
+	_passive_label = UIKit.label("", 11, UIKit.MUTED)
 	_passive_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	passive_panel.add_child(_passive_label)
+	_passive_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	passive_scroll.add_child(_passive_label)
 
 	var right := UIKit.vbox(6)
 	right.custom_minimum_size = Vector2(510, 0)
@@ -783,6 +812,7 @@ func _update_skill_label() -> void:
 
 func _process(_delta: float) -> void:
 	_update_skill_label()
+	_update_contract_panel()
 	_update_screen_fx()
 	# Приглушаем музыку, пока открыт любой оверлей (пауза, лавка, выбор, итоги).
 	Audio.set_overlay_duck(_pause_open or _levelup_open or _shop_open or _choice_open or _settings_open or _intro_open or _death_open or _victory_open or _summary_open)
@@ -888,11 +918,60 @@ func update_objective(text: String, ratio: float) -> void:
 func hide_objective() -> void:
 	if _objective_panel != null:
 		_objective_panel.visible = false
+	if _contract_panel != null:
+		_contract_panel.visible = false
 
 
 func show_objective() -> void:
 	if _objective_panel != null:
 		_objective_panel.visible = true
+	if _contract_panel != null:
+		_contract_panel.visible = true
+
+
+## Строка статуса под целью: погода и реликвия, контракт и его прогресс.
+func _update_contract_panel() -> void:
+	if _contract_panel == null or _contract_weather_label == null or _contract_contract_label == null:
+		return
+	if game == null or not is_instance_valid(game):
+		_contract_panel.visible = false
+		return
+	var wcfg: Dictionary = DB.weather(GameState.weather_id)
+	var ccfg: Dictionary = DB.contract(GameState.contract_id)
+	if wcfg.is_empty() and ccfg.is_empty():
+		_contract_panel.visible = false
+		return
+	var relic_cfg: Dictionary = DB.relic(GameState.relic_id)
+	var top_text := ""
+	if not wcfg.is_empty():
+		top_text = "ПОГОДА: %s" % str(wcfg.get("name", ""))
+	if not relic_cfg.is_empty():
+		if top_text != "":
+			top_text += "   ·   "
+		top_text += "РЕЛИКВИЯ: %s (%s)" % [str(relic_cfg.get("name", "")), str(relic_cfg.get("desc", ""))]
+	_contract_weather_label.text = top_text
+	_contract_weather_label.visible = top_text != ""
+	if not wcfg.is_empty():
+		_contract_weather_label.add_theme_color_override("font_color", wcfg.get("color", UIKit.MUTED).lerp(UIKit.TEXT, 0.35))
+	if ccfg.is_empty():
+		_contract_contract_label.visible = false
+		_contract_contract_label.text = ""
+		return
+	_contract_contract_label.visible = true
+	var state_color := UIKit.GOLD
+	var status := str(ccfg.get("short", ""))
+	if GameState.contract_done:
+		status = "ВЫПОЛНЕН"
+		state_color = Color(0.58, 0.95, 0.62)
+	elif GameState.contract_failed:
+		status = "ПРОВАЛЕН"
+		state_color = Color(0.95, 0.45, 0.42)
+	else:
+		if game.has_method("contract_progress_text"):
+			status = str(game.contract_progress_text())
+		status += "  ·  награда %d◈ + %d пепла" % [int(ccfg.get("gold", 0)), int(ccfg.get("ash", 0))]
+	_contract_contract_label.text = "КОНТРАКТ: %s — %s" % [str(ccfg.get("name", "")), status]
+	_contract_contract_label.add_theme_color_override("font_color", state_color)
 
 
 func show_caravan_tracker() -> void:
@@ -1271,9 +1350,22 @@ func _refresh_pause() -> void:
 		_stats_grid.add_child(v)
 
 	_passive_label.text = "ПАССИВНО: %s" % str(GameState.get_character().get("passive", ""))
+	var relic_cfg: Dictionary = DB.relic(GameState.relic_id)
+	if not relic_cfg.is_empty():
+		_passive_label.text += "\nРЕЛИКВИЯ: %s — %s" % [str(relic_cfg.get("name", "")), str(relic_cfg.get("desc", ""))]
+	else:
+		_passive_label.text += "\nРЕЛИКВИЯ: не выбрана"
 	var blessing_text := _blessing_summary()
 	if blessing_text != "":
 		_passive_label.text += "\nДАРЫ ОБЕЛИСКОВ: %s" % blessing_text
+	_passive_label.text += "\nЭВОЛЮЦИЯ: %s" % GameState.evolution_progress_text()
+	var set_parts: Array[String] = []
+	for sp in GameState.set_progress():
+		set_parts.append("%s %d/%d%s" % [
+			str(sp.get("name", "")), int(sp.get("count", 0)), int(sp.get("need", 0)),
+			" [АКТИВЕН]" if bool(sp.get("active", false)) else ""])
+	if not set_parts.is_empty():
+		_passive_label.text += "\nСИНЕРГИИ: %s" % "  ·  ".join(set_parts)
 
 	_clear(_items_box)
 	var views := GameState.inventory_views()
@@ -1439,6 +1531,8 @@ func show_run_summary(summary: Dictionary, record_flags: Array = []) -> void:
 		["Алтарей зачищено", str(int(round(float(st.get("altars", 0.0)))))],
 		["Идеальных рывков", str(int(round(float(st.get("perfect_dodges", 0.0)))))],
 		["Легендарных предметов", str(int(round(float(st.get("legendaries", 0.0)))))],
+		["Контрактов выполнено", str(int(round(float(st.get("contracts", 0.0)))))],
+		["Событий пройдено", str(int(round(float(st.get("events", 0.0)))))],
 		["Боссов побеждено", str(int(round(float(st.get("bosses", 0.0)))))],
 		["Новых уровней", str(int(round(float(st.get("levelups", 0.0)))))],
 	]

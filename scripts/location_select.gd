@@ -1,7 +1,11 @@
 extends Control
-## Экран выбора локации: показывает путь из трёх локаций, текущую цель и договор сложности.
+## Экран выбора локации: путь из трёх локаций, текущая цель, договор сложности,
+## погода и контракт локации, выбор стартовой реликвии (1 из 3).
 
 var _pact_label: Label
+var _cond_label: Label
+var _relic_row: HBoxContainer
+
 
 func _ready() -> void:
 	Audio.play_music("menu", 0.6)
@@ -9,7 +13,24 @@ func _ready() -> void:
 	if not GameState.run_active:
 		get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
 		return
+	# Погода/контракт/событие/реликвии разыгрываются один раз для локации.
+	if not GameState.location_prepared:
+		GameState.start_location(GameState.location_index)
+	# По умолчанию предлагаем первую реликвию — игрок может выбрать любую из трёх.
+	if GameState.relic_id == "" and not GameState.relic_choices.is_empty():
+		GameState.select_relic(GameState.relic_choices[0])
 	_build()
+
+
+func _compact_panel(bg: Color, border: Color, mx: int = 12, my: int = 6) -> PanelContainer:
+	var p := PanelContainer.new()
+	var sb := UIKit.stylebox(bg, border, 6, 1)
+	sb.content_margin_left = mx
+	sb.content_margin_right = mx
+	sb.content_margin_top = my
+	sb.content_margin_bottom = my
+	p.add_theme_stylebox_override("panel", sb)
+	return p
 
 
 func _build() -> void:
@@ -24,16 +45,16 @@ func _build() -> void:
 	UIKit.set_full_rect(margin)
 	margin.add_theme_constant_override("margin_left", 30)
 	margin.add_theme_constant_override("margin_right", 30)
-	margin.add_theme_constant_override("margin_top", 12)
-	margin.add_theme_constant_override("margin_bottom", 10)
+	margin.add_theme_constant_override("margin_top", 10)
+	margin.add_theme_constant_override("margin_bottom", 8)
 	add_child(margin)
 
-	var v := UIKit.vbox(8)
+	var v := UIKit.vbox(6)
 	margin.add_child(v)
 
 	var top := UIKit.hbox(10)
 	v.add_child(top)
-	var back := UIKit.button("← В МЕНЮ", 13, UIKit.MUTED, Vector2(150, 38))
+	var back := UIKit.button("← В МЕНЮ", 13, UIKit.MUTED, Vector2(150, 34))
 	back.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	back.pressed.connect(_back)
 	top.add_child(back)
@@ -48,25 +69,42 @@ func _build() -> void:
 	meta.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	top.add_child(meta)
 
-	v.add_child(UIKit.title("ПУТЬ К БАШНЕ", 38, UIKit.ACCENT))
-	v.add_child(UIKit.label("Три локации, три хранителя. Каждая следующая — злее предыдущей.", 13, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	v.add_child(UIKit.title("ПУТЬ К БАШНЕ", 32, UIKit.ACCENT))
+	v.add_child(UIKit.label("Три локации, три хранителя. Каждая следующая — злее предыдущей.", 12, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 
 	# Договор сложности (в духе Pact of Punishment из Hades).
-	var pact_panel := UIKit.panel(Color(0.07, 0.06, 0.1, 0.9), Color(0.3, 0.26, 0.38), 6)
+	var pact_panel := UIKit.panel(Color(0.07, 0.06, 0.1, 0.9), Color(0.3, 0.26, 0.38), 6, 1)
+	var psb := UIKit.stylebox(Color(0.07, 0.06, 0.1, 0.9), Color(0.3, 0.26, 0.38), 6, 1)
+	psb.content_margin_top = 4
+	psb.content_margin_bottom = 4
+	pact_panel.add_theme_stylebox_override("panel", psb)
 	v.add_child(pact_panel)
 	var pact_row := UIKit.hbox(10)
 	pact_panel.add_child(pact_row)
-	var minus := UIKit.button("−", 18, UIKit.MUTED, Vector2(44, 34))
+	var minus := UIKit.button("−", 18, UIKit.MUTED, Vector2(44, 30))
 	minus.pressed.connect(func(): _change_ascension(-1))
 	pact_row.add_child(minus)
 	_pact_label = UIKit.label("", 13, UIKit.ACCENT, HORIZONTAL_ALIGNMENT_CENTER)
 	_pact_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_pact_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	pact_row.add_child(_pact_label)
-	var plus := UIKit.button("+", 18, UIKit.MUTED, Vector2(44, 34))
+	var plus := UIKit.button("+", 18, UIKit.MUTED, Vector2(44, 30))
 	plus.pressed.connect(func(): _change_ascension(1))
 	pact_row.add_child(plus)
 	_refresh_pact()
+
+	# Погода и контракт текущей локации.
+	var wcfg := DB.weather(GameState.weather_id)
+	var ccfg := DB.contract(GameState.contract_id)
+	var cond_parts: Array[String] = []
+	if not wcfg.is_empty():
+		cond_parts.append("ПОГОДА: %s — %s" % [str(wcfg.get("name", "")), str(wcfg.get("short", ""))])
+	if not ccfg.is_empty():
+		cond_parts.append("КОНТРАКТ: %s — %s (награда %d ◈ + %d пепла)" % [
+			str(ccfg.get("name", "")), str(ccfg.get("short", "")), int(ccfg.get("gold", 0)), int(ccfg.get("ash", 0))])
+	_cond_label = UIKit.label("     ·     ".join(cond_parts), 11, UIKit.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
+	_cond_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(_cond_label)
 
 	var row := UIKit.hbox(16)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -75,16 +113,68 @@ func _build() -> void:
 	for i in DB.LOCATIONS.size():
 		row.add_child(_make_card(i))
 
+	# Стартовая реликвия локации: выбор 1 из 3 (Hades-стиль).
+	var relic_panel := _compact_panel(Color(0.07, 0.06, 0.1, 0.92), Color(0.3, 0.26, 0.38), 12, 5)
+	v.add_child(relic_panel)
+	var relic_outer := UIKit.hbox(12)
+	relic_panel.add_child(relic_outer)
+	var relic_title_box := UIKit.vbox(0)
+	relic_title_box.custom_minimum_size = Vector2(190, 0)
+	relic_title_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	relic_outer.add_child(relic_title_box)
+	relic_title_box.add_child(UIKit.label("СТАРТОВАЯ РЕЛИКВИЯ", 12, UIKit.ACCENT))
+	var relic_sub := UIKit.label("одна на локацию · выбери до входа", 10, UIKit.MUTED)
+	relic_title_box.add_child(relic_sub)
+	_relic_row = UIKit.hbox(8)
+	_relic_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	relic_outer.add_child(_relic_row)
+	_refresh_relics()
+
 	var current: Dictionary = GameState.get_location()
-	var start := UIKit.button("ВОЙТИ: %s" % str(current.get("name", "")), 18, UIKit.ACCENT, Vector2(430, 52))
+	var start := UIKit.button("ВОЙТИ: %s" % str(current.get("name", "")), 16, UIKit.ACCENT, Vector2(430, 46))
 	start.pressed.connect(_start)
 	var start_row := UIKit.hbox(0)
 	start_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	start_row.add_child(start)
 	v.add_child(start_row)
-	v.add_child(UIKit.label("Цель: %s" % str(current.get("goal_text", "")), 12, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	v.add_child(UIKit.label("Цель: %s" % str(current.get("goal_text", "")), 11, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 	if not Input.get_connected_joypads().is_empty():
 		start.grab_focus()
+
+
+func _on_relic_pressed(relic_id: String) -> void:
+	if GameState.select_relic(relic_id):
+		Audio.sfx("gift", -10.0, 1.15, 0.04)
+		_refresh_relics()
+
+
+func _refresh_relics() -> void:
+	if _relic_row == null:
+		return
+	for child in _relic_row.get_children():
+		_relic_row.remove_child(child)
+		child.queue_free()
+	for raw_id in GameState.relic_choices:
+		var relic_id := str(raw_id)
+		var cfg: Dictionary = DB.relic(relic_id)
+		var chosen := GameState.relic_id == relic_id
+		var col: Color = cfg.get("color", UIKit.ACCENT)
+		var btn := UIKit.button("%s — %s" % [str(cfg.get("name", relic_id)), str(cfg.get("desc", ""))], 11, col, Vector2(0, 38))
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.clip_text = true
+		btn.tooltip_text = "%s: %s" % [str(cfg.get("name", "")), str(cfg.get("desc", ""))]
+		var sb := UIKit.stylebox(Color(0.16, 0.12, 0.2, 0.98) if chosen else Color(0.09, 0.08, 0.12, 0.95), col if chosen else Color(0.25, 0.22, 0.31), 6, 2 if chosen else 1)
+		sb.content_margin_left = 10
+		sb.content_margin_right = 10
+		sb.content_margin_top = 4
+		sb.content_margin_bottom = 4
+		btn.add_theme_stylebox_override("normal", sb)
+		btn.add_theme_stylebox_override("hover", UIKit.stylebox(Color(0.16, 0.12, 0.2, 0.98), col, 6, 2))
+		btn.add_theme_stylebox_override("pressed", UIKit.stylebox(Color(0.12, 0.09, 0.16, 0.98), col, 6, 2))
+		btn.add_theme_color_override("font_color", UIKit.TEXT if chosen else UIKit.MUTED)
+		btn.pressed.connect(_on_relic_pressed.bind(relic_id))
+		_relic_row.add_child(btn)
 
 
 func _make_card(index: int) -> Control:
@@ -101,11 +191,17 @@ func _make_card(index: int) -> Control:
 	var accent: Color = loc.get("palette", {}).get("accent", UIKit.ACCENT) if state != "locked" else Color(0.35, 0.33, 0.4)
 	var bg := Color(0.08, 0.07, 0.11, 0.95) if state != "locked" else Color(0.055, 0.05, 0.07, 0.9)
 
-	var card := UIKit.panel(bg, accent if state != "locked" else Color(0.2, 0.19, 0.24), 8, 2 if state == "current" else 1)
-	card.custom_minimum_size = Vector2(360, 368)
+	var card := PanelContainer.new()
+	var csb := UIKit.stylebox(bg, accent if state != "locked" else Color(0.2, 0.19, 0.24), 8, 2 if state == "current" else 1)
+	csb.content_margin_left = 12
+	csb.content_margin_right = 12
+	csb.content_margin_top = 8
+	csb.content_margin_bottom = 8
+	card.add_theme_stylebox_override("panel", csb)
+	card.custom_minimum_size = Vector2(360, 318)
 	card.size_flags_vertical = Control.SIZE_EXPAND_FILL
 
-	var content := UIKit.vbox(6)
+	var content := UIKit.vbox(5)
 	card.add_child(content)
 
 	var strip := ColorRect.new()
@@ -121,17 +217,17 @@ func _make_card(index: int) -> Control:
 	elif state == "current":
 		tag_text += "  ·  ТЕКУЩАЯ"
 	content.add_child(UIKit.label(tag_text, 11, accent, HORIZONTAL_ALIGNMENT_CENTER))
-	content.add_child(UIKit.label(str(loc.get("name", "")), 26, accent, HORIZONTAL_ALIGNMENT_CENTER))
+	content.add_child(UIKit.label(str(loc.get("name", "")), 24, accent, HORIZONTAL_ALIGNMENT_CENTER))
 
 	var mini := _make_location_preview(loc, state != "locked")
 	content.add_child(mini)
 
-	var story := UIKit.label(str(loc.get("story", "")), 12, UIKit.TEXT)
+	var story := UIKit.label(str(loc.get("story", "")), 11, UIKit.TEXT)
 	story.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	content.add_child(story)
 
 	var mod_text := "МОДИФИКАТОР: %s" % str(loc.get("modifier_text", ""))
-	var mod_label := UIKit.label(mod_text, 12, UIKit.ACCENT if state != "locked" else UIKit.MUTED)
+	var mod_label := UIKit.label(mod_text, 11, UIKit.ACCENT if state != "locked" else UIKit.MUTED)
 	mod_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	content.add_child(mod_label)
 
@@ -145,7 +241,7 @@ func _make_card(index: int) -> Control:
 	var boss_tex := TextureRect.new()
 	if ResourceLoader.exists(str(boss_cfg.get("sprite", ""))):
 		boss_tex.texture = load(str(boss_cfg.get("sprite", "")))
-	boss_tex.custom_minimum_size = Vector2(56, 56)
+	boss_tex.custom_minimum_size = Vector2(46, 46)
 	boss_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	boss_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	boss_tex.modulate = Color(1, 1, 1, 1) if state != "locked" else Color(0.4, 0.4, 0.45, 0.8)
@@ -154,11 +250,17 @@ func _make_card(index: int) -> Control:
 	boss_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	boss_row.add_child(boss_v)
 	boss_v.add_child(UIKit.label("ХРАНИТЕЛЬ", 10, UIKit.MUTED))
-	boss_v.add_child(UIKit.label(str(boss_cfg.get("name", "")), 14, boss_cfg.get("color", UIKit.ACCENT)))
+	boss_v.add_child(UIKit.label(str(boss_cfg.get("name", "")), 13, boss_cfg.get("color", UIKit.ACCENT)))
 
 	var goal_panel := UIKit.panel(Color(0.05, 0.045, 0.07, 0.8), Color(0.24, 0.21, 0.3), 5)
+	var gsb := UIKit.stylebox(Color(0.05, 0.045, 0.07, 0.8), Color(0.24, 0.21, 0.3), 5, 1)
+	gsb.content_margin_left = 10
+	gsb.content_margin_right = 10
+	gsb.content_margin_top = 5
+	gsb.content_margin_bottom = 5
+	goal_panel.add_theme_stylebox_override("panel", gsb)
 	content.add_child(goal_panel)
-	var goal_text := UIKit.label("ЦЕЛЬ: %s" % str(loc.get("goal_text", "")), 11, UIKit.MUTED)
+	var goal_text := UIKit.label("ЦЕЛЬ: %s" % str(loc.get("goal_text", "")), 10, UIKit.MUTED)
 	goal_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	goal_panel.add_child(goal_text)
 	return card
@@ -166,7 +268,7 @@ func _make_card(index: int) -> Control:
 
 func _make_location_preview(loc: Dictionary, active: bool) -> Control:
 	var rect := Control.new()
-	rect.custom_minimum_size = Vector2(0, 86)
+	rect.custom_minimum_size = Vector2(0, 68)
 	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var painter := Control.new()
 	painter.set_script(load("res://scripts/location_preview.gd"))

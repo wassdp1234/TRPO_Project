@@ -9,13 +9,16 @@ var t := 0.0
 var fog_color := Color(0.85, 0.8, 0.9)
 
 
-func setup(game_ref: Node, palette: Dictionary) -> void:
+func setup(game_ref: Node, palette: Dictionary, density: float = 1.0, tint_color: Color = Color.WHITE) -> void:
 	game = game_ref
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	z_index = 0
 	var accent: Color = palette.get("accent", Color(0.8, 0.7, 0.8))
 	var sky: Color = palette.get("sky_bottom", Color(0.3, 0.2, 0.25))
 	fog_color = sky.lerp(accent, 0.35).lerp(Color(0.8, 0.78, 0.86), 0.42)
+	# Погодный оттенок тумана (кровавая луна, ржавый дождь, эхо и т.п.).
+	if tint_color != Color.WHITE:
+		fog_color = fog_color.lerp(tint_color, 0.55)
 
 	var grad := Gradient.new()
 	grad.offsets = PackedFloat32Array([0.0, 0.45, 1.0])
@@ -30,14 +33,17 @@ func setup(game_ref: Node, palette: Dictionary) -> void:
 
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(str(game.location.get("id", "loc"))) + 555 if game != null and "location" in game else 555
-	for i in 16:
+	var count := clampi(int(round(16.0 * maxf(0.5, density))), 6, 48)
+	var alpha_boost := clampf(0.8 + 0.2 * density, 1.0, 1.45)
+	for i in count:
 		var light := i % 3 != 0
+		var base_alpha := rng.randf_range(0.05, 0.09) if light else rng.randf_range(0.055, 0.105)
 		blobs.append({
 			"ax": rng.randf_range(0.0, 1.0),
 			"ay": rng.randf_range(0.0, 1.0),
 			"factor": rng.randf_range(0.18, 0.5),
 			"radius": rng.randf_range(260.0, 620.0),
-			"alpha": rng.randf_range(0.05, 0.09) if light else rng.randf_range(0.055, 0.105),
+			"alpha": base_alpha * alpha_boost,
 			"drift": rng.randf_range(-10.0, 10.0),
 			"light": light,
 		})

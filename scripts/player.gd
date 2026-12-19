@@ -39,6 +39,11 @@ var skill_cd := 0.0
 var skill_cd_max := 9.0
 var perfect_t := 0.0
 var perfect_flash := 0.0
+## Легендарные предметы: серия «Перчатки», щит «Амулета», второе сердце, чёрная дыра.
+var rage_counter := 0
+var shield := 0.0
+var second_wind_ready := true
+var vacuum_cd := 6.0
 
 var sprite: Sprite2D
 var camera: Camera2D
@@ -57,6 +62,10 @@ func setup(game_ref: Node) -> void:
 	skill = GameState.get_skill().duplicate(true)
 	skill_cd_max = maxf(1.0, float(skill.get("cooldown", 9.0)))
 	skill_cd = 0.0
+	rage_counter = 0
+	shield = 0.0
+	second_wind_ready = true
+	vacuum_cd = 6.0
 	var char_cfg := GameState.get_character()
 	sprite.texture = load(char_cfg.get("sprite", "res://art/char_knight.svg"))
 	sprite.scale = Vector2(1.18, 1.18)
@@ -88,6 +97,12 @@ func _physics_process(delta: float) -> void:
 	skill_cd = maxf(0.0, skill_cd - delta)
 	perfect_t = maxf(0.0, perfect_t - delta)
 	perfect_flash = maxf(0.0, perfect_flash - delta)
+	# «Чёрная дыра» (легендарный магнит): раз в 6 с втягивает все пикапы в радиусе 650.
+	if GameState.has_legendary("magnet") and game != null and game.has_method("vacuum_pickups"):
+		vacuum_cd -= delta
+		if vacuum_cd <= 0.0:
+			var pulled: int = game.vacuum_pickups(global_position, 650.0)
+			vacuum_cd = 6.0 if pulled > 0 else 1.0
 
 	var input := Input.get_vector("move_left", "move_right", "move_up", "move_down")
 	move_input = input
@@ -98,15 +113,17 @@ func _physics_process(delta: float) -> void:
 		aim_stick = aim_stick.normalized()
 
 	if Input.is_action_just_pressed("dash") and dash_cd <= 0.0:
+		var has_boots := GameState.has_legendary("boots")
 		dash_dir = input.normalized() if moving else aim_dir
-		dash_time = 0.16
-		dash_cd = 1.5 / maxf(0.35, float(stats.get("dash_haste", 1.0)))
-		invuln = maxf(invuln, 0.28)
+		dash_time = 0.2 if has_boots else 0.16
+		dash_cd = (1.5 / maxf(0.35, float(stats.get("dash_haste", 1.0)))) * (0.75 if has_boots else 1.0)
+		invuln = maxf(invuln, 0.5 if has_boots else 0.28)
 		Audio.sfx("dash", -7.0)
 		if game != null:
 			game.spawn_ghost(sprite.texture, global_position, sprite.scale, sprite.modulate)
 			game.spawn_burst(global_position, Color(0.85, 0.8, 0.72, 0.75), 6, 90.0, 0.8, 0.3, Vector2.ZERO)
 		_check_perfect_dodge()
+		_legendary_dash_burst()
 
 	var regen := float(stats.get("regen", 0.0))
 	if regen > 0.0 and hp < max_hp:
@@ -118,7 +135,7 @@ func _physics_process(delta: float) -> void:
 
 	var speed := float(stats.get("speed", 230.0))
 	if dash_time > 0.0:
-		velocity = dash_dir * speed * 3.1
+		velocity = dash_dir * speed * (3.5 if GameState.has_legendary("boots") else 3.1)
 	else:
 		velocity = input * speed
 	move_and_slide()
@@ -171,6 +188,14 @@ func _attack() -> void:
 func _ranged_attack(cfg: Dictionary) -> void:
 	var kind := str(cfg.get("attack_kind", "shot"))
 	var extra := int(stats.get("multishot", 0))
+	# «Серия» (легендарная перчатка): каждая 4-я атака — гарантированный крит с +35% урона.
+	var rage_crit := false
+	var rage_mult := 1.0
+	if GameState.has_legendary("glove"):
+		rage_counter += 1
+		if rage_counter % 4 == 0:
+			rage_crit = true
+			rage_mult = 1.35
 	if kind == "volley":
 		salvo_counter += 1
 		var salvo_every := int(cfg.get("salvo_every", 0))
@@ -179,14 +204,11 @@ func _ranged_attack(cfg: Dictionary) -> void:
 		shots += extra
 		var spread := float(cfg.get("spread", 0.2)) * (1.25 if is_salvo else 1.0)
 		var bonus_pierce := int(cfg.get("salvo_pierce", 0)) if is_salvo else 0
-		_fire_fan(shots, spread, bonus_pierce, is_salvo)
+		_fire_fan(shots, spread, bonus_pierce, is_salvo, rage_crit, rage_mult)
 		return
 	var shots := 1 + extra
 	var total_spread := 0.075 * float(maxi(0, shots - 1))
-	if kind == "ricochet" or kind == "orb":
-		_fire_fan(shots, total_spread, 0, false)
-	else:
-		_fire_fan(shots, total_spread, 0, false)
+	_fire_fan(shots, total_spread, 0, false, rage_crit, rage_mult)
 
 
 func _shot_damage(cfg: Dictionary) -> float:
@@ -194,28 +216,30 @@ func _shot_damage(cfg: Dictionary) -> float:
 	return float(stats.get("damage", 10.0)) * float(cfg.get("damage", 1.0)) / (1.0 + 0.6 * float(extra)) * _damage_bonus()
 
 
-func _fire_fan(count: int, spread_total: float, bonus_pierce: int, empowered: bool) -> void:
+func _fire_fan(count: int, spread_total: float, bonus_pierce: int, empowered: bool, force_crit: bool = false, rage_mult: float = 1.0) -> void:
 	var cfg: Dictionary = weapon
-	var damage := _shot_damage(cfg)
+	var damage := _shot_damage(cfg) * rage_mult
 	for i in count:
 		var offset := 0.0
 		if count > 1:
 			offset = lerpf(-spread_total * 0.5, spread_total * 0.5, float(i) / float(count - 1))
 		var dir := aim_dir.rotated(offset + randf_range(-0.022, 0.022))
-		_spawn_shot(cfg, dir, damage, bonus_pierce, empowered)
+		_spawn_shot(cfg, dir, damage, bonus_pierce, empowered, force_crit)
 	attack_cd = maxf(0.08, float(cfg.get("cooldown", 0.5)) / maxf(0.2, float(stats.get("attack_speed", 1.0))))
 	muzzle_t = 0.08
 	Audio.sfx("shoot", -11.0, float(cfg.get("sfx_pitch", 1.0)), 0.05)
 	game.spawn_muzzle(global_position + aim_dir * 26.0, cfg.get("color", Color.WHITE))
 
 
-func _spawn_shot(cfg: Dictionary, dir: Vector2, damage: float, bonus_pierce: int = 0, empowered: bool = false) -> void:
+func _spawn_shot(cfg: Dictionary, dir: Vector2, damage: float, bonus_pierce: int = 0, empowered: bool = false, force_crit: bool = false) -> void:
 	var crit_chance := float(stats.get("crit", 0.05))
 	var crit_mult := float(stats.get("crit_mult", 1.8))
-	var crit := randf() < crit_chance
+	var crit := force_crit or randf() < crit_chance
 	var total := damage * (crit_mult if crit else 1.0)
 	if empowered:
 		total *= 1.2
+	if force_crit:
+		game.spawn_burst(global_position + dir * 26.0, Color(1.0, 0.72, 0.3), 5, 170.0, 0.6, 0.28, Vector2.ZERO)
 	var texture_name := str(cfg.get("texture", "orb"))
 	var texture_path := "res://art/proj_%s.svg" % texture_name
 	var speed := float(cfg.get("speed", 500.0))
@@ -259,13 +283,23 @@ func _melee_attack() -> void:
 	base_damage *= 1.0 + float(stats.get("melee_damage_pct", 0.0)) / 100.0
 	if spin:
 		base_damage *= float(cfg.get("combo_mult", 1.25))
+	# «Серия» (легендарная перчатка): каждая 4-я атака — гарантированный крит с +35% урона.
+	var rage_crit := false
+	if GameState.has_legendary("glove"):
+		rage_counter += 1
+		if rage_counter % 4 == 0:
+			rage_crit = true
+			base_damage *= 1.35
 	var crit_chance := float(stats.get("crit", 0.05))
 	var crit_mult := float(stats.get("crit_mult", 1.8))
 	for enemy in targets:
-		var crit := randf() < crit_chance
+		var crit := rage_crit or randf() < crit_chance
 		var damage := base_damage * (crit_mult if crit else 1.0)
 		var dir: Vector2 = (enemy.global_position - global_position).normalized()
 		enemy.take_damage(damage, crit, dir)
+		# «Раскол» (легендарная призма): крит задевает врагов рядом с целью.
+		if crit and GameState.has_legendary("prism") and game != null and game.has_method("damage_enemies_in_radius"):
+			game.damage_enemies_in_radius(enemy.global_position, 90.0, damage * 0.35, enemy.get_instance_id())
 	attack_cd = maxf(0.12, float(cfg.get("cooldown", 0.62)) / maxf(0.2, float(stats.get("attack_speed", 1.0))))
 	muzzle_t = 0.08
 	var color: Color = cfg.get("color", Color.WHITE)
@@ -281,7 +315,8 @@ func _melee_attack() -> void:
 func _use_skill() -> bool:
 	if skill.is_empty() or skill_cd > 0.0 or not alive:
 		return false
-	skill_cd = skill_cd_max
+	# «Оберег» (легендарный): перезарядка умения −25%.
+	skill_cd = skill_cd_max * (0.75 if GameState.has_legendary("charm") else 1.0)
 	var kind := str(skill.get("kind", "quake"))
 	var eff := float(stats.get("damage", 10.0)) * 0.1 * (1.0 + float(stats.get("damage_pct", 0.0)) / 100.0) * _damage_bonus()
 	var color: Color = skill.get("color", Color(1.0, 0.85, 0.5))
@@ -377,6 +412,15 @@ func _check_perfect_dodge() -> void:
 		game.on_perfect_dodge(global_position)
 
 
+## «Порыв» (легендарное перо): рывок оставляет взрывную волну вокруг старта.
+func _legendary_dash_burst() -> void:
+	if not GameState.has_legendary("feather") or game == null:
+		return
+	game.damage_enemies_in_radius(global_position, 130.0, 26.0, 0)
+	game.spawn_blast(global_position, 130.0, Color(0.55, 0.9, 1.0), 0.32)
+	game.spawn_burst(global_position, Color(0.7, 0.95, 1.0), 12, 230.0, 0.8, 0.4, Vector2.ZERO)
+
+
 func _dist_point_segment_sq(p: Vector2, a: Vector2, b: Vector2) -> float:
 	var ab := b - a
 	var len2 := ab.length_squared()
@@ -445,6 +489,20 @@ func take_damage(amount: float) -> void:
 	if not alive or invuln > 0.0:
 		return
 	var dmg := maxf(1.0, amount - float(stats.get("armor", 0.0)))
+	# «Щит крови» (легендарный амулет): урон сначала поглощает щит.
+	if shield > 0.0:
+		var absorbed := minf(shield, dmg)
+		shield -= absorbed
+		dmg -= absorbed
+		if game != null and absorbed > 0.0:
+			game.spawn_burst(global_position, Color(0.55, 0.78, 1.0), 6, 170.0, 0.65, 0.3, Vector2.ZERO)
+			game.spawn_damage_number(global_position + Vector2(0, -38), "щит -%d" % int(round(absorbed)), Color(0.6, 0.82, 1.0), 14)
+		if dmg <= 0.001:
+			invuln = 0.3
+			flash = 0.08
+			Audio.sfx("hit", -11.0, 1.3, 0.03)
+			health_changed.emit(hp, max_hp)
+			return
 	hp -= dmg
 	invuln = 0.5
 	flash = 0.12
@@ -456,16 +514,47 @@ func take_damage(amount: float) -> void:
 		game.camera_kick(0.035)
 		game.hitstop(0.035)
 	Audio.sfx("hurt", -6.0)
-	health_changed.emit(hp, max_hp)
 	if hp <= 0.0:
+		# «Второе сердце» (легендарное): раз в локацию смертельный удар оставляет 50% HP.
+		if GameState.has_legendary("heart") and second_wind_ready:
+			second_wind_ready = false
+			hp = max_hp * 0.5
+			invuln = 1.5
+			if game != null:
+				game.toast("Второе сердце: смертельный удар пережит!")
+				game.spawn_blast(global_position, 150.0, Color(0.55, 1.0, 0.7), 0.5)
+				game.spawn_burst(global_position, Color(0.6, 1.0, 0.75), 22, 280.0, 1.1, 0.6, Vector2(0, -60))
+				game.camera_kick(0.04)
+				Audio.sfx("levelup", -6.0, 1.2, 0.03)
+			health_changed.emit(hp, max_hp)
+			return
+		health_changed.emit(hp, max_hp)
 		_die()
+		return
+	health_changed.emit(hp, max_hp)
+	# «Отражение» (легендарный панцирь): удар по герою испускает волну по врагам вокруг.
+	if GameState.has_legendary("shell") and game != null and game.has_method("damage_enemies_in_radius"):
+		game.damage_enemies_in_radius(global_position, 150.0, 40.0, 0)
+		game.spawn_blast(global_position, 150.0, Color(0.7, 0.85, 1.0), 0.35)
+		game.spawn_burst(global_position, Color(0.75, 0.88, 1.0), 14, 260.0, 0.9, 0.4, Vector2.ZERO)
+		Audio.sfx("explosion", -11.0, 1.25, 0.03)
 
 
 func heal(amount: float) -> void:
 	if not alive or amount <= 0.0:
 		return
+	# «Оберег» (легендарный): всё лечение +25%.
+	if GameState.has_legendary("charm"):
+		amount *= 1.25
 	var before := hp
 	hp = minf(max_hp, hp + amount)
+	# «Щит крови» (легендарный амулет): избыток лечения превращается в щит (до 40% макс. HP).
+	if GameState.has_legendary("amulet"):
+		var excess := before + amount - max_hp
+		if excess > 0.01:
+			shield = minf(max_hp * 0.4, shield + excess)
+			if game != null:
+				game.spawn_burst(global_position, Color(0.55, 0.78, 1.0), 6, 150.0, 0.65, 0.35, Vector2.ZERO)
 	if hp > before + 0.05 and game != null:
 		game.spawn_damage_number(global_position + Vector2(0, -42), "+%d" % int(round(hp - before)), Color(0.45, 1.0, 0.55), 16)
 	health_changed.emit(hp, max_hp)
@@ -487,6 +576,9 @@ func _draw() -> void:
 	if perfect_t > 0.0 or perfect_flash > 0.0:
 		var pulse := 0.5 + 0.5 * sin(bob_t * 4.0)
 		draw_arc(Vector2.ZERO, 34.0 + pulse * 4.0, 0.0, TAU, 32, Color(1.0, 0.85, 0.4, 0.55 + pulse * 0.25), 2.5)
+	if shield > 0.0 and max_hp > 0.0:
+		var sratio := clampf(shield / (max_hp * 0.4), 0.0, 1.0)
+		draw_arc(Vector2.ZERO, 30.0, -PI * 0.5, -PI * 0.5 + TAU * sratio, 32, Color(0.55, 0.78, 1.0, 0.8), 3.0, true)
 	if bool(weapon.get("melee", false)):
 		var radius := float(weapon.get("melee_radius", 135.0)) * (1.0 + float(stats.get("melee_radius_pct", 0.0)) / 100.0)
 		var arc_deg := float(weapon.get("arc_deg", 120.0))

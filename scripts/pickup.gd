@@ -13,6 +13,9 @@ var collected := false
 var t := 0.0
 var base_y := 0.0
 var drift := Vector2.ZERO
+## Притяжение «Чёрной дырой» (легендарный магнит): летит к герою с любого расстояния.
+var vacuum := false
+var vacuum_target: Node2D
 
 var sprite: Sprite2D
 
@@ -42,7 +45,7 @@ func setup(cfg: Dictionary) -> void:
 			path = "res://art/pickup_heal.svg"
 			color = Color(1.0, 0.55, 0.6)
 		"item":
-			path = "res://art/pickup_item.svg"
+			path = DB.item_icon_path(item_id)
 			color = DB.item_color(item_id, rarity)
 		"sigil":
 			path = "res://art/pickup_sigil.svg"
@@ -52,12 +55,22 @@ func setup(cfg: Dictionary) -> void:
 			color = Color(0.45, 0.85, 1.0)
 	if ResourceLoader.exists(path):
 		sprite.texture = load(path)
-	sprite.modulate = color
-	if kind == "sigil":
-		sprite.scale = Vector2(1.5, 1.5)
+	if kind == "item":
+		# У предметов свои цветные иконки — не перекрашиваем их, только аура по редкости.
+		sprite.modulate = Color(1, 1, 1)
+		sprite.scale = Vector2(1.0, 1.0)
 	else:
-		sprite.scale = Vector2(0.9, 0.9)
+		sprite.modulate = color
+		if kind == "sigil":
+			sprite.scale = Vector2(1.5, 1.5)
+		else:
+			sprite.scale = Vector2(0.9, 0.9)
 	queue_redraw()
+
+
+func vacuum_to(target: Node2D) -> void:
+	vacuum = true
+	vacuum_target = target
 
 
 func get_label() -> String:
@@ -85,9 +98,9 @@ func _physics_process(delta: float) -> void:
 	var to_player: Vector2 = player.global_position - global_position
 	var dist := to_player.length()
 	var magnet := float(player.stats.get("magnet", 80.0)) if kind != "sigil" else 9999.0
-	if dist < magnet:
+	if dist < magnet or vacuum:
 		var pull_dir := to_player.normalized()
-		var speed := lerpf(180.0, 720.0, clampf(1.0 - dist / maxf(1.0, magnet), 0.0, 1.0))
+		var speed := 780.0 if (vacuum and dist >= magnet) else lerpf(180.0, 720.0, clampf(1.0 - dist / maxf(1.0, magnet), 0.0, 1.0))
 		global_position += pull_dir * speed * delta
 		base_y = lerpf(base_y, 0.0, 10.0 * delta)
 		sprite.position.y = sin(t * 8.0) * 1.5
@@ -99,7 +112,8 @@ func _physics_process(delta: float) -> void:
 		global_position += drift * delta * 0.15
 		if t > 70.0:
 			var fade := clampf((90.0 - t) / 20.0, 0.0, 1.0)
-			sprite.modulate = Color(color.r, color.g, color.b, fade)
+			var base_col := Color(1, 1, 1) if kind == "item" else color
+			sprite.modulate = Color(base_col.r, base_col.g, base_col.b, fade)
 			if t > 90.0:
 				queue_free()
 	sprite.rotation = sin(t * 1.2) * 0.12

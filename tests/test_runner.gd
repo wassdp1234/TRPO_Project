@@ -136,6 +136,9 @@ func test_db_item_name_gender() -> void:
 	_eq(DB.item_name("heart", 0), "Обычное Сердце голема", "Средний род и обычная редкость")
 	_eq(DB.item_name("boots", 2), "Эпические Сапоги охотника", "Множественное число и эпическая редкость")
 	_eq(DB.item_name("fang", 9), "Легендарный Клык", "Редкость названия ограничивается легендарной")
+	_ok(DB.item_description("heart", 3).contains("Второе сердце"), "Легендарное описание содержит особый эффект")
+	_ok(not DB.item_description("heart", 2).contains("Второе сердце"), "Обычное описание без легендарного эффекта")
+	_eq(DB.item_icon_path("heart"), "res://art/item_heart.svg", "У предмета есть собственная иконка")
 
 
 func test_db_stat_line_formats() -> void:
@@ -348,6 +351,10 @@ func test_game_state_character_item_rules() -> void:
 	GameState.items = [{"id": "fang", "rarity": 3}]
 	_eq(GameState.sell_item(0), 100, "Продажа легендарного предмета даёт 80 золота с бонусом локации")
 	_eq(GameState.items.size(), 0, "Проданный предмет исчезает из инвентаря")
+	GameState.items = [{"id": "fang", "rarity": 2}]
+	_ok(not GameState.has_legendary("fang"), "Эпический предмет не даёт легендарного эффекта")
+	GameState.items = [{"id": "fang", "rarity": 3}, {"id": "heart", "rarity": 3}]
+	_ok(GameState.has_legendary("fang") and GameState.has_legendary("heart") and not GameState.has_legendary("eye"), "Легендарные предметы определяются по id и рангу")
 	var base_pct := float(GameState.stats.get("damage_pct", 0.0))
 	GameState.add_location_bonus("damage_pct", 12.0)
 	_approx(float(GameState.stats.get("damage_pct", 0.0)), base_pct + 12.0, "Бонус обелиска усиливает статы локации")

@@ -251,58 +251,72 @@ const ITEMS := {
 	"fang": {
 		"id": "fang", "name": "Клык", "gender": "m", "stats": {"damage": 3.0},
 		"color": Color(1.0, 0.35, 0.3),
+		"legendary": {"name": "Кровопийца", "desc": "Атаки заставляют кровоточить: +6 урона/с в течение 3 с."},
 	},
 	"heart": {
 		"id": "heart", "name": "Сердце голема", "gender": "n", "stats": {"max_hp": 16.0},
 		"color": Color(0.95, 0.3, 0.42),
+		"legendary": {"name": "Второе сердце", "desc": "Раз в локацию смертельный удар оставляет 50% HP и даёт 1.5 с неуязвимости."},
 	},
 	"feather": {
 		"id": "feather", "name": "Перо ветра", "gender": "n", "stats": {"speed_pct": 6.0},
 		"color": Color(0.55, 0.9, 1.0),
+		"legendary": {"name": "Порыв", "desc": "Рывок оставляет взрывную волну: 26 урона врагам в радиусе 130."},
 	},
 	"glove": {
 		"id": "glove", "name": "Перчатка ярости", "gender": "f", "stats": {"attack_speed_pct": 10.0},
 		"color": Color(1.0, 0.62, 0.25),
+		"legendary": {"name": "Серия", "desc": "Каждая 4-я атака — гарантированный крит с +35% урона."},
 	},
 	"magnet": {
 		"id": "magnet", "name": "Магнитный камень", "gender": "m", "stats": {"magnet": 45.0},
 		"color": Color(0.55, 0.7, 1.0),
+		"legendary": {"name": "Чёрная дыра", "desc": "Каждые 6 с притягивает к герою все пикапы в радиусе 650."},
 	},
 	"amulet": {
 		"id": "amulet", "name": "Амулет крови", "gender": "m", "stats": {"lifesteal": 1.1},
 		"color": Color(0.8, 0.1, 0.2),
+		"legendary": {"name": "Щит крови", "desc": "Избыток лечения превращается в щит до 40% макс. HP."},
 	},
 	"eye": {
 		"id": "eye", "name": "Глаз ястреба", "gender": "m", "stats": {"crit": 0.045},
 		"color": Color(0.95, 0.8, 0.35),
+		"legendary": {"name": "Метка смерти", "desc": "Криты метят цель: +25% урона по ней на 4 с."},
 	},
 	"crystal": {
 		"id": "crystal", "name": "Кристалл опыта", "gender": "m", "stats": {"xp_pct": 12.0},
 		"color": Color(0.55, 0.8, 1.0),
+		"legendary": {"name": "Озарение", "desc": "Каждый новый уровень приносит +30 золота."},
 	},
 	"idol": {
 		"id": "idol", "name": "Золотой идол", "gender": "m", "stats": {"gold_pct": 14.0},
 		"color": Color(0.95, 0.8, 0.3),
+		"legendary": {"name": "Золотой телец", "desc": "Подобранное золото дополнительно даёт столько же опыта."},
 	},
 	"shell": {
 		"id": "shell", "name": "Панцирь", "gender": "m", "stats": {"armor": 1.5},
 		"color": Color(0.6, 0.65, 0.7),
+		"legendary": {"name": "Отражение", "desc": "При получении урона испускает волну: 40 урона врагам в радиусе 150."},
 	},
 	"charm": {
 		"id": "charm", "name": "Оберег", "gender": "m", "stats": {"max_hp": 9.0, "armor": 1.0},
 		"color": Color(0.85, 0.7, 0.55),
+		"legendary": {"name": "Оберег", "desc": "Перезарядка умения −25%, всё лечение +25%."},
 	},
 	"prism": {
 		"id": "prism", "name": "Призма", "gender": "f", "stats": {"damage": 2.0, "crit": 0.025},
 		"color": Color(0.7, 0.55, 1.0),
+		"legendary": {"name": "Раскол", "desc": "Криты задевают врагов рядом с целью: 35% урона в радиусе 90."},
 	},
 	"boots": {
 		"id": "boots", "name": "Сапоги охотника", "gender": "p", "stats": {"speed_pct": 5.0, "attack_speed_pct": 4.0},
 		"color": Color(0.6, 0.9, 0.55),
+		"legendary": {"name": "Неуловимость", "desc": "Рывок быстрее и дальше, неуязвимость 0.5 с, перезарядка −25%."},
 	},
 	"fang2": {
 		"id": "fang2", "name": "Клык хищника", "gender": "m", "stats": {"damage": 1.0, "damage_pct": 7.0},
 		"color": Color(1.0, 0.45, 0.2),
+		"legendary": {"name": "Жажда охоты", "desc": "Убийство врага лечит на 4% HP и ускоряет перезарядку умения на 1 с."},
 	},
 }
 
@@ -375,6 +389,32 @@ const ENEMIES := {
 		"hp": 72.0, "speed": 48.0, "damage": 13.0, "xp": 14.0, "gold": 3,
 		"radius": 22.0, "scale": 1.15, "ranged": false,
 		"slam_every": 4.4, "slam_radius": 96.0, "slam_damage": 14.0,
+	},
+	"shaman": {
+		"type": "shaman", "name": "Пепельный шаман",
+		"sprite": "res://art/enemy_shaman.svg",
+		"hp": 42.0, "speed": 52.0, "damage": 7.0, "xp": 12.0, "gold": 3,
+		"radius": 16.0, "scale": 1.05, "ranged": true,
+		"keep_distance": 250.0, "shot_cooldown": 2.8, "shot_speed": 220.0,
+		"shot_damage": 7.0, "shot_color": Color(0.6, 1.0, 0.65),
+		"heal_every": 4.6, "heal_radius": 250.0, "heal_amount": 22.0,
+	},
+	"bulwark": {
+		"type": "bulwark", "name": "Фалангит",
+		"sprite": "res://art/enemy_bulwark.svg",
+		"hp": 82.0, "speed": 46.0, "damage": 12.0, "xp": 13.0, "gold": 3,
+		"radius": 20.0, "scale": 1.15, "ranged": false,
+		"shield_arc_deg": 140.0, "shield_chip": 0.2,
+	},
+	"mortar": {
+		"type": "mortar", "name": "Пепельный мортирщик",
+		"sprite": "res://art/enemy_mortar.svg",
+		"hp": 34.0, "speed": 44.0, "damage": 7.0, "xp": 10.0, "gold": 2,
+		"radius": 16.0, "scale": 1.05, "ranged": true,
+		"keep_distance": 340.0, "shot_cooldown": 3.4, "shot_speed": 230.0,
+		"shot_damage": 8.0, "shot_color": Color(1.0, 0.6, 0.3),
+		"mortar": true, "mortar_every": 3.4, "mortar_radius": 78.0,
+		"mortar_damage": 16.0, "mortar_range": 540.0,
 	},
 	"elite": {
 		"type": "elite", "name": "Клятвоносец",
@@ -533,7 +573,10 @@ const LOCATIONS := [
 			{"type": "slime", "after": 0.0, "weight": 6.0},
 			{"type": "runner", "after": 10.0, "weight": 4.0},
 			{"type": "skeleton", "after": 22.0, "weight": 3.0},
+			{"type": "shaman", "after": 26.0, "weight": 1.8},
 			{"type": "bomber", "after": 32.0, "weight": 2.0},
+			{"type": "bulwark", "after": 40.0, "weight": 2.2},
+			{"type": "mortar", "after": 44.0, "weight": 2.0},
 			{"type": "brute", "after": 48.0, "weight": 2.0},
 		],
 		"mods": {
@@ -586,8 +629,11 @@ const LOCATIONS := [
 			{"type": "runner", "after": 0.0, "weight": 5.0},
 			{"type": "slime", "after": 0.0, "weight": 3.0},
 			{"type": "skeleton", "after": 12.0, "weight": 4.0},
+			{"type": "mortar", "after": 14.0, "weight": 2.0},
 			{"type": "bomber", "after": 18.0, "weight": 3.0},
+			{"type": "bulwark", "after": 24.0, "weight": 2.2},
 			{"type": "brute", "after": 25.0, "weight": 3.0},
+			{"type": "shaman", "after": 30.0, "weight": 1.8},
 			{"type": "elite", "after": 45.0, "weight": 0.6},
 		],
 		"mods": {
@@ -638,8 +684,11 @@ const LOCATIONS := [
 		"enemy_pool": [
 			{"type": "runner", "after": 0.0, "weight": 4.0},
 			{"type": "skeleton", "after": 0.0, "weight": 4.0},
+			{"type": "shaman", "after": 8.0, "weight": 1.8},
 			{"type": "bomber", "after": 10.0, "weight": 3.0},
+			{"type": "bulwark", "after": 16.0, "weight": 2.2},
 			{"type": "brute", "after": 15.0, "weight": 4.0},
+			{"type": "mortar", "after": 22.0, "weight": 2.0},
 			{"type": "slime", "after": 0.0, "weight": 2.0},
 		],
 		"mods": {
@@ -730,8 +779,24 @@ func item_name(item_id: String, rarity: int) -> String:
 	var word: String = forms[clampi(rarity, 0, forms.size() - 1)]
 	return "%s %s" % [word, cfg.get("name", "?")]
 
+func item_icon_path(item_id: String) -> String:
+	var path := "res://art/item_%s.svg" % item_id
+	if ResourceLoader.exists(path):
+		return path
+	return "res://art/pickup_item.svg"
+
+
+func legendary_effect(item_id: String) -> Dictionary:
+	return item(item_id).get("legendary", {})
+
+
 func item_description(item_id: String, rarity: int) -> String:
-	return stats_description(item_stats(item_id, rarity))
+	var text := stats_description(item_stats(item_id, rarity))
+	if rarity >= RARITY_NAMES.size() - 1:
+		var leg := legendary_effect(item_id)
+		if not leg.is_empty():
+			text += "\n«%s»: %s" % [str(leg.get("name", "")), str(leg.get("desc", ""))]
+	return text
 
 func item_color(item_id: String, rarity: int) -> Color:
 	var base: Color = item(item_id).get("color", Color.WHITE)

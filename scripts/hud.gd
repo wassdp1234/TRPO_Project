@@ -493,7 +493,7 @@ func _refresh_shop() -> void:
 		var bought := bool(offer.get("bought", false))
 		var rarity_color: Color = DB.RARITY_COLORS[clampi(rarity, 0, DB.RARITY_COLORS.size() - 1)]
 		var card := Button.new()
-		card.custom_minimum_size = Vector2(240, 246)
+		card.custom_minimum_size = Vector2(240, 268)
 		card.focus_mode = Control.FOCUS_ALL
 		card.disabled = bought or GameState.gold < price
 		card.add_theme_stylebox_override("normal", UIKit.stylebox(UIKit.PANEL_2, rarity_color if not bought else Color(0.24, 0.22, 0.3), 8, 2))
@@ -516,13 +516,12 @@ func _refresh_shop() -> void:
 		top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		box.add_child(top)
 		var icon := TextureRect.new()
-		icon.texture = load("res://art/pickup_item.svg")
-		icon.modulate = DB.item_color(item_id, rarity)
+		icon.texture = load(DB.item_icon_path(item_id))
 		if bought:
 			icon.modulate = Color(0.4, 0.4, 0.45, 0.5)
 		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		icon.custom_minimum_size = Vector2(50, 50)
+		icon.custom_minimum_size = Vector2(54, 54)
 		icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		box.add_child(icon)
@@ -530,7 +529,7 @@ func _refresh_shop() -> void:
 		name_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		name_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		box.add_child(name_l)
-		var desc_l := UIKit.label(DB.item_description(item_id, rarity), 13, UIKit.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
+		var desc_l := UIKit.label(DB.item_description(item_id, rarity), 12, UIKit.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
 		desc_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		desc_l.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		desc_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -847,16 +846,22 @@ func _refresh_top_items() -> void:
 	var views := GameState.inventory_views()
 	for i in GameState.MAX_ITEMS:
 		var slot := PanelContainer.new()
-		slot.custom_minimum_size = Vector2(20, 20)
+		slot.custom_minimum_size = Vector2(22, 22)
 		var sb := UIKit.stylebox(Color(0.08, 0.07, 0.1, 0.85), Color(0.25, 0.22, 0.3), 3, 1)
-		sb.content_margin_left = 0
-		sb.content_margin_right = 0
-		sb.content_margin_top = 0
-		sb.content_margin_bottom = 0
+		sb.content_margin_left = 1
+		sb.content_margin_right = 1
+		sb.content_margin_top = 1
+		sb.content_margin_bottom = 1
 		if i < views.size():
 			var view: Dictionary = views[i]
-			sb.bg_color = view["color"]
+			sb.bg_color = Color(0.1, 0.09, 0.13, 0.9)
 			sb.border_color = DB.RARITY_COLORS[int(view["rarity"])]
+			var icon := TextureRect.new()
+			icon.texture = load(DB.item_icon_path(str(view["id"])))
+			icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			slot.add_child(icon)
 			slot.tooltip_text = "%s\n%s" % [view["name"], view["desc"]]
 		slot.add_theme_stylebox_override("panel", sb)
 		_items_row.add_child(slot)
@@ -1268,16 +1273,20 @@ func _refresh_pause() -> void:
 		_items_box.add_child(row_panel)
 		var row := UIKit.hbox(10)
 		row_panel.add_child(row)
-		var swatch := ColorRect.new()
-		swatch.color = view["color"]
-		swatch.custom_minimum_size = Vector2(14, 14)
-		swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		row.add_child(swatch)
+		var item_icon := TextureRect.new()
+		item_icon.texture = load(DB.item_icon_path(str(view["id"])))
+		item_icon.custom_minimum_size = Vector2(28, 28)
+		item_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		item_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		item_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(item_icon)
 		var texts := UIKit.vbox(1)
 		texts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(texts)
 		texts.add_child(UIKit.label(str(view["name"]), 13, DB.RARITY_COLORS[int(view["rarity"])]))
-		texts.add_child(UIKit.label(str(view["desc"]), 11, UIKit.MUTED))
+		var row_desc := UIKit.label(str(view["desc"]), 11, UIKit.MUTED)
+		row_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		texts.add_child(row_desc)
 		var sell_price := DB.item_sell_price(int(view["rarity"]))
 		var sell_btn := UIKit.button("ПРОДАТЬ +%d" % sell_price, 11, UIKit.MUTED, Vector2(102, 30))
 		sell_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER

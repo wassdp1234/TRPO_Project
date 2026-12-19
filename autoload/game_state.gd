@@ -310,9 +310,21 @@ func add_xp(raw_amount: float) -> void:
 		leveled = true
 	if leveled:
 		recalc_stats()
+		if character_allows_items() and has_legendary("crystal"):
+			add_gold(30.0)
+			message.emit("Озарение: +30 золота за новый уровень")
 	xp_changed.emit(xp, xp_need())
 	if leveled:
 		leveled_up.emit(level)
+
+
+## Есть ли в инвентаре легендарный (максимального ранга) предмет с данным id.
+func has_legendary(item_id: String) -> bool:
+	var top := DB.RARITY_NAMES.size() - 1
+	for it in items:
+		if str(it.get("id", "")) == item_id and int(it.get("rarity", 0)) >= top:
+			return true
+	return false
 
 
 func apply_upgrade(upgrade: Dictionary) -> void:

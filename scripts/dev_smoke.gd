@@ -16,6 +16,7 @@ func _ready() -> void:
 	_test_upgrades()
 	_test_upgrade_filters()
 	await _test_attacks()
+	await _test_legendaries_and_roles()
 	await _test_caravan()
 	await _test_shop()
 	_test_meta()
@@ -268,6 +269,174 @@ func _test_attacks() -> void:
 	hero._check_perfect_dodge()
 	_check(float(hero.get("perfect_t")) > 0.0, "Рывок сквозь вражеский снаряд включает идеальный рывок")
 	_check(float(hero.hp) > hp_before_dodge and float(hero.skill_cd) < 3.0, "Идеальный рывок лечит и ускоряет перезарядку умения")
+	game.queue_free()
+	GameState.abandon_run()
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+
+func _set_items(arr: Array) -> void:
+	GameState.items.clear()
+	for it in arr:
+		GameState.items.append({"id": str(it[0]), "rarity": int(it[1])})
+	GameState.recalc_stats()
+
+
+func _test_legendaries_and_roles() -> void:
+	print("-- Легендарные предметы и новые роли врагов --")
+	# --- Сердце, Панцирь, Клык хищника ---
+	GameState.start_run("knight")
+	GameState.start_location(0)
+	_set_items([["heart", 3], ["shell", 3], ["fang2", 3]])
+	var game: Node = load("res://scenes/game.tscn").instantiate()
+	add_child(game)
+	await get_tree().create_timer(0.8).timeout
+	var hero = game.player
+	var near_brute: Node = game.spawn_enemy("brute", hero.global_position + Vector2(100, 0), {})
+	await get_tree().create_timer(0.05).timeout
+	hero.invuln = 0.0
+	hero.take_damage(20.0)
+	_check(float(near_brute.hp) < float(near_brute.max_hp) or not bool(near_brute.alive), "Легендарный «Панцирь» отражает урон по врагам вокруг")
+	hero.hp = 1.0
+	hero.invuln = 0.0
+	hero.take_damage(999.0)
+	_check(float(hero.hp) > float(hero.max_hp) * 0.45 and hero.alive, "Легендарное «Второе сердце» спасает от смертельного удара")
+	_check(not bool(hero.get("second_wind_ready")), "Второе сердце срабатывает один раз за локацию")
+	hero.hp = hero.max_hp * 0.5
+	hero.skill_cd = 5.0
+	var weak_slime: Node = game.spawn_enemy("slime", hero.global_position + Vector2(60, 0), {})
+	await get_tree().create_timer(0.05).timeout
+	var hp_before_kill: float = float(hero.hp)
+	weak_slime.take_damage(9999.0)
+	_check(float(hero.hp) > hp_before_kill and float(hero.skill_cd) < 5.0, "Легендарный «Клык хищника» лечит и ускоряет умение за убийство")
+	game.queue_free()
+	GameState.abandon_run()
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	# --- Глаз ястреба и Клык (метка + кровотечение) ---
+	GameState.start_run("ranger")
+	GameState.start_location(0)
+	_set_items([["eye", 3], ["fang", 3]])
+	game = load("res://scenes/game.tscn").instantiate()
+	add_child(game)
+	await get_tree().create_timer(0.8).timeout
+	hero = game.player
+	var dummy: Node = game.spawn_enemy("brute", hero.global_position + Vector2(130, 0), {})
+	await get_tree().create_timer(0.05).timeout
+	dummy.take_damage(10.0, true, Vector2.RIGHT)
+	_check(float(dummy.get("marked_t")) > 0.0, "Легендарный «Глаз ястреба» метит цель критом")
+	_check(float(dummy.get("bleed_t")) > 0.0, "Легендарный «Клык» вызывает кровотечение")
+	var hp1: float = float(dummy.hp)
+	dummy.take_damage(10.0, false, Vector2.RIGHT)
+	_check(hp1 - float(dummy.hp) >= 12.0, "Метка смерти усиливает последующий урон (%.1f)" % (hp1 - float(dummy.hp)))
+	await get_tree().create_timer(0.35).timeout
+	_check(float(dummy.hp) < hp1 - 13.0, "Кровотечение продолжает наносить урон во времени")
+	game.queue_free()
+	GameState.abandon_run()
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	# --- Призма, Золотой телец, Перо ветра, Чёрная дыра ---
+	GameState.start_run("knight")
+	GameState.start_location(0)
+	_set_items([["prism", 3], ["idol", 3], ["feather", 3], ["magnet", 3]])
+	game = load("res://scenes/game.tscn").instantiate()
+	add_child(game)
+	await get_tree().create_timer(0.8).timeout
+	hero = game.player
+	var p_a: Node = game.spawn_enemy("brute", hero.global_position + Vector2(150, 0), {})
+	var p_b: Node = game.spawn_enemy("brute", p_a.global_position + Vector2(0, 70), {})
+	await get_tree().create_timer(0.05).timeout
+	game.spawn_projectile({"pos": hero.global_position + Vector2(60, 0), "dir": Vector2.RIGHT, "team": "player", "damage": 20.0, "crit": true, "speed": 800.0, "radius": 8.0, "pierce": 0, "ttl": 0.6})
+	await get_tree().create_timer(0.35).timeout
+	_check(float(p_b.hp) < float(p_b.max_hp) or not bool(p_b.alive), "Легендарная «Призма»: крит задевает соседнего врага")
+	var xp_before_idol: int = GameState.total_xp
+	game.spawn_pickup({"type": "gold", "pos": hero.global_position, "value": 6.0})
+	await get_tree().create_timer(0.35).timeout
+	_check(GameState.total_xp >= xp_before_idol + 6, "Легендарный «Золотой телец» превращает золото в опыт")
+	var dash_brute: Node = game.spawn_enemy("brute", hero.global_position + Vector2(70, 0), {})
+	await get_tree().create_timer(0.05).timeout
+	hero._legendary_dash_burst()
+	await get_tree().create_timer(0.05).timeout
+	_check(float(dash_brute.hp) < float(dash_brute.max_hp) or not bool(dash_brute.alive), "Легендарное «Перо ветра»: рывок бьёт врагов вокруг")
+	game.spawn_pickup({"type": "gold", "pos": hero.global_position + Vector2(430, 0), "value": 5.0})
+	await get_tree().create_timer(0.1).timeout
+	var far_pickup: Node = null
+	if game.pickups_root.get_child_count() > 0:
+		far_pickup = game.pickups_root.get_child(game.pickups_root.get_child_count() - 1)
+	var pulled: int = game.vacuum_pickups(hero.global_position, 650.0)
+	_check(pulled >= 1 and far_pickup != null and bool(far_pickup.get("vacuum")), "Легендарный магнит «Чёрная дыра» притягивает пикапы с расстояния")
+	game.queue_free()
+	GameState.abandon_run()
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	# --- Амулет крови, Оберег, Перчатка ярости ---
+	GameState.start_run("ranger")
+	GameState.start_location(0)
+	_set_items([["amulet", 3], ["charm", 3], ["glove", 3]])
+	game = load("res://scenes/game.tscn").instantiate()
+	add_child(game)
+	await get_tree().create_timer(0.8).timeout
+	hero = game.player
+	hero.hp = hero.max_hp - 5.0
+	hero.heal(60.0)
+	var expected_shield := minf(hero.max_hp * 0.4, 55.0)
+	_check(float(hero.get("shield")) >= expected_shield - 0.5, "Легендарный «Щит крови»: избыток лечения становится щитом (%.1f)" % float(hero.get("shield")))
+	var hp_before_shield: float = float(hero.hp)
+	hero.invuln = 0.0
+	hero.take_damage(20.0)
+	_check(absf(float(hero.hp) - hp_before_shield) < 0.01 and float(hero.get("shield")) < expected_shield, "Щит крови поглощает урон вместо здоровья")
+	hero.skill_cd = 0.0
+	hero._use_skill()
+	_check(float(hero.skill_cd) <= float(hero.get("skill_cd_max")) * 0.75 + 0.01, "Легендарный «Оберег» сокращает перезарядку умения на 25%")
+	hero.force_attack = true
+	for i in 4:
+		hero.attack_cd = 0.0
+		hero._attack()
+	hero.force_attack = false
+	await get_tree().process_frame
+	var crit_shots := 0
+	for node in game.projectiles_root.get_children():
+		if is_instance_valid(node) and str(node.get("team")) == "player" and bool(node.get("crit")):
+			crit_shots += 1
+	_check(crit_shots >= 3, "Легендарная «Перчатка ярости»: 4-я атака — гарантированные криты (%d)" % crit_shots)
+	game.queue_free()
+	GameState.abandon_run()
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	# --- Новые роли врагов: Фалангит, Шаман, Мортирщик ---
+	GameState.start_run("knight")
+	GameState.start_location(0)
+	_set_items([])
+	game = load("res://scenes/game.tscn").instantiate()
+	add_child(game)
+	await get_tree().create_timer(0.8).timeout
+	hero = game.player
+	_check(DB.ENEMIES.has("bulwark") and DB.ENEMIES.has("shaman") and DB.ENEMIES.has("mortar"), "В базе есть новые враги: Фалангит, Шаман и Мортирщик")
+	var bulwark: Node = game.spawn_enemy("bulwark", hero.global_position + Vector2(150, 0), {})
+	await get_tree().create_timer(0.15).timeout
+	var hp_start: float = float(bulwark.hp)
+	bulwark.take_damage(50.0, false, Vector2.RIGHT)
+	var front_loss := hp_start - float(bulwark.hp)
+	hp_start = float(bulwark.hp)
+	bulwark.take_damage(50.0, false, Vector2.UP)
+	var flank_loss := hp_start - float(bulwark.hp)
+	_check(front_loss < flank_loss * 0.5 and flank_loss >= 40.0, "Фалангит блокирует удар спереди, но уязвим с фланга (%.0f против %.0f)" % [front_loss, flank_loss])
+	var ally: Node = game.spawn_enemy("brute", hero.global_position + Vector2(260, 60), {})
+	ally.take_damage(40.0, false, Vector2.ZERO)
+	var ally_hp_before: float = float(ally.hp)
+	var shaman: Node = game.spawn_enemy("shaman", ally.global_position + Vector2(60, 0), {})
+	shaman.set("heal_cd", 0.0)
+	await get_tree().create_timer(0.25).timeout
+	_check(float(ally.hp) > ally_hp_before, "Шаман лечит раненого союзника")
+	var fx_before: int = game.fx_root.get_child_count()
+	var mortar: Node = game.spawn_enemy("mortar", hero.global_position + Vector2(300, 0), {})
+	mortar.set("mortar_cd", 0.0)
+	await get_tree().create_timer(0.25).timeout
+	_check(game.fx_root.get_child_count() > fx_before, "Мортирщик создаёт телеграф-мину под героем")
 	game.queue_free()
 	GameState.abandon_run()
 	await get_tree().process_frame

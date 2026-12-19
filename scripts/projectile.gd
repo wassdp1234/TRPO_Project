@@ -93,6 +93,10 @@ func _on_body_entered(body: Node) -> void:
 		body.take_damage(damage, crit, vel.normalized())
 		if game != null and is_instance_valid(game):
 			game.spawn_impact(global_position, color)
+			# «Раскол» (легендарная призма): крит задевает врагов рядом с целью.
+			if crit and GameState.has_legendary("prism") and game.has_method("damage_enemies_in_radius"):
+				game.damage_enemies_in_radius(global_position, 90.0, damage * 0.35, id)
+				game.spawn_burst(global_position, color, 6, 190.0, 0.7, 0.3, Vector2.ZERO)
 			if splash_radius > 0.0:
 				game.spawn_blast(global_position, splash_radius, color, 0.32)
 				if game.has_method("damage_enemies_in_radius"):

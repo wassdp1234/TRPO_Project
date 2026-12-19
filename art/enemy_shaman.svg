@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="robe" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3f6f5c"/>
+      <stop offset="1" stop-color="#1b322c"/>
+    </linearGradient>
+  </defs>
+  <ellipse cx="32" cy="59" rx="16" ry="4" fill="#000" opacity="0.35"/>
+  <path d="M32 30 L47 59 L17 59 Z" fill="url(#robe)" stroke="#0e1c18" stroke-width="2.4" stroke-linejoin="round"/>
+  <path d="M32 8 Q44 18 42 36 Q32 42 22 36 Q20 18 32 8 Z" fill="#2c4a40" stroke="#0e1c18" stroke-width="2.4"/>
+  <path d="M25 25 Q32 22 39 25 L37 30 Q32 33 27 30 Z" fill="#0b1412"/>
+  <circle cx="28" cy="28" r="2.2" fill="#8cff9a"/>
+  <circle cx="36" cy="28" r="2.2" fill="#8cff9a"/>
+  <path d="M44 22 L52 10" stroke="#5a4028" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="53" cy="9" r="6" fill="#7cff9a" opacity="0.35"/>
+  <circle cx="53" cy="9" r="3.2" fill="#c8ffd2"/>
+  <path d="M28 44 h8 M32 40 v12" stroke="#8cff9a" stroke-width="2" stroke-linecap="round" opacity="0.75"/>
+  <circle cx="22" cy="48" r="2" fill="#8cff9a" opacity="0.6"/>
+  <circle cx="42" cy="50" r="1.6" fill="#8cff9a" opacity="0.5"/>
+</svg>

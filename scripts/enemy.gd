@@ -56,6 +56,23 @@ var no_split := false
 var elite_mod := ""
 var altar_owner := 0
 var gatekeeper := false
+## Особые роли: щит Фалангита, лечение Шамана, миномёт Мортирщика; статусы от легендарок.
+var shield_arc_deg := 0.0
+var shield_chip := 0.2
+var facing := Vector2.LEFT
+var heal_every := 0.0
+var heal_radius := 240.0
+var heal_amount := 22.0
+var heal_cd := 0.0
+var mortar := false
+var mortar_every := 3.4
+var mortar_radius := 78.0
+var mortar_damage := 16.0
+var mortar_range := 540.0
+var mortar_cd := 0.0
+var bleed_t := 0.0
+var bleed_dps := 0.0
+var marked_t := 0.0
 
 var sprite: Sprite2D
 var collision: CollisionShape2D
@@ -104,6 +121,16 @@ func setup(cfg: Dictionary, game_ref: Node) -> void:
 	elite_mod = str(config.get("elite_mod", ""))
 	altar_owner = int(config.get("altar_owner", 0))
 	gatekeeper = bool(config.get("gatekeeper", false))
+	shield_arc_deg = float(config.get("shield_arc_deg", 0.0))
+	shield_chip = float(config.get("shield_chip", 0.2))
+	heal_every = float(config.get("heal_every", 0.0))
+	heal_radius = float(config.get("heal_radius", 240.0))
+	heal_amount = float(config.get("heal_amount", 22.0))
+	mortar = bool(config.get("mortar", false))
+	mortar_every = float(config.get("mortar_every", 3.4))
+	mortar_radius = float(config.get("mortar_radius", 78.0))
+	mortar_damage = float(config.get("mortar_damage", 16.0))
+	mortar_range = float(config.get("mortar_range", 540.0))
 
 	# Элитные модификаторы (встречаются у лидеров отрядов).
 	if elite_mod != "" and DB.ELITE_MODS.has(elite_mod):
@@ -125,6 +152,8 @@ func setup(cfg: Dictionary, game_ref: Node) -> void:
 	touch_cd = randf_range(0.1, 0.5)
 	dash_cd = dash_every * randf_range(0.35, 0.8) if dash_every > 0.0 else 0.0
 	slam_cd = slam_every * randf_range(0.3, 0.75) if slam_every > 0.0 else 0.0
+	heal_cd = heal_every * randf_range(0.5, 0.9) if heal_every > 0.0 else 0.0
+	mortar_cd = mortar_every * randf_range(0.4, 0.8) if mortar else 0.0
 
 	var tex_path := str(config.get("sprite", "res://art/enemy_slime.svg"))
 	if ResourceLoader.exists(tex_path):
@@ -153,11 +182,37 @@ func _draw() -> void:
 	draw_set_transform(Vector2(0, radius * 0.9), 0.0, Vector2(1.0, 0.42))
 	draw_circle(Vector2.ZERO, radius + 4.0, Color(0, 0, 0, 0.3))
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	# Щит Фалангита: стальная дуга со стороны взгляда.
+	if shield_arc_deg > 0.0:
+		var half := deg_to_rad(shield_arc_deg) * 0.5
+		var a0 := facing.angle() - half
+		var a1 := facing.angle() + half
+		draw_arc(Vector2.ZERO, radius + 13.0, a0, a1, 20, Color(0.1, 0.14, 0.2, 0.85), 8.0, true)
+		draw_arc(Vector2.ZERO, radius + 13.0, a0, a1, 20, Color(0.72, 0.84, 1.0, 0.9), 4.0, true)
+		draw_arc(Vector2.ZERO, radius + 13.0, a0 + 0.12, a1 - 0.12, 14, Color(1, 1, 1, 0.5), 1.6, true)
+	if marked_t > 0.0:
+		var pulse := 0.5 + 0.5 * sin(bob_t * 6.0)
+		draw_arc(Vector2.ZERO, radius + 21.0 + pulse * 3.0, -PI * 0.5, PI * 1.5, 28, Color(1.0, 0.32, 0.32, 0.75), 2.5, true)
+		draw_line(Vector2(0, -radius - 21.0), Vector2(0, -radius - 13.0), Color(1.0, 0.4, 0.36, 0.9), 3.0, true)
+	if bleed_t > 0.0:
+		draw_circle(Vector2(radius * 0.4, radius * 0.6), 3.0, Color(0.85, 0.12, 0.16, 0.8))
 
 
 func _physics_process(delta: float) -> void:
 	if not alive or game == null:
 		return
+	# Кровотечение (легендарный «Клык») и таймер метки смерти.
+	if marked_t > 0.0:
+		marked_t = maxf(0.0, marked_t - delta)
+	if bleed_t > 0.0:
+		var tick := minf(delta, bleed_t)
+		bleed_t -= delta
+		var dot := bleed_dps * tick
+		hp -= dot
+		GameState.total_damage += dot
+		if hp <= 0.0:
+			_die()
+			return
 	if float(game.get("freeze_t")) > 0.0:
 		return
 	var player = game.player
@@ -167,6 +222,15 @@ func _physics_process(delta: float) -> void:
 	flash = maxf(0.0, flash - delta)
 	touch_cd = maxf(0.0, touch_cd - delta)
 	bob_t += delta * 5.0
+
+	# Шаман лечит раненых союзников рядом.
+	if heal_every > 0.0:
+		heal_cd -= delta
+		if heal_cd <= 0.0:
+			if _heal_allies():
+				heal_cd = heal_every
+			else:
+				heal_cd = 0.5
 
 	var to_player: Vector2 = player.global_position - global_position
 	var dist := to_player.length()
@@ -182,7 +246,7 @@ func _physics_process(delta: float) -> void:
 		dash_time -= delta
 		velocity = dash_dir * speed * dash_speed_mult
 		move_and_slide()
-		_clamp_and_visual(dir)
+		_clamp_and_visual(dir, delta)
 		return
 	elif dash_every > 0.0 and dist < dash_range and dist > 70.0:
 		dash_cd -= delta
@@ -191,7 +255,7 @@ func _physics_process(delta: float) -> void:
 			dash_windup = 0.34
 			velocity = Vector2.ZERO
 			move_and_slide()
-			_clamp_and_visual(dir)
+			_clamp_and_visual(dir, delta)
 			return
 
 	# --- Площадной удар Громилы / Клятвоносца ---
@@ -199,7 +263,7 @@ func _physics_process(delta: float) -> void:
 		slam_windup -= delta
 		velocity = Vector2.ZERO
 		move_and_slide()
-		_clamp_and_visual(dir)
+		_clamp_and_visual(dir, delta)
 		return
 	if slam_every > 0.0 and dist < 175.0:
 		slam_cd -= delta
@@ -209,7 +273,7 @@ func _physics_process(delta: float) -> void:
 			game.spawn_telegraph(global_position, slam_radius, slam_damage, 0.72, Color(1.0, 0.5, 0.3))
 			velocity = Vector2.ZERO
 			move_and_slide()
-			_clamp_and_visual(dir)
+			_clamp_and_visual(dir, delta)
 			return
 
 	var move_dir := dir
@@ -218,9 +282,21 @@ func _physics_process(delta: float) -> void:
 			move_dir = -dir
 		elif dist < keep_distance:
 			move_dir = dir.rotated(PI * 0.5) * strafe_sign * 0.55
-		shot_cd -= delta
-		if shot_cd <= 0.0 and dist < 520.0:
-			_shoot(player, dir)
+		if mortar:
+			# Мортирщик не стреляет прямой наводкой — накрывает героя телеграфом-миной.
+			mortar_cd -= delta
+			if mortar_cd <= 0.0 and dist < mortar_range:
+				mortar_cd = mortar_every
+				var lead := Vector2.ZERO
+				if player is CharacterBody2D:
+					lead = player.velocity * 0.22
+				var target_pos: Vector2 = player.global_position + lead + Vector2(randf_range(-24.0, 24.0), randf_range(-24.0, 24.0))
+				game.spawn_telegraph(target_pos, mortar_radius, mortar_damage, 0.95, Color(1.0, 0.55, 0.25))
+				Audio.sfx("shoot", -15.0, 0.55, 0.08)
+		else:
+			shot_cd -= delta
+			if shot_cd <= 0.0 and dist < 520.0:
+				_shoot(player, dir)
 	else:
 		if dist < radius + 30.0:
 			move_dir = dir.rotated(PI * 0.5) * strafe_sign * 0.4
@@ -230,10 +306,16 @@ func _physics_process(delta: float) -> void:
 
 	velocity = move_dir * speed
 	move_and_slide()
-	_clamp_and_visual(dir)
+	_clamp_and_visual(dir, delta)
 
 
-func _clamp_and_visual(dir: Vector2) -> void:
+func _clamp_and_visual(dir: Vector2, delta: float = 0.016) -> void:
+	# Фалангит медленно поворачивает щит к игроку — его можно обойти или обстрелять с фланга.
+	if shield_arc_deg > 0.0:
+		var ang := facing.angle_to(dir)
+		facing = facing.rotated(clampf(ang, -1.5 * delta, 1.5 * delta))
+	else:
+		facing = dir
 	if game.has_method("clamp_to_level"):
 		global_position = game.clamp_to_level(global_position, maxf(8.0, radius * 0.35))
 	else:
@@ -251,6 +333,47 @@ func _clamp_and_visual(dir: Vector2) -> void:
 	else:
 		sprite.modulate = config.get("tint", Color(1, 1, 1)) if config.has("tint") else Color(1, 1, 1)
 	$Bar.queue_redraw()
+
+
+func apply_bleed(dps: float, duration: float) -> void:
+	bleed_dps = maxf(bleed_dps, dps)
+	bleed_t = maxf(bleed_t, duration)
+
+
+func apply_mark(duration: float) -> void:
+	marked_t = maxf(marked_t, duration)
+
+
+func _is_blocked_from(dir: Vector2) -> bool:
+	if shield_arc_deg <= 0.0 or dir.length_squared() < 0.01 or facing.length_squared() < 0.01:
+		return false
+	var half := deg_to_rad(shield_arc_deg) * 0.5
+	return dir.normalized().dot(facing) < -cos(half)
+
+
+func _heal_allies() -> bool:
+	var healed_any := false
+	for node in get_tree().get_nodes_in_group("enemies"):
+		if node == self or not is_instance_valid(node):
+			continue
+		if node.is_in_group("boss") or bool(node.get("alive") == false):
+			continue
+		if not ("hp" in node) or not ("max_hp" in node):
+			continue
+		if float(node.hp) >= float(node.max_hp) - 0.01:
+			continue
+		if global_position.distance_to(node.global_position) > heal_radius:
+			continue
+		node.hp = minf(float(node.max_hp), float(node.hp) + heal_amount)
+		if game != null and is_instance_valid(game) and game.has_method("spawn_burst"):
+			game.spawn_burst(node.global_position, Color(0.5, 1.0, 0.65), 8, 150.0, 0.8, 0.45, Vector2(0, -80))
+			game.spawn_damage_number(node.global_position + Vector2(0, -radius - 24.0), "+%d" % int(round(heal_amount)), Color(0.55, 1.0, 0.65), 14)
+		healed_any = true
+	if healed_any:
+		if game != null and is_instance_valid(game) and game.has_method("spawn_burst"):
+			game.spawn_burst(global_position, Color(0.55, 1.0, 0.7), 10, 140.0, 0.8, 0.5, Vector2(0, -70))
+		Audio.sfx("pickup", -14.0, 1.5, 0.04)
+	return healed_any
 
 
 func _shoot(_player: Node2D, dir: Vector2) -> void:
@@ -293,20 +416,37 @@ func _play_squash(strength: float) -> void:
 	squash_tween.tween_property(sprite, "scale", Vector2(display_scale, display_scale), 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
-func take_damage(amount: float, crit: bool = false, _dir: Vector2 = Vector2.ZERO) -> void:
+func take_damage(amount: float, crit: bool = false, dir: Vector2 = Vector2.ZERO) -> void:
 	if not alive:
 		return
-	hp -= amount
-	GameState.total_damage += amount
+	var final_amount := amount
+	var final_crit := crit
+	# Метка смерти (легендарный «Глаз ястреба»): помеченная цель получает +25% урона.
+	if marked_t > 0.0:
+		final_amount *= 1.25
+	# Щит Фалангита: удар спереди почти гасится, с фланга и тыла проходит полностью.
+	if _is_blocked_from(dir):
+		final_amount *= shield_chip
+		final_crit = false
+		if game != null and is_instance_valid(game):
+			game.spawn_damage_number(global_position + Vector2(randf_range(-8.0, 8.0), -radius - 20.0), "БЛОК", Color(0.62, 0.86, 1.0), 14)
+			game.spawn_burst(global_position + facing * (radius + 8.0), Color(0.65, 0.85, 1.0), 5, 180.0, 0.55, 0.25, Vector2(0, 120))
+			Audio.sfx("click", -11.0, 1.3, 0.02)
+	else:
+		# Кровопийца (легендарный «Клык»): атаки вызывают кровотечение.
+		if GameState.has_legendary("fang"):
+			apply_bleed(6.0, 3.0)
+	hp -= final_amount
+	GameState.total_damage += final_amount
 	flash = 0.09
-	_play_squash(0.22 if crit else 0.13)
+	_play_squash(0.22 if final_crit else 0.13)
 	if game != null:
 		var offset := Vector2(randf_range(-8, 8), -radius - 16.0 + randf_range(-4, 4))
-		var color := Color(1.0, 0.9, 0.4) if crit else Color(1.0, 0.95, 0.9)
-		game.spawn_damage_number(global_position + offset, "%d" % int(round(amount)), color, 22 if crit else 16, crit)
-		game.spawn_burst(global_position, Color(1.0, 0.82, 0.38) if crit else Color(1.0, 0.9, 0.75), 5 if crit else 3, 150.0, 0.55, 0.28, Vector2(0, 140))
-		game.hitstop(0.04 if crit else 0.016)
-		if crit:
+		var color := Color(1.0, 0.9, 0.4) if final_crit else Color(1.0, 0.95, 0.9)
+		game.spawn_damage_number(global_position + offset, "%d" % int(round(final_amount)), color, 22 if final_crit else 16, final_crit)
+		game.spawn_burst(global_position, Color(1.0, 0.82, 0.38) if final_crit else Color(1.0, 0.9, 0.75), 5 if final_crit else 3, 150.0, 0.55, 0.28, Vector2(0, 140))
+		game.hitstop(0.04 if final_crit else 0.016)
+		if final_crit:
 			game.camera_kick(0.014)
 		Audio.sfx("hit", -13.0, randf_range(0.9, 1.15), 0.03)
 		var player = game.player
@@ -314,6 +454,9 @@ func take_damage(amount: float, crit: bool = false, _dir: Vector2 = Vector2.ZERO
 			var lifesteal := float(player.stats.get("lifesteal", 0.0))
 			if lifesteal > 0.0:
 				player.heal(lifesteal)
+	# Криты «Глаза ястреба» метят выжившую цель.
+	if final_crit and hp > 0.0 and GameState.has_legendary("eye"):
+		apply_mark(4.0)
 	$Bar.queue_redraw()
 	if hp <= 0.0:
 		_die()

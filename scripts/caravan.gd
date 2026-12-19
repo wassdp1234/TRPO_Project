@@ -14,6 +14,9 @@ var shot_cd := 1.2
 var fire_range := 660.0
 var alive := true
 var flash := 0.0
+var bleed_t := 0.0
+var bleed_dps := 0.0
+var marked_t := 0.0
 var muzzle_t := 0.0
 var bob_t := 0.0
 var aim_dir := Vector2.LEFT
@@ -81,6 +84,16 @@ func is_targetable() -> bool:
 func _physics_process(delta: float) -> void:
 	if not alive or game == null:
 		return
+	if marked_t > 0.0:
+		marked_t = maxf(0.0, marked_t - delta)
+	if bleed_t > 0.0:
+		var tick := minf(delta, bleed_t)
+		bleed_t -= delta
+		hp -= bleed_dps * tick
+		GameState.total_damage += bleed_dps * tick
+		if hp <= 0.0:
+			_die()
+			return
 	if float(game.get("freeze_t")) > 0.0:
 		return
 
@@ -153,9 +166,17 @@ func _fire_volley(player: Node2D) -> void:
 func take_damage(amount: float, crit: bool = false, _dir: Vector2 = Vector2.ZERO) -> void:
 	if not alive:
 		return
-	hp -= amount
-	GameState.total_damage += amount
+	var final_amount := amount
+	if marked_t > 0.0:
+		final_amount *= 1.25
+	if GameState.has_legendary("fang"):
+		bleed_dps = maxf(bleed_dps, 6.0)
+		bleed_t = maxf(bleed_t, 3.0)
+	hp -= final_amount
+	GameState.total_damage += final_amount
 	flash = 0.09
+	if crit and hp > 0.0 and GameState.has_legendary("eye"):
+		marked_t = 4.0
 	if game != null:
 		game.spawn_burst(global_position, Color(1.0, 0.85, 0.5), 4, 150.0, 0.6, 0.28, Vector2(0, 120))
 		game.hitstop(0.015)

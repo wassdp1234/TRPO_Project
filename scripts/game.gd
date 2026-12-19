@@ -17,6 +17,7 @@ const CAMPFIRE_SCRIPT := preload("res://scripts/campfire.gd")
 const POI_SCRIPT := preload("res://scripts/poi.gd")
 const CRATE_SCRIPT := preload("res://scripts/crate.gd")
 const LIGHT_SCRIPT := preload("res://scripts/light_flicker.gd")
+const FOG_SCRIPT := preload("res://scripts/fog_layer.gd")
 
 const DEFAULT_WORLD := Vector2(10000, 3800)
 const DEFAULT_CORRIDOR := 560.0
@@ -119,6 +120,7 @@ func _ready() -> void:
 	_spawn_player()
 	_setup_caravans()
 	_spawn_ash()
+	_build_fog_layer()
 
 	hud = HUD_SCENE.instantiate()
 	add_child(hud)
@@ -847,6 +849,17 @@ func _build_caravan_route() -> PackedVector2Array:
 	for i in range(forward.size() - 2, 0, -1):
 		points.append(forward[i])
 	return points
+
+
+## Слой туманных и теневых пятен с параллаксом (рисуется поверх мира, под HUD).
+func _build_fog_layer() -> void:
+	var layer := CanvasLayer.new()
+	layer.name = "FogLayer"
+	layer.layer = 1
+	add_child(layer)
+	var fog: Control = FOG_SCRIPT.new()
+	layer.add_child(fog)
+	fog.setup(self, location.get("palette", {}))
 
 
 func _make_weather(amount: int, lifetime: float, dir: Vector2, spread: float, gravity: Vector2, vmin: float, vmax: float, smin: float, smax: float, color: Color, extents: Vector2) -> CPUParticles2D:
@@ -1721,6 +1734,28 @@ func on_enemy_killed(enemy: Node) -> void:
 		var owner_id := int(enemy.get("altar_owner"))
 		if owner_id != 0:
 			_on_wave_enemy_killed(owner_id)
+	# «Жажда охоты» (легендарный «Клык хищника»): убийство лечит и ускоряет умение.
+	if GameState.has_legendary("fang2") and player != null and is_instance_valid(player) and player.alive:
+		player.heal(player.max_hp * 0.04)
+		player.skill_cd = maxf(0.0, float(player.skill_cd) - 1.0)
+
+
+## «Чёрная дыра» (легендарный магнит): притягивает все пикапы в радиусе к герою.
+func vacuum_pickups(center: Vector2, radius: float) -> int:
+	if pickups_root == null or player == null or not is_instance_valid(player):
+		return 0
+	var count := 0
+	for node in pickups_root.get_children():
+		if not is_instance_valid(node) or bool(node.get("collected")):
+			continue
+		if node.global_position.distance_to(center) <= radius and node.has_method("vacuum_to"):
+			node.vacuum_to(player)
+			count += 1
+	if count > 0:
+		spawn_blast(center, 110.0, Color(0.55, 0.72, 1.0), 0.4)
+		spawn_burst(center, Color(0.6, 0.78, 1.0), 12, 210.0, 0.8, 0.45, Vector2.ZERO)
+		Audio.sfx("coin", -12.0, 0.9, 0.05)
+	return count
 
 
 func on_player_hurt() -> void:
@@ -1752,6 +1787,9 @@ func collect_pickup(pickup: Node) -> void:
 			Audio.sfx("pickup", -12.0, 1.0, 0.1)
 		"gold":
 			GameState.add_gold(float(pickup.value))
+			# «Золотой телец» (легендарный идол): золото дополнительно даёт столько же опыта.
+			if GameState.has_legendary("idol"):
+				GameState.add_xp(float(pickup.value))
 			Audio.sfx("coin", -9.0)
 		"heal":
 			if player != null and is_instance_valid(player):

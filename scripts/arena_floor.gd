@@ -13,6 +13,43 @@ var route_length := 0.0
 var patches: Array[Dictionary] = []
 var motes: Array[Vector3] = []
 
+## Шейдер поверхности земли: органичный шум, пятна и тонкие трещины поверх долины.
+const TERRAIN_SHADER := """
+shader_type canvas_item;
+uniform vec2 world_size = vec2(10000.0, 3800.0);
+uniform float strength : hint_range(0.0, 0.4) = 0.2;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float noise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	vec2 u = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+float fbm(vec2 p) {
+	float v = 0.0;
+	float a = 0.5;
+	for (int i = 0; i < 4; i++) {
+		v += a * noise(p);
+		p = p * 2.03 + 11.7;
+		a *= 0.5;
+	}
+	return v;
+}
+void fragment() {
+	vec2 wp = UV * world_size;
+	float n1 = fbm(wp * 0.0045);
+	float n2 = fbm(wp * 0.018 + 7.0);
+	float n3 = fbm(wp * 0.075 + 31.0);
+	float shade = (n1 - 0.5) * 1.1 + (n2 - 0.5) * 0.7 + (n3 - 0.5) * 0.35;
+	vec3 col = mix(vec3(0.03, 0.02, 0.025), vec3(1.0, 0.95, 0.86), smoothstep(-0.05, 0.25, shade));
+	float crack = abs(n2 - 0.5);
+	float crack_line = smoothstep(0.012, 0.0, crack) * smoothstep(0.45, 0.7, n1);
+	col = mix(col, vec3(0.02, 0.015, 0.02), crack_line * 0.8);
+	float alpha = abs(shade) * strength + crack_line * 0.16;
+	COLOR = vec4(col, clamp(alpha, 0.0, 0.4));
+}
+"""
+
 
 func setup(
 		size: Vector2,
@@ -40,7 +77,25 @@ func setup(
 		})
 	for i in 240:
 		motes.append(Vector3(rng.randf_range(0.0, world_size.x), rng.randf_range(0.0, world_size.y), rng.randf_range(1.0, 2.6)))
+	_ensure_terrain_overlay()
 	queue_redraw()
+
+
+func _ensure_terrain_overlay() -> void:
+	if has_node("TerrainOverlay"):
+		return
+	var rect := ColorRect.new()
+	rect.name = "TerrainOverlay"
+	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rect.position = Vector2.ZERO
+	rect.size = world_size
+	var mat := ShaderMaterial.new()
+	var sh := Shader.new()
+	sh.code = TERRAIN_SHADER
+	mat.shader = sh
+	mat.set_shader_parameter("world_size", world_size)
+	rect.material = mat
+	add_child(rect)
 
 
 func _prepare_route() -> void:
@@ -120,11 +175,11 @@ func _stroke_route(color: Color, width: float) -> void:
 func _draw_valley(floor_color: Color, alt: Color, accent: Color) -> void:
 	# Слои непрозрачные: стыки дороги и поляны сливаются в единую область.
 	var wild := floor_color.darkened(0.5)
-	var rim := wild.lerp(accent, 0.10)
-	var edge := wild.lerp(accent, 0.42)
+	var rim := wild.lerp(accent, 0.09)
+	var edge := wild.lerp(accent, 0.34)
 	var road_fill := floor_color.lightened(0.06)
-	var lane := road_fill.lerp(alt, 0.42)
-	var inner := road_fill.lightened(0.09)
+	var lane := road_fill.lerp(alt, 0.2)
+	var inner := road_fill.lightened(0.035)
 
 	_stroke_route(rim, corridor_half * 2.0 + 70.0)
 	for c in clearings:

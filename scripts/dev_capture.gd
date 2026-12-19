@@ -416,6 +416,9 @@ func _capture_shop() -> void:
 	get_tree().root.add_child(game)
 	await get_tree().create_timer(1.2).timeout
 	if is_instance_valid(game) and game.shop != null and is_instance_valid(game.shop):
+		# Для наглядного снимка гарантируем легендарный товар на витрине.
+		if game.shop.offers.size() > 0:
+			game.shop.offers[0] = {"item_id": "amulet", "rarity": 3, "price": 150, "bought": false}
 		game.open_shop(game.shop)
 		await get_tree().create_timer(0.45).timeout
 		await _shot("22_route_shop.png")

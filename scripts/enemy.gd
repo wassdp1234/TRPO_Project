@@ -37,6 +37,8 @@ var dash_cd := 0.0
 var dash_windup := 0.0
 var dash_time := 0.0
 var dash_dir := Vector2.RIGHT
+## Зафиксированное направление рывка (для телеграфа-дорожки и броска).
+var dash_aim := Vector2.RIGHT
 var slam_every := 0.0
 var slam_radius := 0.0
 var slam_damage := 0.0
@@ -76,10 +78,19 @@ var mortar_cd := 0.0
 var bleed_t := 0.0
 var bleed_dps := 0.0
 var marked_t := 0.0
+## Процедурная анимация: появление, замах/рывок/слэм, выпад/отдача, squash от удара.
+var spawn_pop_t := 0.0
+var anim_t := 0.0
+var anim_total := 0.16
+var anim_dir := Vector2.RIGHT
+var anim_push := 10.0
+var anim_spin := 0.0
+var anim_squash := 0.0
+var hit_squash_t := 0.0
+var hit_squash_strength := 0.0
 
 var sprite: Sprite2D
 var collision: CollisionShape2D
-var squash_tween: Tween
 
 
 func _ready() -> void:
@@ -182,9 +193,11 @@ func setup(cfg: Dictionary, game_ref: Node) -> void:
 	$Bar.elite = elite
 	$Bar.queue_redraw()
 
+	# Появление с пружинкой анимируется процедурно в _clamp_and_visual.
 	sprite.scale = Vector2(display_scale * 0.2, display_scale * 0.2)
-	var tween := create_tween()
-	tween.tween_property(sprite, "scale", Vector2(display_scale, display_scale), 0.24).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	spawn_pop_t = 0.24
+	anim_t = 0.0
+	hit_squash_t = 0.0
 	queue_redraw()
 
 
@@ -201,9 +214,24 @@ func _draw() -> void:
 		var half := deg_to_rad(shield_arc_deg) * 0.5
 		var a0 := facing.angle() - half
 		var a1 := facing.angle() + half
+		var sh_pulse := 0.5 + 0.5 * sin(bob_t * 4.0)
+		# Сектор прикрытия: подсказывает, откуда удар будет заблокирован.
+		var sector := PackedVector2Array([Vector2.ZERO])
+		for si in 13:
+			var sa := lerpf(a0, a1, float(si) / 12.0)
+			sector.append(Vector2.RIGHT.rotated(sa) * (radius + 13.0))
+		draw_colored_polygon(sector, Color(0.55, 0.75, 1.0, 0.07 + 0.04 * sh_pulse))
 		draw_arc(Vector2.ZERO, radius + 13.0, a0, a1, 20, Color(0.1, 0.14, 0.2, 0.85), 8.0, true)
 		draw_arc(Vector2.ZERO, radius + 13.0, a0, a1, 20, Color(0.72, 0.84, 1.0, 0.9), 4.0, true)
 		draw_arc(Vector2.ZERO, radius + 13.0, a0 + 0.12, a1 - 0.12, 14, Color(1, 1, 1, 0.5), 1.6, true)
+		draw_arc(Vector2.ZERO, radius + 20.0 + sh_pulse * 2.5, a0, a1, 20, Color(0.72, 0.86, 1.0, 0.22 + 0.2 * sh_pulse), 2.0, true)
+		# Гребень щита по центру взгляда.
+		var fa := facing.angle()
+		draw_colored_polygon(PackedVector2Array([
+			Vector2.RIGHT.rotated(fa - 0.16) * (radius + 5.0),
+			Vector2.RIGHT.rotated(fa) * (radius + 18.0),
+			Vector2.RIGHT.rotated(fa + 0.16) * (radius + 5.0),
+		]), Color(0.82, 0.93, 1.0, 0.8))
 	if marked_t > 0.0:
 		var pulse := 0.5 + 0.5 * sin(bob_t * 6.0)
 		draw_arc(Vector2.ZERO, radius + 21.0 + pulse * 3.0, -PI * 0.5, PI * 1.5, 28, Color(1.0, 0.32, 0.32, 0.75), 2.5, true)
@@ -241,6 +269,9 @@ func _physics_process(delta: float) -> void:
 
 	flash = maxf(0.0, flash - delta)
 	touch_cd = maxf(0.0, touch_cd - delta)
+	spawn_pop_t = maxf(0.0, spawn_pop_t - delta)
+	anim_t = maxf(0.0, anim_t - delta)
+	hit_squash_t = maxf(0.0, hit_squash_t - delta)
 	bob_t += delta * 5.0
 
 	# Шаман лечит раненых союзников рядом.
@@ -256,11 +287,11 @@ func _physics_process(delta: float) -> void:
 	var dist := to_player.length()
 	var dir := to_player.normalized() if dist > 1.0 else Vector2.RIGHT
 
-	# --- Рывок Бегуна ---
+	# --- Рывок Бегуна / Стражника врат ---
 	if dash_windup > 0.0:
 		dash_windup -= delta
 		if dash_windup <= 0.0:
-			dash_dir = dir
+			dash_dir = dash_aim
 			dash_time = 0.3
 	elif dash_time > 0.0:
 		dash_time -= delta
@@ -273,6 +304,11 @@ func _physics_process(delta: float) -> void:
 		if dash_cd <= 0.0:
 			dash_cd = dash_every
 			dash_windup = 0.34
+			dash_aim = dir
+			# Телеграф-дорожка: показывает, куда именно пойдёт рывок.
+			if game.has_method("spawn_line_telegraph"):
+				var lane := clampf(speed * dash_speed_mult * 0.30 + radius * 2.0, 90.0, 300.0)
+				game.spawn_line_telegraph(global_position, dash_aim, lane, radius * 2.2 + 10.0, 0.34, Color(1.0, 0.52, 0.32))
 			velocity = Vector2.ZERO
 			move_and_slide()
 			_clamp_and_visual(dir, delta)
@@ -290,7 +326,8 @@ func _physics_process(delta: float) -> void:
 		if slam_cd <= 0.0:
 			slam_cd = slam_every
 			slam_windup = 0.72
-			game.spawn_telegraph(global_position, slam_radius, slam_damage, 0.72, Color(1.0, 0.5, 0.3))
+			game.spawn_telegraph(global_position, slam_radius, slam_damage, 0.72, Color(1.0, 0.5, 0.3), "slam")
+			_play_attack_anim(Vector2.ZERO, 0.0, 0.0, 0.08, 0.2)
 			velocity = Vector2.ZERO
 			move_and_slide()
 			_clamp_and_visual(dir, delta)
@@ -311,7 +348,8 @@ func _physics_process(delta: float) -> void:
 				if player is CharacterBody2D:
 					lead = player.velocity * 0.22
 				var target_pos: Vector2 = player.global_position + lead + Vector2(randf_range(-24.0, 24.0), randf_range(-24.0, 24.0))
-				game.spawn_telegraph(target_pos, mortar_radius, mortar_damage, 0.95, Color(1.0, 0.55, 0.25))
+				game.spawn_telegraph(target_pos, mortar_radius, mortar_damage, 0.95, Color(1.0, 0.55, 0.25), "mine")
+				_play_attack_anim(-dir, 5.0, 0.0, 0.06, 0.2)
 				Audio.sfx("whistle", -9.0, 1.0, 0.04)
 		else:
 			shot_cd -= delta
@@ -323,6 +361,7 @@ func _physics_process(delta: float) -> void:
 			if touch_cd <= 0.0:
 				player.take_damage(damage)
 				touch_cd = 0.9
+				_play_attack_anim(dir, 11.0, 0.0, 0.05, 0.16)
 
 	velocity = move_dir * speed
 	move_and_slide()
@@ -342,9 +381,61 @@ func _clamp_and_visual(dir: Vector2, delta: float = 0.016) -> void:
 		var arena := Rect2(Vector2(40, 40), game.arena_size - Vector2(80, 80))
 		global_position = global_position.clamp(arena.position, arena.end)
 
-	if absf(dir.x) > 0.1:
-		sprite.flip_h = dir.x < 0.0
-	sprite.position.y = sin(bob_t) * 2.0
+	var face_dir := dir
+	if dash_windup > 0.0 or dash_time > 0.0:
+		face_dir = dash_aim
+	if absf(face_dir.x) > 0.1:
+		sprite.flip_h = face_dir.x < 0.0
+	# Базовые параметры процедурной анимации.
+	var off := Vector2(0, sin(bob_t) * 2.0)
+	var sx := 1.0
+	var sy := 1.0
+	var rot := 0.0
+	# Атака: выпад вперёд или отдача назад.
+	if anim_t > 0.0:
+		var ak := 1.0 - clampf(anim_t / maxf(0.01, anim_total), 0.0, 1.0)
+		var lunge := sin(ak * PI)
+		off += anim_dir * (anim_push * lunge)
+		if absf(anim_squash) > 0.001:
+			sx *= 1.0 + anim_squash * lunge
+			sy *= 1.0 - anim_squash * 0.7 * lunge
+		if absf(anim_spin) > 0.001:
+			rot += anim_spin * lunge * (1.0 if anim_dir.x >= 0.0 else -1.0)
+	# Замах рывка: поджаться, дрожать и смотреть в зафиксированном направлении.
+	if dash_windup > 0.0:
+		var wk := clampf(1.0 - dash_windup / 0.34, 0.0, 1.0)
+		sx *= 0.86 - 0.04 * wk
+		sy *= 1.10 + 0.05 * wk
+		off += Vector2(sin(bob_t * 7.0) * 2.5 * wk, 1.5)
+	# Сам рывок: вытянуться вдоль направления.
+	elif dash_time > 0.0:
+		sx *= 1.2
+		sy *= 0.86
+		rot += 0.12 * (1.0 if dash_aim.x >= 0.0 else -1.0)
+		off -= dash_aim * 5.0
+	# Замах площадного удара: приседание и дрожь, нарастающие к удару.
+	elif slam_windup > 0.0:
+		var sk := clampf(1.0 - slam_windup / 0.72, 0.0, 1.0)
+		sx *= 1.0 - 0.1 * sk
+		sy *= 1.0 + 0.12 * sk
+		off += Vector2(sin(bob_t * 8.0) * 2.5 * sk, 2.0 * sk)
+	# Реакция на попадание (squash-and-stretch).
+	if hit_squash_t > 0.0:
+		var hk := hit_squash_t / 0.16
+		var hs := sin(hk * PI) * hit_squash_strength * 1.7
+		sx *= 1.0 + hs
+		sy *= 1.0 - hs * 0.75
+	# Появление с пружинкой (ease out back).
+	var pop_mult := 1.0
+	if spawn_pop_t > 0.0:
+		var pk := 1.0 - clampf(spawn_pop_t / 0.24, 0.0, 1.0)
+		var c1 := 1.70158
+		var c3 := c1 + 1.0
+		var ease_back := 1.0 + c3 * pow(pk - 1.0, 3.0) + c1 * pow(pk - 1.0, 2.0)
+		pop_mult = 0.2 + 0.8 * ease_back
+	sprite.position = off
+	sprite.scale = Vector2(display_scale * sx * pop_mult, display_scale * sy * pop_mult)
+	sprite.rotation = lerpf(sprite.rotation, rot, 0.35)
 	if flash > 0.0:
 		sprite.modulate = Color(2.2, 2.2, 2.2)
 	elif dash_windup > 0.0 or slam_windup > 0.0:
@@ -393,13 +484,25 @@ func _heal_allies() -> bool:
 		if game != null and is_instance_valid(game) and game.has_method("spawn_burst"):
 			game.spawn_burst(global_position, Color(0.55, 1.0, 0.7), 10, 140.0, 0.8, 0.5, Vector2(0, -70))
 		Audio.sfx("heal", -10.0, 1.05, 0.04)
+		_play_attack_anim(Vector2.ZERO, 0.0, 0.0, 0.07, 0.26)
 	return healed_any
+
+
+func _play_attack_anim(dir: Vector2, push: float, spin: float = 0.0, squash: float = 0.0, duration: float = 0.16) -> void:
+	anim_dir = dir.normalized() if dir.length() > 0.001 else Vector2.RIGHT
+	anim_push = push
+	anim_spin = spin
+	anim_squash = squash
+	anim_total = maxf(0.05, duration)
+	anim_t = anim_total
 
 
 func _shoot(_player: Node2D, dir: Vector2) -> void:
 	shot_cd = shot_cooldown * randf_range(0.85, 1.25)
 	if game == null:
 		return
+	# Отдача от выстрела: существо покачивается назад от направления стрельбы.
+	_play_attack_anim(-dir, 5.0, 0.0, 0.04, 0.14)
 	shot_index += 1
 	if fan_every > 0 and shot_index % fan_every == 0:
 		for i in fan_count:
@@ -429,11 +532,8 @@ func _spawn_arrow(dir: Vector2, dmg: float, scale_r: float) -> void:
 func _play_squash(strength: float) -> void:
 	if sprite == null:
 		return
-	if squash_tween != null and squash_tween.is_valid():
-		squash_tween.kill()
-	sprite.scale = Vector2(display_scale * (1.0 + strength), display_scale * (1.0 - strength * 0.75))
-	squash_tween = create_tween()
-	squash_tween.tween_property(sprite, "scale", Vector2(display_scale, display_scale), 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	hit_squash_t = 0.16
+	hit_squash_strength = clampf(strength, 0.0, 0.35)
 
 
 func take_damage(amount: float, crit: bool = false, dir: Vector2 = Vector2.ZERO) -> void:

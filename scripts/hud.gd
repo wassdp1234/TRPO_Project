@@ -2,6 +2,8 @@ extends CanvasLayer
 ## Боевой HUD, экраны паузы/инвентаря, выбора улучшений, смерти и победы.
 
 const CROSSHAIR_SCRIPT := preload("res://scripts/crosshair.gd")
+const SKILL_ICON_SCRIPT := preload("res://scripts/skill_icon.gd")
+const MINIMAP_SCRIPT := preload("res://scripts/minimap.gd")
 const SCREEN_FX_SHADER := """
 shader_type canvas_item;
 uniform float vignette : hint_range(0.0, 1.0) = 0.5;
@@ -125,6 +127,9 @@ var _summary_close_button: Button
 var _contract_panel: PanelContainer
 var _contract_weather_label: Label
 var _contract_contract_label: Label
+## Иконка умения с радиальным кулдауном и мини-карта маршрута.
+var _skill_icon: Control
+var _minimap: Control
 
 
 func setup(game_ref: Node) -> void:
@@ -205,11 +210,18 @@ func _build_main() -> void:
 	_xp_bar = UIKit.bar(UIKit.XP, 8.0)
 	lv.add_child(_xp_bar)
 
-	# --- Под левым верхом: второе умение и идеальный рывок ---
+	# --- Под левым верхом: иконка умения с радиальным КД, подпись и идеальный рывок ---
+	_skill_icon = SKILL_ICON_SCRIPT.new()
+	_skill_icon.position = Vector2(16, 184)
+	_skill_icon.size = Vector2(54, 54)
+	_skill_icon.visible = false
+	_root.add_child(_skill_icon)
 	_skill_label = UIKit.label("", 12, UIKit.GOLD)
 	_skill_label.add_theme_constant_override("outline_size", 4)
 	_skill_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
-	_place(_skill_label, 0, 0, 0, 0, 18, 160, 420, 182)
+	_skill_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_skill_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_place(_skill_label, 0, 0, 0, 0, 78, 184, 456, 238)
 	_root.add_child(_skill_label)
 
 	# --- Центр сверху: цель ---
@@ -271,6 +283,13 @@ func _build_main() -> void:
 	_items_row = UIKit.hbox(3)
 	_items_row.alignment = BoxContainer.ALIGNMENT_END
 	rv.add_child(_items_row)
+
+	# --- В правом нижнем углу: мини-карта маршрута ---
+	_minimap = MINIMAP_SCRIPT.new()
+	_minimap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_place(_minimap, 1, 1, 1, 1, -200, -168, -10, -24)
+	_root.add_child(_minimap)
+	_minimap.setup(game)
 
 	# --- Подсказки снизу ---
 	var hints := UIKit.label(
@@ -501,6 +520,7 @@ func open_shop(shop_node: Node) -> void:
 	_set_os_cursor(true)
 	_crosshair.visible = false
 	_refresh_shop()
+	_animate_layer_open(_shop_layer)
 
 
 func _close_shop() -> void:
@@ -581,6 +601,7 @@ func _refresh_shop() -> void:
 			footer_l = UIKit.label("НУЖНО %d ◈" % price, 14, Color(0.85, 0.35, 0.3), HORIZONTAL_ALIGNMENT_CENTER)
 		footer_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		box.add_child(footer_l)
+	_stagger_cards(_shop_offers_box)
 
 
 func _shop_buy(index: int) -> void:
@@ -639,6 +660,7 @@ func open_choice(title_text: String, subtitle: String, options: Array, on_choose
 	_set_os_cursor(true)
 	_crosshair.visible = false
 	_rebuild_choice_cards()
+	_animate_layer_open(_choice_layer)
 	return true
 
 
@@ -695,6 +717,7 @@ func _rebuild_choice_cards() -> void:
 			footer_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			footer_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			box.add_child(footer_l)
+	_stagger_cards(_choice_cards)
 	if not _choice_cards.get_children().is_empty() and not Input.get_connected_joypads().is_empty():
 		for child in _choice_cards.get_children():
 			if child is Button and not child.disabled:
@@ -758,6 +781,57 @@ func _make_overlay(dim_alpha: float) -> Control:
 	return layer
 
 
+## Плавное появление оверлея: контент всплывает из центра с лёгким масштабом.
+func _animate_layer_open(layer: Control) -> void:
+	if layer == null or not is_instance_valid(layer):
+		return
+	var content: Control = null
+	for child in layer.get_children():
+		if child is CenterContainer:
+			content = child
+			break
+	if content == null:
+		return
+	if content.has_meta("open_tween"):
+		var old = content.get_meta("open_tween")
+		if old != null and old is Tween and old.is_valid():
+			old.kill()
+	# CenterContainer занимает весь экран, поэтому его центр — центр экрана.
+	var center_pivot := _root.size * 0.5 if _root != null and _root.size.x > 10.0 else Vector2(640, 360)
+	content.pivot_offset = center_pivot
+	content.scale = Vector2(0.94, 0.94)
+	content.modulate.a = 0.0
+	var tw := create_tween()
+	tw.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	tw.set_parallel(true)
+	tw.tween_property(content, "scale", Vector2.ONE, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(content, "modulate:a", 1.0, 0.16).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	content.set_meta("open_tween", tw)
+
+
+## Каскадное появление карточек (уровни, выбор, лавка): лёгкий fade со сдвигом по времени.
+func _stagger_cards(container: Node) -> void:
+	if container == null or not is_instance_valid(container):
+		return
+	var idx := 0
+	for child in container.get_children():
+		if not (child is Control):
+			continue
+		var card: Control = child
+		if card.has_meta("open_tween"):
+			var old = card.get_meta("open_tween")
+			if old != null and old is Tween and old.is_valid():
+				old.kill()
+		card.modulate.a = 0.0
+		var tw := card.create_tween()
+		tw.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+		if idx > 0:
+			tw.tween_interval(0.035 * float(idx))
+		tw.tween_property(card, "modulate:a", 1.0, 0.16).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		card.set_meta("open_tween", tw)
+		idx += 1
+
+
 func _place(c: Control, al: float, at: float, ar: float, ab: float, x1: float, y1: float, x2: float, y2: float) -> void:
 	c.anchor_left = al
 	c.anchor_top = at
@@ -793,15 +867,28 @@ func _update_skill_label() -> void:
 		hero = game.player
 	if hero == null or not is_instance_valid(hero) or not hero.alive:
 		_skill_label.text = ""
+		if _skill_icon != null:
+			_skill_icon.visible = false
 		return
 	var sk: Dictionary = hero.get("skill") if hero.get("skill") != null else {}
 	if sk.is_empty():
 		_skill_label.text = ""
+		if _skill_icon != null:
+			_skill_icon.visible = false
 		return
 	var cd := float(hero.get("skill_cd"))
+	var perfect := float(hero.get("perfect_t"))
+	if _skill_icon != null:
+		_skill_icon.visible = true
+		_skill_icon.set("kind", str(sk.get("kind", "quake")))
+		_skill_icon.set("color", sk.get("color", UIKit.GOLD))
+		_skill_icon.set("cd_left", cd)
+		_skill_icon.set("cd_max", maxf(1.0, float(hero.get("skill_cd_max"))))
+		_skill_icon.set("skill_ready", cd <= 0.0)
+		_skill_icon.set("perfect", perfect > 0.0)
 	var text := "ПКМ / RB — %s: %s" % [str(sk.get("name", "Умение")), ("ГОТОВ" if cd <= 0.0 else "%.1f с" % cd)]
-	if float(hero.get("perfect_t")) > 0.0:
-		text += "   ·   Идеальный рывок: +30% урона (%.1f с)" % float(hero.get("perfect_t"))
+	if perfect > 0.0:
+		text += "   ·   Идеальный рывок: +30%% урона (%.1f с)" % perfect
 		_skill_label.add_theme_color_override("font_color", UIKit.ACCENT_2)
 	elif cd <= 0.0:
 		_skill_label.add_theme_color_override("font_color", UIKit.GOLD)
@@ -814,8 +901,11 @@ func _process(_delta: float) -> void:
 	_update_skill_label()
 	_update_contract_panel()
 	_update_screen_fx()
+	var overlay_open := _pause_open or _levelup_open or _shop_open or _choice_open or _settings_open or _intro_open or _death_open or _victory_open or _summary_open
 	# Приглушаем музыку, пока открыт любой оверлей (пауза, лавка, выбор, итоги).
-	Audio.set_overlay_duck(_pause_open or _levelup_open or _shop_open or _choice_open or _settings_open or _intro_open or _death_open or _victory_open or _summary_open)
+	Audio.set_overlay_duck(overlay_open)
+	if _minimap != null:
+		_minimap.visible = not overlay_open
 	if _guide == null:
 		return
 	if game == null or not is_instance_valid(game) or _levelup_open or _pause_open or _death_open or _victory_open or _intro_open or _settings_open or _shop_open or _choice_open or _summary_open:
@@ -851,6 +941,9 @@ func _process(_delta: float) -> void:
 	var tx := radii.x / maxf(0.001, absf(dir.x)) if absf(dir.x) > 0.001 else INF
 	var ty := radii.y / maxf(0.001, absf(dir.y)) if absf(dir.y) > 0.001 else INF
 	var edge_pos := center + dir * minf(tx, ty)
+	# Не заводим указатель в правый нижний угол, где расположена мини-карта.
+	if edge_pos.x > vp.x - 300.0 and edge_pos.y > vp.y - 270.0:
+		edge_pos.y = vp.y - 270.0
 	_guide.visible = true
 	_guide.position = edge_pos - _guide.size * 0.5
 	_guide.set("angle", dir.angle())
@@ -989,12 +1082,13 @@ func banner(title_text: String, subtitle: String, color: Color = UIKit.ACCENT) -
 	_banner_title.add_theme_color_override("font_color", color)
 	_banner_sub.text = subtitle
 	_banner_box.visible = true
-	_banner_box.modulate.a = 1.0
+	_banner_box.modulate.a = 0.0
 	if _banner_tween != null and _banner_tween.is_valid():
 		_banner_tween.kill()
 	_banner_tween = create_tween()
 	_banner_tween.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
-	_banner_tween.tween_interval(2.6)
+	_banner_tween.tween_property(_banner_box, "modulate:a", 1.0, 0.22).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	_banner_tween.tween_interval(2.3)
 	_banner_tween.tween_property(_banner_box, "modulate:a", 0.0, 0.6)
 	_banner_tween.tween_callback(func(): _banner_box.visible = false)
 
@@ -1004,12 +1098,13 @@ func toast(text: String) -> void:
 		return
 	_toast_label.text = text
 	_toast_panel.visible = true
-	_toast_panel.modulate.a = 1.0
+	_toast_panel.modulate.a = 0.0
 	if _toast_tween != null and _toast_tween.is_valid():
 		_toast_tween.kill()
 	_toast_tween = create_tween()
 	_toast_tween.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
-	_toast_tween.tween_interval(2.4)
+	_toast_tween.tween_property(_toast_panel, "modulate:a", 1.0, 0.12).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	_toast_tween.tween_interval(2.15)
 	_toast_tween.tween_property(_toast_panel, "modulate:a", 0.0, 0.45)
 	_toast_tween.tween_callback(func(): _toast_panel.visible = false)
 
@@ -1109,6 +1204,7 @@ func _show_levelup() -> void:
 	_crosshair.visible = false
 	Audio.sfx("levelup", -4.0)
 	_rebuild_levelup_cards()
+	_animate_layer_open(_levelup_layer)
 
 
 func _rebuild_levelup_cards() -> void:
@@ -1150,6 +1246,7 @@ func _rebuild_levelup_cards() -> void:
 		var hint := UIKit.label("[%d]" % (i + 1), 14, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
 		hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		box.add_child(hint)
+	_stagger_cards(_levelup_cards)
 	if not _levelup_cards.get_children().is_empty() and not Input.get_connected_joypads().is_empty():
 		var first: Control = _levelup_cards.get_child(0)
 		first.grab_focus()
@@ -1268,6 +1365,7 @@ func _open_pause() -> void:
 	_crosshair.visible = false
 	_refresh_pause()
 	_pause_layer.visible = true
+	_animate_layer_open(_pause_layer)
 	if not Input.get_connected_joypads().is_empty() and _resume_button != null:
 		_resume_button.grab_focus()
 
@@ -1496,6 +1594,7 @@ func show_run_summary(summary: Dictionary, record_flags: Array = []) -> void:
 	var center := CenterContainer.new()
 	UIKit.set_full_rect(center)
 	_summary_layer.add_child(center)
+	_animate_layer_open(_summary_layer)
 	var panel := UIKit.panel(Color(0.075, 0.065, 0.1, 0.98), UIKit.ACCENT_2, 10, 2)
 	panel.custom_minimum_size = Vector2(880, 0)
 	center.add_child(panel)
@@ -1586,6 +1685,7 @@ func show_death(location: Dictionary) -> void:
 	var center := CenterContainer.new()
 	UIKit.set_full_rect(center)
 	_death_layer.add_child(center)
+	_animate_layer_open(_death_layer)
 	var panel := UIKit.panel(Color(0.12, 0.06, 0.08, 0.97), Color(0.55, 0.18, 0.18), 10, 2)
 	panel.custom_minimum_size = Vector2(720, 0)
 	center.add_child(panel)
@@ -1626,6 +1726,7 @@ func show_victory(location: Dictionary, boss_cfg: Dictionary, gold: int, xp: int
 	var center := CenterContainer.new()
 	UIKit.set_full_rect(center)
 	_victory_layer.add_child(center)
+	_animate_layer_open(_victory_layer)
 	var panel := UIKit.panel(Color(0.1, 0.09, 0.06, 0.97), Color(0.7, 0.55, 0.25), 10, 2)
 	panel.custom_minimum_size = Vector2(900, 0)
 	center.add_child(panel)

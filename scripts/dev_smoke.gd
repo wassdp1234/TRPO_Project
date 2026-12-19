@@ -26,6 +26,7 @@ func _ready() -> void:
 	_test_settings_and_controls()
 	await _test_modes_codex_summary()
 	await _test_new_systems()
+	await _test_polish()
 	for index in DB.LOCATIONS.size():
 		await _test_location(index)
 	await _test_ui()
@@ -1093,6 +1094,100 @@ func _test_relic_ui() -> void:
 	ls.queue_free()
 	await get_tree().process_frame
 	GameState.abandon_run()
+	await get_tree().process_frame
+
+
+func _test_polish() -> void:
+	print("-- Полировка: иконка КД, мини-карта, телеграфы, анимации, аура 2 фазы --")
+	GameState.start_run("knight")
+	GameState.start_location(0)
+	var game: Node = load("res://scenes/game.tscn").instantiate()
+	add_child(game)
+	await get_tree().create_timer(0.8).timeout
+	var hero = game.player
+	var hud = game.hud
+
+	# 1) Иконка умения с радиальным кулдауном.
+	var icon = hud.get("_skill_icon")
+	_check(icon != null and bool(icon.visible), "HUD создаёт иконку умения с радиальным кулдауном")
+	hero.skill_cd = 4.0
+	await get_tree().create_timer(0.1).timeout
+	_check(not bool(icon.get("skill_ready")) and absf(float(icon.get("cd_left")) - float(hero.skill_cd)) < 0.35, "Иконка умения показывает оставшуюся перезарядку (%.1f с)" % float(icon.get("cd_left")))
+	hero.skill_cd = 0.0
+	hero.perfect_t = 2.0
+	await get_tree().create_timer(0.1).timeout
+	_check(bool(icon.get("skill_ready")) and bool(icon.get("perfect")), "Иконка умения становится готовой и подсвечивает идеальный рывок")
+	hero.perfect_t = 0.0
+
+	# 2) Мини-карта маршрута.
+	var mm = hud.get("_minimap")
+	_check(mm != null and bool(mm.visible) and mm.size.x >= 185.0 and mm.size.y >= 135.0, "В HUD есть мини-карта маршрута (%d×%d)" % [int(mm.size.x), int(mm.size.y)])
+	_check(mm != null and mm.get("game") == game, "Мини-карта привязана к текущей локации")
+	await get_tree().process_frame
+	_check(mm != null and mm.is_inside_tree(), "Мини-карта отрисовывается без ошибок")
+
+	# 3) Телеграфы: направленная дорожка, рунная печать, стиль мины.
+	var lane = game.spawn_line_telegraph(hero.global_position, Vector2.RIGHT, 240.0, 46.0, 0.25, Color(1.0, 0.5, 0.3))
+	_check(lane != null and absf(float(lane.get("length")) - 240.0) < 0.01 and get_tree().get_nodes_in_group("line_telegraphs").size() >= 1, "Направленный телеграф-дорожка создаётся")
+	await get_tree().create_timer(0.55).timeout
+	_check(not is_instance_valid(lane), "Телеграф-дорожка исчезает после броска")
+	var sigil = game.spawn_cast_sigil(hero.global_position, 150.0, Color(0.8, 0.5, 1.0), 0.3, "cross", 4)
+	_check(sigil != null and str(sigil.get("style")) == "cross" and get_tree().get_nodes_in_group("cast_sigils").size() >= 1, "Рунная печать атаки босса создаётся")
+	var tel = game.spawn_telegraph(hero.global_position + Vector2(400, 0), 70.0, 0.0, 0.2, Color(1.0, 0.5, 0.2), "mine")
+	_check(tel != null and str(tel.get("style")) == "mine", "Круглый телеграф поддерживает стиль мины")
+	await get_tree().create_timer(0.35).timeout
+
+	# 4) Процедурные анимации героя и врага.
+	hero.aim_dir = Vector2.RIGHT
+	hero.attack_cd = 0.0
+	hero.force_attack = true
+	hero._attack()
+	hero.force_attack = false
+	await get_tree().process_frame
+	_check(float(hero.get("attack_anim")) > 0.0, "Анимация атаки героя запускается (выпад/отдача)")
+	await get_tree().create_timer(0.3).timeout
+	_check(float(hero.get("attack_anim")) <= 0.0, "Анимация атаки героя завершается")
+	var dummy: Node = game.spawn_enemy("brute", hero.global_position + Vector2(220, 0), {})
+	_check(float(dummy.get("spawn_pop_t")) > 0.0, "Враг появляется с анимацией-пружинкой")
+	dummy._play_attack_anim(Vector2.LEFT, 12.0, 0.0, 0.05, 0.2)
+	_check(float(dummy.get("anim_t")) > 0.0 and float(dummy.get("anim_push")) > 0.0, "У врага есть анимация выпада/отдачи")
+	dummy.queue_free()
+	await get_tree().process_frame
+
+	# 5) Анимация появления панели паузы.
+	hud.call("_open_pause")
+	await get_tree().process_frame
+	var pause_layer: Control = hud.get("_pause_layer")
+	var pause_center: Control = null
+	for child in pause_layer.get_children():
+		if child is CenterContainer:
+			pause_center = child
+			break
+	_check(pause_center != null and pause_center.has_meta("open_tween"), "Панель паузы появляется с анимацией")
+	hud.call("_close_pause")
+	await get_tree().process_frame
+
+	# 6) Хранитель: зафиксированный рывок с телеграфом и аура второй фазы.
+	var boss: Node = load("res://scenes/boss.tscn").instantiate()
+	game.add_child(boss)
+	boss.setup(DB.boss("colossus").duplicate(true), game)
+	boss.intro_t = 999.0
+	boss.global_position = hero.global_position + Vector2(120, 0)
+	boss.attack_cd = 999.0
+	var lanes_before := get_tree().get_nodes_in_group("line_telegraphs").size()
+	boss._attack_charge()
+	_check(float(boss.get("dash_windup")) > 0.0 and (boss.get("dash_aim") as Vector2).length() > 0.9, "Рывок Хранителя фиксирует направление и запускает замах")
+	_check(get_tree().get_nodes_in_group("line_telegraphs").size() > lanes_before, "Рывок Хранителя показывает телеграф-дорожку")
+	boss.phase = 1
+	boss.hp = boss.max_hp * 0.56
+	boss.take_damage(0.12 * boss.max_hp, false, Vector2.RIGHT)
+	_check(int(boss.get("phase")) == 2, "На половине HP Хранитель переходит во вторую фазу")
+	_check(boss._aura_color() != boss.color, "Вторая фаза включает багровую ауру Хранителя")
+	boss._update_visual(Vector2.RIGHT)
+	_check(bool(boss.alive) and float(boss.get("cast_anim_t")) > 0.0, "Переход во вторую фазу запускает анимацию «чтения» и ауру")
+	game.queue_free()
+	GameState.abandon_run()
+	await get_tree().process_frame
 	await get_tree().process_frame
 
 

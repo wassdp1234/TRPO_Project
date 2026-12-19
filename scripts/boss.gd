@@ -23,15 +23,23 @@ var bob_t := 0.0
 var dash_windup := 0.0
 var dash_time := 0.0
 var dash_dir := Vector2.RIGHT
+## Зафиксированное направление рывка (телеграф-дорожка и бросок идут по нему).
+var dash_aim := Vector2.RIGHT
 var bleed_t := 0.0
 var bleed_dps := 0.0
 var marked_t := 0.0
 ## «Эхо Хранителя»: следующая атака — повтор предыдущей.
 var echo_skip := false
+## Анимация «чтения» атаки и реакция на попадание.
+var cast_anim_t := 0.0
+var cast_anim_total := 0.2
+var cast_dir := Vector2.ZERO
+var hit_squash_t := 0.0
+var hit_squash_strength := 0.0
+var aura_emit_cd := 0.1
 
 var sprite: Sprite2D
 var collision: CollisionShape2D
-var squash_tween: Tween
 
 
 func _ready() -> void:
@@ -92,11 +100,23 @@ func _physics_process(delta: float) -> void:
 		return
 	flash = maxf(0.0, flash - delta)
 	contact_cd = maxf(0.0, contact_cd - delta)
+	cast_anim_t = maxf(0.0, cast_anim_t - delta)
+	hit_squash_t = maxf(0.0, hit_squash_t - delta)
 	bob_t += delta * 1.2
 	if intro_t > 0.0:
 		intro_t -= delta
 		sprite.position.y = sin(bob_t * 2.0) * 2.0
 		return
+
+	# Вторая фаза: багровая аура и тлеющие угли вокруг Хранителя.
+	if phase == 2:
+		aura_emit_cd -= delta
+		if aura_emit_cd <= 0.0:
+			aura_emit_cd = 0.42
+			if game.has_method("spawn_burst"):
+				game.spawn_burst(
+					global_position + Vector2(randf_range(-radius, radius), randf_range(-radius * 0.4, radius * 0.4)),
+					_aura_color(), 3, 95.0, 0.95, 0.75, Vector2(0, -85))
 
 	var player = game.player
 	if player == null or not is_instance_valid(player) or not player.alive:
@@ -111,9 +131,9 @@ func _physics_process(delta: float) -> void:
 		velocity = Vector2.ZERO
 		move_and_slide()
 		_clamp_boss()
-		_update_visual(dir)
+		_update_visual(dash_aim)
 		if dash_windup <= 0.0:
-			dash_dir = dir
+			dash_dir = dash_aim
 			dash_time = 0.55
 		return
 	if dash_time > 0.0:
@@ -121,7 +141,7 @@ func _physics_process(delta: float) -> void:
 		velocity = dash_dir * float(config.get("charge_speed", 600.0))
 		move_and_slide()
 		_clamp_boss()
-		_update_visual(dir)
+		_update_visual(dash_aim)
 		if dist < radius + 46.0 and contact_cd <= 0.0:
 			player.take_damage(float(config.get("charge_damage", 24.0)) + 4.0 * float(phase - 1))
 			contact_cd = 1.0
@@ -164,14 +184,69 @@ func _do_next_attack() -> void:
 	attack_cd = cycle * (0.74 if phase == 2 else 1.0)
 
 
+func _aura_color() -> Color:
+	return color.lerp(Color(1.0, 0.3, 0.2), 0.55)
+
+
+func _vis_color() -> Color:
+	return _aura_color() if phase == 2 else color
+
+
+## Начать короткую анимацию «чтения» атаки (раздувание и наклон в сторону цели).
+func _play_cast(dir: Vector2, duration: float) -> void:
+	cast_dir = dir
+	cast_anim_total = maxf(0.05, duration)
+	cast_anim_t = cast_anim_total
+
+
 func _update_visual(dir: Vector2) -> void:
-	if absf(dir.x) > 0.1:
-		sprite.flip_h = dir.x < 0.0
-	sprite.position.y = sin(bob_t * 2.2) * 4.0 - 4.0
+	var face_dir := dir
+	if dash_windup > 0.0 or dash_time > 0.0:
+		face_dir = dash_aim
+	if absf(face_dir.x) > 0.1:
+		sprite.flip_h = face_dir.x < 0.0
+	var off := Vector2(0, sin(bob_t * 2.2) * 4.0 - 4.0)
+	var sx := 1.0
+	var sy := 1.0
+	var rot := 0.0
+	# Зарядка атаки: раздувание и лёгкий наклон.
+	if cast_anim_t > 0.0:
+		var ck := 1.0 - clampf(cast_anim_t / maxf(0.01, cast_anim_total), 0.0, 1.0)
+		var cp := sin(ck * PI)
+		sx += 0.09 * cp
+		sy += 0.09 * cp
+		off += cast_dir * (16.0 * cp)
+		if absf(cast_dir.x) > 0.1:
+			rot += 0.07 * cp * (1.0 if cast_dir.x >= 0.0 else -1.0)
+	# Замах рывка: приседание, дрожь и наклон назад.
+	if dash_windup > 0.0:
+		var windup_total := 0.52 if phase == 1 else 0.38
+		var wk := clampf(1.0 - dash_windup / maxf(0.05, windup_total), 0.0, 1.0)
+		sx *= 0.90 - 0.05 * wk
+		sy *= 1.08 + 0.06 * wk
+		off += Vector2(sin(bob_t * 32.0) * 2.5 * wk, 2.0)
+		rot += 0.05 * wk * (-1.0 if face_dir.x >= 0.0 else 1.0)
+	elif dash_time > 0.0:
+		sx *= 1.13
+		sy *= 0.9
+		rot += 0.14 * (1.0 if dash_aim.x >= 0.0 else -1.0)
+		off -= dash_aim * 6.0
+	# Реакция на попадание (squash-and-stretch).
+	if hit_squash_t > 0.0:
+		var hk := hit_squash_t / 0.18
+		var hs := sin(hk * PI) * hit_squash_strength * 1.6
+		sx *= 1.0 + hs
+		sy *= 1.0 - hs * 0.75
+	sprite.position = off
+	sprite.scale = Vector2(display_scale * sx, display_scale * sy)
+	sprite.rotation = lerpf(sprite.rotation, rot, 0.35)
+	var base_tint: Color = config.get("tint", Color.WHITE)
+	if phase == 2:
+		base_tint = Color(minf(1.45, base_tint.r * 1.1 + 0.07), base_tint.g * 0.84, base_tint.b * 0.84)
 	if flash > 0.0 or dash_windup > 0.0:
 		sprite.modulate = Color(2.4, 2.4, 2.4)
 	else:
-		sprite.modulate = config.get("tint", Color.WHITE)
+		sprite.modulate = base_tint
 	queue_redraw()
 
 
@@ -225,9 +300,12 @@ func _attack_radial() -> void:
 	var count := int(config.get("radial_count", 12)) + (6 if phase == 2 else 0)
 	var speed_p := float(config.get("radial_speed", 200.0))
 	var dmg := float(config.get("radial_damage", 10.0))
+	_play_cast(Vector2.ZERO, 0.2)
+	if game.has_method("spawn_cast_sigil"):
+		game.spawn_cast_sigil(global_position, radius * 2.6, _vis_color(), 0.36, "ring", 12 + (4 if phase == 2 else 0))
 	_fire_ring(count, speed_p, dmg, randf() * TAU)
 	Audio.sfx("boss_shot", -7.0, 0.7, 0.03)
-	game.spawn_muzzle(global_position, color)
+	game.spawn_muzzle(global_position, _vis_color())
 	game.shake(5.0)
 	flash = 0.12
 
@@ -236,6 +314,7 @@ func _attack_slam() -> void:
 	var player = game.player
 	if player == null or not is_instance_valid(player):
 		return
+	_play_cast(Vector2.ZERO, 0.22)
 	var count := int(config.get("slam_count", 2)) + (1 if phase == 2 else 0)
 	var radius_p := float(config.get("slam_radius", 95.0))
 	var dmg := float(config.get("slam_damage", 22.0))
@@ -244,7 +323,9 @@ func _attack_slam() -> void:
 		var offset := Vector2.ZERO
 		if i > 0:
 			offset = Vector2.RIGHT.rotated(randf() * TAU) * randf_range(70.0, 170.0)
-		game.spawn_telegraph(center + offset, radius_p, dmg, 0.85 + i * 0.16, color)
+		game.spawn_telegraph(center + offset, radius_p, dmg, 0.85 + i * 0.16, _vis_color(), "boss")
+	if game.has_method("spawn_cast_sigil"):
+		game.spawn_cast_sigil(global_position, radius * 2.0, _vis_color(), 0.4, "ring", 8)
 	flash = 0.15
 	game.shake(4.0)
 	Audio.sfx("roar", -12.0, 1.2, 0.04)
@@ -253,6 +334,9 @@ func _attack_slam() -> void:
 func _attack_summon() -> void:
 	var count := int(config.get("summon_count", 3))
 	var types: Array = config.get("summon_types", ["runner"])
+	_play_cast(Vector2.ZERO, 0.24)
+	if game.has_method("spawn_cast_sigil"):
+		game.spawn_cast_sigil(global_position, radius * 2.8, _vis_color(), 0.55, "summon", 5)
 	for i in count:
 		var angle := TAU * float(i) / float(maxi(1, count)) + randf() * 0.4
 		var pos := global_position + Vector2.RIGHT.rotated(angle) * randf_range(110.0, 190.0)
@@ -266,17 +350,31 @@ func _attack_summon() -> void:
 	if player != null and is_instance_valid(player):
 		for i in 2 + (2 if phase == 2 else 0):
 			var offset := Vector2.RIGHT.rotated(randf() * TAU) * randf_range(30.0, 160.0)
-			game.spawn_telegraph(player.global_position + offset, 78.0, 16.0 + 4.0 * float(phase - 1), 1.1, color)
+			game.spawn_telegraph(player.global_position + offset, 78.0, 16.0 + 4.0 * float(phase - 1), 1.1, _vis_color(), "boss")
 	flash = 0.12
 	game.shake(3.0)
 
 
-## Рывок-таран: короткая замах-вспышка, затем стремительный бросок на игрока.
+## Рывок-таран: замах с телеграфом-дорожкой (направление фиксируется), затем бросок.
 func _attack_charge() -> void:
-	dash_windup = 0.52 if phase == 1 else 0.38
+	var windup := 0.52 if phase == 1 else 0.38
+	dash_windup = windup
 	dash_time = 0.0
 	flash = 0.3
-	game.spawn_blast(global_position, radius * 2.4, color, 0.35)
+	var player = game.player
+	if player != null and is_instance_valid(player):
+		var to_p: Vector2 = player.global_position - global_position
+		if to_p.length() > 1.0:
+			dash_aim = to_p.normalized()
+	if game.has_method("spawn_line_telegraph"):
+		var desired := float(config.get("charge_speed", 600.0)) * 0.55 + radius
+		var lane_len := desired
+		if game.has_method("clamp_dash_lane"):
+			lane_len = float(game.clamp_dash_lane(global_position, dash_aim, desired))
+		game.spawn_line_telegraph(global_position, dash_aim, lane_len, radius * 1.7, windup, Color(1.0, 0.42, 0.25))
+	if game.has_method("spawn_cast_sigil"):
+		game.spawn_cast_sigil(global_position, radius * 2.2, _vis_color(), windup, "ring", 8)
+	game.spawn_blast(global_position, radius * 2.4, _vis_color(), 0.35)
 	game.shake(6.0)
 	Audio.sfx("roar", -9.0, 1.3, 0.04)
 
@@ -288,6 +386,9 @@ func _attack_spiral() -> void:
 	var speed_p := float(config.get("spiral_speed", 200.0))
 	var dmg := float(config.get("spiral_damage", 10.0))
 	var offset := randf() * TAU
+	_play_cast(Vector2.ZERO, 0.22)
+	if game.has_method("spawn_cast_sigil"):
+		game.spawn_cast_sigil(global_position, radius * 2.4, _vis_color(), 0.45, "spiral", 10)
 	flash = 0.15
 	for r in rings:
 		if not alive or game == null or not is_instance_valid(game):
@@ -310,6 +411,9 @@ func _attack_cross() -> void:
 	var player = game.player
 	if player != null and is_instance_valid(player):
 		base_angle = (player.global_position - global_position).angle()
+	_play_cast(Vector2.ZERO, 0.22)
+	if game.has_method("spawn_cast_sigil"):
+		game.spawn_cast_sigil(global_position, radius * 2.4, _vis_color(), 0.45, "cross", 4)
 	for w in waves:
 		if not alive or game == null or not is_instance_valid(game):
 			return
@@ -335,13 +439,8 @@ func _attack_cross() -> void:
 
 
 func _play_squash(strength: float) -> void:
-	if sprite == null:
-		return
-	if squash_tween != null and squash_tween.is_valid():
-		squash_tween.kill()
-	sprite.scale = Vector2(display_scale * (1.0 + strength), display_scale * (1.0 - strength * 0.7))
-	squash_tween = create_tween()
-	squash_tween.tween_property(sprite, "scale", Vector2(display_scale, display_scale), 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	hit_squash_t = 0.18
+	hit_squash_strength = clampf(strength, 0.0, 0.3)
 
 
 func take_damage(amount: float, crit: bool = false, _dir: Vector2 = Vector2.ZERO) -> void:
@@ -383,8 +482,16 @@ func take_damage(amount: float, crit: bool = false, _dir: Vector2 = Vector2.ZERO
 func _enter_phase_two() -> void:
 	phase = 2
 	attack_cd = 0.9
+	aura_emit_cd = 0.15
+	_play_cast(Vector2.ZERO, 0.42)
 	if game != null:
 		game.on_boss_phase_two()
+		if game.has_method("spawn_cast_sigil"):
+			game.spawn_cast_sigil(global_position, radius * 3.1, _aura_color(), 0.6, "spiral", 14)
+		if game.has_method("spawn_blast"):
+			game.spawn_blast(global_position, radius * 3.4, _aura_color(), 0.55)
+		if game.has_method("spawn_burst"):
+			game.spawn_burst(global_position, _aura_color(), 26, 280.0, 1.15, 0.7, Vector2(0, -70))
 	Audio.sfx("roar", -4.0, 0.75, 0.02)
 	game.shake(16.0)
 
@@ -404,12 +511,40 @@ func _die() -> void:
 
 func _draw() -> void:
 	var pulse := 0.5 + 0.5 * sin(bob_t * 2.0)
+	var vis := _vis_color()
+	var aura := _aura_color()
 	draw_set_transform(Vector2(0, radius + 8.0), 0.0, Vector2(1.0, 0.34))
 	draw_circle(Vector2.ZERO, radius * 1.5, Color(0, 0, 0, 0.4))
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	draw_arc(Vector2.ZERO, radius + 26.0 + pulse * 8.0, 0.0, TAU, 48, Color(color.r, color.g, color.b, 0.12 + pulse * 0.12), 2.0)
+	# Вторая фаза: багровая аура, вращающиеся рунные кольца и огненная корона.
+	if phase == 2:
+		var p2 := 0.5 + 0.5 * sin(bob_t * 3.2)
+		draw_circle(Vector2.ZERO, radius + 68.0 + p2 * 12.0, Color(aura.r, aura.g, aura.b, 0.055 + 0.045 * p2))
+		draw_arc(Vector2.ZERO, radius + 62.0 + p2 * 9.0, 0.0, TAU, 56, Color(aura.r, aura.g, aura.b, 0.24 + 0.16 * p2), 2.2, true)
+		for i in 3:
+			var dir_sign := 1.0 if i % 2 == 0 else -1.0
+			var base_a := bob_t * (0.75 + 0.28 * float(i)) * dir_sign + TAU * float(i) / 3.0
+			var rr := radius + 44.0 + float(i) * 9.0
+			draw_arc(Vector2.ZERO, rr, base_a, base_a + 1.28, 14, Color(aura.r, aura.g, aura.b, 0.58), 3.0, true)
+			var tip := Vector2.RIGHT.rotated(base_a + 1.28) * rr
+			draw_circle(tip, 3.4, Color(1.0, 0.86, 0.64, 0.9))
+		# Языки пламени-короны над Хранителем.
+		for i in 5:
+			var ca := -PI * 0.5 + (float(i) - 2.0) * 0.36
+			var base_v := Vector2.RIGHT.rotated(ca) * (radius * 0.92)
+			var flame_h := (radius * 0.68 + float(2 - absi(i - 2)) * 18.0) * (0.8 + 0.2 * sin(bob_t * 4.2 + float(i)))
+			var tip_v := Vector2.RIGHT.rotated(ca) * (radius + flame_h)
+			var side := Vector2.RIGHT.rotated(ca + PI * 0.5) * 7.0
+			draw_colored_polygon(PackedVector2Array([base_v - side, tip_v, base_v + side]), Color(1.0, 0.42 + 0.12 * float(i % 2), 0.22, 0.86))
+			draw_colored_polygon(PackedVector2Array([base_v - side * 0.45, tip_v.lerp(base_v, 0.36), base_v + side * 0.45]), Color(1.0, 0.86, 0.55, 0.9))
+		# Трещины-искры у основания.
+		for i in 6:
+			var sa := bob_t * 0.5 + TAU * float(i) / 6.0
+			var sp := Vector2(cos(sa), sin(sa) * 0.45) * (radius + 30.0 + 10.0 * p2)
+			draw_circle(sp, 2.2, Color(1.0, 0.7, 0.36, 0.75))
+	draw_arc(Vector2.ZERO, radius + 26.0 + pulse * 8.0, 0.0, TAU, 48, Color(vis.r, vis.g, vis.b, 0.12 + pulse * 0.12), 2.0)
 	var ratio := clampf(hp / maxf(1.0, max_hp), 0.0, 1.0)
-	draw_arc(Vector2.ZERO, radius + 34.0, -PI * 0.5, -PI * 0.5 + TAU * ratio, 48, Color(color.r, color.g, color.b, 0.5), 3.0)
+	draw_arc(Vector2.ZERO, radius + 34.0, -PI * 0.5, -PI * 0.5 + TAU * ratio, 48, Color(vis.r, vis.g, vis.b, 0.5), 3.0)
 	if marked_t > 0.0:
 		var mp := 0.5 + 0.5 * sin(bob_t * 6.0)
 		draw_arc(Vector2.ZERO, radius + 50.0 + mp * 4.0, 0.0, TAU, 48, Color(1.0, 0.32, 0.32, 0.7), 2.5, true)

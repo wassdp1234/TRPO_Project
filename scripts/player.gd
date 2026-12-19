@@ -18,6 +18,8 @@ var dash_time := 0.0
 var dash_dir := Vector2.RIGHT
 var invuln := 0.0
 var flash := 0.0
+## Таймер процедурной анимации атаки (выпад, отдача, замах).
+var attack_anim := 0.0
 var alive := true
 var aim_dir := Vector2.RIGHT
 var aim_stick := Vector2.ZERO
@@ -236,6 +238,7 @@ func _fire_fan(count: int, spread_total: float, bonus_pierce: int, empowered: bo
 		_spawn_shot(cfg, dir, damage, bonus_pierce, empowered, force_crit)
 	attack_cd = maxf(0.08, float(cfg.get("cooldown", 0.5)) / maxf(0.2, float(stats.get("attack_speed", 1.0))))
 	muzzle_t = 0.08
+	attack_anim = 0.18
 	Audio.sfx("shoot", -11.0, float(cfg.get("sfx_pitch", 1.0)), 0.05)
 	if force_crit:
 		Audio.sfx("crit", -9.0, 1.05, 0.03)
@@ -327,6 +330,7 @@ func _melee_attack() -> void:
 			game.damage_enemies_in_radius(enemy.global_position, 90.0, damage * 0.35, enemy.get_instance_id())
 	attack_cd = maxf(0.12, float(cfg.get("cooldown", 0.62)) / maxf(0.2, float(stats.get("attack_speed", 1.0))))
 	muzzle_t = 0.08
+	attack_anim = 0.18
 	var color: Color = cfg.get("color", Color.WHITE)
 	game.spawn_melee_arc(global_position, radius, color, 0.24, aim_dir.angle(), arc_deg)
 	Audio.sfx("shoot", -14.0 if not spin else -11.0, float(cfg.get("sfx_pitch", 0.8)), 0.04)
@@ -362,6 +366,7 @@ func _use_skill() -> bool:
 		return false
 	# «Оберег» (легендарный): перезарядка умения −25%.
 	skill_cd = skill_cd_max * (0.75 if GameState.has_legendary("charm") else 1.0)
+	attack_anim = 0.18
 	var kind := str(skill.get("kind", "quake"))
 	var eff := float(stats.get("damage", 10.0)) * 0.1 * (1.0 + float(stats.get("damage_pct", 0.0)) / 100.0) * _damage_bonus()
 	var color: Color = skill.get("color", Color(1.0, 0.85, 0.5))
@@ -501,11 +506,52 @@ func _targets_in_arc(radius: float, arc_deg: float) -> Array:
 
 func _update_visual(delta: float) -> void:
 	bob_t += delta * (10.0 if moving else 4.0)
+	attack_anim = maxf(0.0, attack_anim - delta)
 	var amp := 2.4 if moving else 1.1
-	sprite.position = Vector2(0, -2.0 + sin(bob_t) * amp)
-	if absf(aim_dir.x) > 0.12:
-		sprite.flip_h = aim_dir.x < 0.0
+	var base_scale := 1.18
+	var off := Vector2(0.0, -2.0 + sin(bob_t) * amp)
+	var sx := base_scale
+	var sy := base_scale
 	var target_rot := clampf(velocity.x / maxf(1.0, float(stats.get("speed", 230.0))) * 0.07, -0.08, 0.08)
+	# Дыхание в покое.
+	if not moving:
+		sy *= 1.0 + sin(bob_t) * 0.016
+		sx *= 1.0 - sin(bob_t) * 0.01
+	# Анимация атаки: выпад/отдача/замах в зависимости от приёма.
+	if attack_anim > 0.0:
+		var ak := 1.0 - clampf(attack_anim / 0.18, 0.0, 1.0)
+		var lunge := sin(ak * PI)
+		var kind := str(weapon.get("attack_kind", "slash"))
+		match kind:
+			"volley":
+				off -= aim_dir * (4.5 * lunge)
+				sx *= 1.0 + 0.035 * lunge
+				sy *= 1.0 - 0.02 * lunge
+			"orb":
+				off += aim_dir * (5.0 * lunge)
+				sx *= 1.0 + 0.065 * lunge
+				sy *= 1.0 - 0.05 * lunge
+			"ricochet":
+				off += aim_dir * (10.0 * lunge)
+				target_rot += 0.2 * lunge * (1.0 if aim_dir.x >= 0.0 else -1.0)
+				sx *= 1.0 + 0.04 * lunge
+			_:
+				off += aim_dir * (15.0 * lunge)
+				sx *= 1.0 - 0.06 * lunge
+				sy *= 1.0 + 0.055 * lunge
+				target_rot += 0.1 * lunge * (1.0 if aim_dir.x >= 0.0 else -1.0)
+	# Рывок: вытянуться вдоль направления.
+	if dash_time > 0.0:
+		var dk := clampf(dash_time / 0.16, 0.0, 1.0)
+		off -= dash_dir * (6.0 * dk)
+		sx *= 1.0 + 0.14 * dk
+		sy *= 1.0 - 0.10 * dk
+		if absf(dash_dir.x) > 0.15:
+			sprite.flip_h = dash_dir.x < 0.0
+	elif absf(aim_dir.x) > 0.12:
+		sprite.flip_h = aim_dir.x < 0.0
+	sprite.position = off
+	sprite.scale = Vector2(sx, sy)
 	sprite.rotation = lerpf(sprite.rotation, target_rot, 12.0 * delta)
 	if flash > 0.0:
 		sprite.modulate = Color(1.0, 0.55, 0.55)

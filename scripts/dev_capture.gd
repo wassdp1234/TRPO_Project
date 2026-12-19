@@ -178,6 +178,18 @@ func _capture_game() -> void:
 		await get_tree().create_timer(0.3).timeout
 		await _shot("08b_boss_cross.png")
 		if is_instance_valid(game) and game.boss != null and is_instance_valid(game.boss):
+			# Вторая фаза: багровая аура, огненная корона и баннер.
+			game.boss.attack_cd = 999.0
+			game.boss.take_damage(game.boss.max_hp * 0.56, false, Vector2.RIGHT)
+			await get_tree().create_timer(0.72).timeout
+			await _shot("36_boss_phase2_aura.png")
+			# Рывок Хранителя: замах с телеграфом-дорожкой и рунной печатью.
+			if is_instance_valid(game) and game.boss != null and is_instance_valid(game.boss):
+				game.boss.dash_windup = 0.0
+				game.boss._attack_charge()
+				await get_tree().create_timer(0.18).timeout
+				await _shot("37_charge_telegraph.png")
+		if is_instance_valid(game) and game.boss != null and is_instance_valid(game.boss):
 			game.boss.take_damage(999999.0)
 			await get_tree().create_timer(3.0).timeout
 			await _shot("09_victory.png")

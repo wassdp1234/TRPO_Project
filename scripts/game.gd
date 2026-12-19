@@ -9,6 +9,8 @@ const BOSS_SCENE := preload("res://scenes/boss.tscn")
 const PROJECTILE_SCENE := preload("res://scenes/projectile.tscn")
 const PICKUP_SCENE := preload("res://scenes/pickup.tscn")
 const TELEGRAPH_SCENE := preload("res://scenes/telegraph.tscn")
+const LINE_TELEGRAPH_SCRIPT := preload("res://scripts/telegraph_line.gd")
+const CAST_SIGIL_SCRIPT := preload("res://scripts/cast_sigil.gd")
 const BLAST_SCENE := preload("res://scenes/blast.tscn")
 const SHOP_SCENE := preload("res://scenes/shop.tscn")
 const HUD_SCENE := preload("res://scenes/hud.tscn")
@@ -2376,10 +2378,44 @@ func _spawn_pickup_now(cfg: Dictionary) -> void:
 	pickup.setup(cfg)
 
 
-func spawn_telegraph(pos: Vector2, radius: float, damage: float, delay: float, color: Color) -> void:
-	var tel := TELEGRAPH_SCENE.instantiate()
+func spawn_telegraph(pos: Vector2, radius: float, damage: float, delay: float, color: Color, style: String = "slam") -> Node2D:
+	var tel: Node2D = TELEGRAPH_SCENE.instantiate()
 	fx_root.add_child(tel)
-	tel.setup(self, pos, radius, damage, delay, color)
+	tel.setup(self, pos, radius, damage, delay, color, style)
+	return tel
+
+
+## Направленный телеграф рывка (Бегун, Стражник врат, Хранитель).
+func spawn_line_telegraph(origin: Vector2, dir: Vector2, length: float, width: float, delay: float, color: Color) -> Node2D:
+	var lane: Node2D = LINE_TELEGRAPH_SCRIPT.new()
+	fx_root.add_child(lane)
+	lane.setup(origin, dir, length, width, delay, color)
+	return lane
+
+
+## Рунная печать под боссом в начале атаки (не наносит урон).
+func spawn_cast_sigil(pos: Vector2, radius: float, color: Color, duration: float = 0.4, style: String = "ring", spikes: int = 8) -> Node2D:
+	var sigil: Node2D = CAST_SIGIL_SCRIPT.new()
+	fx_root.add_child(sigil)
+	sigil.setup(pos, radius, color, duration, style, spikes)
+	return sigil
+
+
+## Обрезает длину дорожки рывка Хранителя по границе арены.
+func clamp_dash_lane(origin: Vector2, dir: Vector2, desired: float) -> float:
+	if not boss_active or dir.length() < 0.001:
+		return desired
+	var center := boss_point
+	var r := maxf(90.0, arena_radius - 48.0)
+	var oc := origin - center
+	var d := dir.normalized()
+	var b := oc.dot(d)
+	var c := oc.length_squared() - r * r
+	var disc := b * b - c
+	if disc <= 0.0:
+		return minf(desired, 160.0)
+	var t_exit := -b + sqrt(disc)
+	return clampf(t_exit - 24.0, 130.0, desired)
 
 
 func spawn_blast(pos: Vector2, radius: float, color: Color, duration: float = 0.38) -> void:

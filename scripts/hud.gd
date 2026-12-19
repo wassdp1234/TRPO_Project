@@ -68,6 +68,14 @@ var _victory_open := false
 var _settings_panel: Control
 var _settings_open := false
 
+## Лавка в духе Brotato: витрина товаров, покупка и обновление ассортимента.
+var _shop_layer: Control
+var _shop_open := false
+var _shop_ref: Node
+var _shop_offers_box: HBoxContainer
+var _shop_gold_label: Label
+var _shop_reroll_btn: Button
+
 
 func setup(game_ref: Node) -> void:
 	game = game_ref
@@ -76,6 +84,7 @@ func setup(game_ref: Node) -> void:
 	_build_main()
 	_build_levelup()
 	_build_pause()
+	_build_shop()
 	_build_boss_intro()
 
 	GameState.xp_changed.connect(_on_xp_changed)
@@ -170,11 +179,11 @@ func _build_main() -> void:
 
 	# --- Подсказки снизу ---
 	var hints := UIKit.label(
-		"WASD / стик — движение   ·   ЛКМ / RT — атака   ·   SPACE / A — рывок\nE / X — лавка   ·   TAB / SELECT — инвентарь   ·   ESC / START — пауза",
+		"WASD / стик — движение   ·   ЛКМ / RT — атака   ·   SPACE / A — рывок\nE / X — взаимодействие: лавка, сундуки, обелиски, источники   ·   TAB / SELECT — инвентарь   ·   ESC / START — пауза",
 		12, UIKit.MUTED)
 	hints.add_theme_constant_override("outline_size", 3)
 	hints.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
-	_place(hints, 0, 1, 0, 1, 18, -58, 720, -14)
+	_place(hints, 0, 1, 0, 1, 18, -58, 1080, -14)
 	_root.add_child(hints)
 
 	# --- Тост ---
@@ -233,13 +242,13 @@ func _build_levelup() -> void:
 	UIKit.set_full_rect(center)
 	_levelup_layer.add_child(center)
 	var panel := UIKit.panel(UIKit.PANEL, UIKit.ACCENT, 10, 2)
-	panel.custom_minimum_size = Vector2(1020, 0)
+	panel.custom_minimum_size = Vector2(1080, 0)
 	center.add_child(panel)
 	var v := UIKit.vbox(12)
 	panel.add_child(v)
 	v.add_child(UIKit.title("НОВЫЙ УРОВЕНЬ", 36, UIKit.ACCENT))
-	v.add_child(UIKit.label("Выбери усиление — клавиши 1, 2, 3", 14, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
-	_levelup_cards = UIKit.hbox(14)
+	v.add_child(UIKit.label("Выбери одно усиление — клавиши 1, 2, 3, 4", 14, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	_levelup_cards = UIKit.hbox(10)
 	_levelup_cards.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_child(_levelup_cards)
 
@@ -339,6 +348,155 @@ func _build_pause() -> void:
 	_resume_button = resume
 
 
+func _build_shop() -> void:
+	_shop_layer = _make_overlay(0.8)
+	_shop_layer.visible = false
+	_root.add_child(_shop_layer)
+	var center := CenterContainer.new()
+	UIKit.set_full_rect(center)
+	_shop_layer.add_child(center)
+	var panel := UIKit.panel(UIKit.PANEL, UIKit.BORDER, 10, 2)
+	panel.custom_minimum_size = Vector2(1080, 0)
+	center.add_child(panel)
+	var v := UIKit.vbox(10)
+	panel.add_child(v)
+
+	var head := UIKit.hbox(10)
+	v.add_child(head)
+	var title := UIKit.title("ЛАВКА", 32, UIKit.ACCENT)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(title)
+	_shop_gold_label = UIKit.label("ЗОЛОТО 0", 18, UIKit.GOLD, HORIZONTAL_ALIGNMENT_RIGHT)
+	_shop_gold_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	head.add_child(_shop_gold_label)
+
+	v.add_child(UIKit.label("4 товара. Клавиши 1–4 — купить, R — обновить ассортимент, ESC — уйти.", 13, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	_shop_offers_box = UIKit.hbox(12)
+	_shop_offers_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_child(_shop_offers_box)
+
+	var footer := UIKit.hbox(10)
+	v.add_child(footer)
+	_shop_reroll_btn = UIKit.button("ОБНОВИТЬ — %d ◈  [R]" % DB.REROLL_COST, 14, UIKit.ACCENT_2, Vector2(260, 44))
+	_shop_reroll_btn.pressed.connect(_shop_reroll)
+	footer.add_child(_shop_reroll_btn)
+	var note := UIKit.label("Два предмета одной редкости можно скрафтить в ранг выше — до легендарного.", 11, UIKit.MUTED)
+	note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	note.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	footer.add_child(note)
+	var close := UIKit.button("УЙТИ  [ESC]", 14, UIKit.ACCENT, Vector2(170, 44))
+	close.pressed.connect(_close_shop)
+	footer.add_child(close)
+
+
+func open_shop(shop_node: Node) -> void:
+	if _shop_open or _levelup_open or _death_open or _victory_open or _intro_open or _pause_open or _settings_open:
+		return
+	_shop_open = true
+	_shop_ref = shop_node
+	_shop_layer.visible = true
+	get_tree().paused = true
+	_set_os_cursor(true)
+	_crosshair.visible = false
+	_refresh_shop()
+
+
+func _close_shop() -> void:
+	if not _shop_open:
+		return
+	_shop_open = false
+	_shop_layer.visible = false
+	_resume_if_possible()
+
+
+func _refresh_shop() -> void:
+	if _shop_ref == null or not is_instance_valid(_shop_ref) or _shop_offers_box == null:
+		return
+	var offers: Array = _shop_ref.get("offers")
+	if offers.size() <= 0:
+		return
+	_shop_gold_label.text = "ЗОЛОТО  %d ◈" % GameState.gold
+	if _shop_reroll_btn != null:
+		_shop_reroll_btn.disabled = GameState.gold < DB.REROLL_COST
+	_clear(_shop_offers_box)
+	for i in offers.size():
+		var offer: Dictionary = offers[i]
+		var item_id := str(offer.get("item_id", "fang"))
+		var rarity := int(offer.get("rarity", 0))
+		var price := int(offer.get("price", 30))
+		var bought := bool(offer.get("bought", false))
+		var rarity_color: Color = DB.RARITY_COLORS[clampi(rarity, 0, DB.RARITY_COLORS.size() - 1)]
+		var card := Button.new()
+		card.custom_minimum_size = Vector2(240, 246)
+		card.focus_mode = Control.FOCUS_ALL
+		card.disabled = bought or GameState.gold < price
+		card.add_theme_stylebox_override("normal", UIKit.stylebox(UIKit.PANEL_2, rarity_color if not bought else Color(0.24, 0.22, 0.3), 8, 2))
+		card.add_theme_stylebox_override("hover", UIKit.stylebox(UIKit.PANEL_2.lightened(0.12), rarity_color, 8, 3))
+		card.add_theme_stylebox_override("pressed", UIKit.stylebox(UIKit.PANEL, rarity_color, 8, 3))
+		card.add_theme_stylebox_override("disabled", UIKit.stylebox(Color(0.09, 0.08, 0.12, 0.95), Color(0.22, 0.2, 0.28), 8, 1))
+		card.pressed.connect(_shop_buy.bind(i))
+		_shop_offers_box.add_child(card)
+
+		var box := UIKit.vbox(5)
+		box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		box.set_anchors_preset(Control.PRESET_FULL_RECT)
+		box.offset_left = 12
+		box.offset_right = -12
+		box.offset_top = 8
+		box.offset_bottom = -8
+		card.add_child(box)
+		var rarity_word: String = DB.RARITY_NAMES[clampi(rarity, 0, DB.RARITY_NAMES.size() - 1)]
+		var top := UIKit.label("%s  ·  [%d]" % [rarity_word, i + 1], 11, rarity_color, HORIZONTAL_ALIGNMENT_CENTER)
+		top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		box.add_child(top)
+		var icon := TextureRect.new()
+		icon.texture = load("res://art/pickup_item.svg")
+		icon.modulate = DB.item_color(item_id, rarity)
+		if bought:
+			icon.modulate = Color(0.4, 0.4, 0.45, 0.5)
+		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		icon.custom_minimum_size = Vector2(50, 50)
+		icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		box.add_child(icon)
+		var name_l := UIKit.label(DB.item_name(item_id, rarity), 15, UIKit.MUTED if bought else rarity_color, HORIZONTAL_ALIGNMENT_CENTER)
+		name_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		name_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		box.add_child(name_l)
+		var desc_l := UIKit.label(DB.item_description(item_id, rarity), 13, UIKit.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
+		desc_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		desc_l.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		desc_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		box.add_child(desc_l)
+		var footer_l: Label
+		if bought:
+			footer_l = UIKit.label("КУПЛЕНО", 13, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+		elif GameState.gold >= price:
+			footer_l = UIKit.label("КУПИТЬ — %d ◈" % price, 14, UIKit.GOLD, HORIZONTAL_ALIGNMENT_CENTER)
+		else:
+			footer_l = UIKit.label("НУЖНО %d ◈" % price, 14, Color(0.85, 0.35, 0.3), HORIZONTAL_ALIGNMENT_CENTER)
+		footer_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		box.add_child(footer_l)
+
+
+func _shop_buy(index: int) -> void:
+	if not _shop_open or _shop_ref == null or not is_instance_valid(_shop_ref):
+		return
+	_shop_ref.buy_offer(index)
+	_refresh_shop()
+	_refresh_top_items()
+
+
+func _shop_reroll() -> void:
+	if not _shop_open or _shop_ref == null or not is_instance_valid(_shop_ref):
+		return
+	if _shop_ref.reroll() == 1:
+		_refresh_shop()
+
+
 func _build_boss_intro() -> void:
 	_intro_layer = _make_overlay(0.68)
 	_intro_layer.visible = false
@@ -399,7 +557,7 @@ func _on_health_changed(current: float, maximum: float) -> void:
 func _process(_delta: float) -> void:
 	if _guide == null:
 		return
-	if game == null or not is_instance_valid(game) or _levelup_open or _pause_open or _death_open or _victory_open or _intro_open or _settings_open:
+	if game == null or not is_instance_valid(game) or _levelup_open or _pause_open or _death_open or _victory_open or _intro_open or _settings_open or _shop_open:
 		_guide.visible = false
 		return
 	if bool(game.get("game_over")) or bool(game.get("boss_active")) or bool(game.get("goal_done")):
@@ -449,12 +607,16 @@ func _on_xp_changed(current: int, need: int) -> void:
 
 func _on_gold_changed(amount: int) -> void:
 	_gold_label.text = "ЗОЛОТО  %d" % amount
+	if _shop_open:
+		_refresh_shop()
 
 
 func _on_items_changed() -> void:
 	_refresh_top_items()
 	if _pause_open:
 		_refresh_pause()
+	if _shop_open:
+		_refresh_shop()
 
 
 func _refresh_top_items() -> void:
@@ -619,7 +781,7 @@ func _rebuild_levelup_cards() -> void:
 	for i in _levelup_options.size():
 		var upg: Dictionary = _levelup_options[i]
 		var btn := Button.new()
-		btn.custom_minimum_size = Vector2(300, 220)
+		btn.custom_minimum_size = Vector2(244, 232)
 		btn.focus_mode = Control.FOCUS_ALL
 		btn.add_theme_stylebox_override("normal", UIKit.stylebox(UIKit.PANEL_2, upg.get("color", UIKit.ACCENT), 8, 1))
 		btn.add_theme_stylebox_override("hover", UIKit.stylebox(UIKit.PANEL_2.lightened(0.1), upg.get("color", UIKit.ACCENT), 8, 2))
@@ -639,10 +801,10 @@ func _rebuild_levelup_cards() -> void:
 		var stat_text := DB.stats_description(upg.get("stats", {}))
 		if mult > 1.0:
 			stat_text += "\n\n×%.1f для твоего пути" % mult
-		var name_label := UIKit.label(str(upg.get("name", "?")), 24, upg.get("color", UIKit.ACCENT), HORIZONTAL_ALIGNMENT_CENTER)
+		var name_label := UIKit.label(str(upg.get("name", "?")), 21, upg.get("color", UIKit.ACCENT), HORIZONTAL_ALIGNMENT_CENTER)
 		name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		box.add_child(name_label)
-		var desc := UIKit.label(stat_text, 15, UIKit.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
+		var desc := UIKit.label(stat_text, 14, UIKit.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
 		desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		desc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		desc.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -671,6 +833,28 @@ func _choose_upgrade(index: int) -> void:
 func _input(event: InputEvent) -> void:
 	if _settings_open:
 		return
+	if _shop_open:
+		if event is InputEventKey:
+			if event.pressed and not event.echo:
+				match event.physical_keycode:
+					KEY_1, KEY_KP_1:
+						_shop_buy(0)
+					KEY_2, KEY_KP_2:
+						_shop_buy(1)
+					KEY_3, KEY_KP_3:
+						_shop_buy(2)
+					KEY_4, KEY_KP_4:
+						_shop_buy(3)
+					KEY_R:
+						_shop_reroll()
+					KEY_ESCAPE, KEY_E, KEY_TAB:
+						_close_shop()
+			get_viewport().set_input_as_handled()
+		elif event is InputEventJoypadButton:
+			if event.pressed and (event.is_action_pressed("pause") or event.is_action_pressed("interact") or event.is_action_pressed("inventory")):
+				_close_shop()
+			get_viewport().set_input_as_handled()
+		return
 	if event is InputEventKey:
 		if not event.pressed or event.echo:
 			return
@@ -682,6 +866,8 @@ func _input(event: InputEvent) -> void:
 					_choose_upgrade(1)
 				KEY_3, KEY_KP_3:
 					_choose_upgrade(2)
+				KEY_4, KEY_KP_4:
+					_choose_upgrade(3)
 			get_viewport().set_input_as_handled()
 			return
 	elif not (event is InputEventJoypadButton):
@@ -703,7 +889,7 @@ func _input(event: InputEvent) -> void:
 ## ---------------------------------------------------------------------------
 
 func _open_pause() -> void:
-	if _levelup_open or _death_open or _victory_open or _intro_open:
+	if _levelup_open or _death_open or _victory_open or _intro_open or _shop_open:
 		return
 	_pause_open = true
 	get_tree().paused = true
@@ -806,7 +992,8 @@ func _refresh_pause() -> void:
 		var empty := UIKit.label(empty_text, 13, UIKit.MUTED)
 		empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_items_box.add_child(empty)
-	for view in views:
+	for idx in views.size():
+		var view: Dictionary = views[idx]
 		var row_panel := UIKit.panel(UIKit.PANEL_2, Color(0.27, 0.23, 0.33), 5)
 		_items_box.add_child(row_panel)
 		var row := UIKit.hbox(10)
@@ -821,6 +1008,11 @@ func _refresh_pause() -> void:
 		row.add_child(texts)
 		texts.add_child(UIKit.label(str(view["name"]), 13, DB.RARITY_COLORS[int(view["rarity"])]))
 		texts.add_child(UIKit.label(str(view["desc"]), 11, UIKit.MUTED))
+		var sell_price := DB.item_sell_price(int(view["rarity"]))
+		var sell_btn := UIKit.button("ПРОДАТЬ +%d" % sell_price, 11, UIKit.MUTED, Vector2(102, 30))
+		sell_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		sell_btn.pressed.connect(_on_sell_pressed.bind(idx))
+		row.add_child(sell_btn)
 
 	var can_craft := GameState.character_allows_items() and _has_craft_pair()
 	_craft_button.disabled = not can_craft
@@ -829,19 +1021,27 @@ func _refresh_pause() -> void:
 	elif GameState.character_id == "scavenger":
 		_restriction_label.text = "Мародёр не покупает и не подбирает найденное: его товар — груз караванов."
 	else:
-		_restriction_label.text = "Скрафтить можно два предмета одной редкости (обычные или редкие)."
+		_restriction_label.text = "Два предмета одной редкости (обычные, редкие или эпические) крафтятся в ранг выше — до легендарного."
 
 
 func _has_craft_pair() -> bool:
-	var c0 := 0
-	var c1 := 0
+	var counts := {}
 	for it in GameState.items:
 		var rarity := int(it["rarity"])
-		if rarity == 0:
-			c0 += 1
-		elif rarity == 1:
-			c1 += 1
-	return c0 >= 2 or c1 >= 2
+		counts[rarity] = int(counts.get(rarity, 0)) + 1
+	for rarity in counts.keys():
+		if int(rarity) < DB.RARITY_NAMES.size() - 1 and int(counts[rarity]) >= 2:
+			return true
+	return false
+
+
+func _on_sell_pressed(index: int) -> void:
+	var gained := GameState.sell_item(index)
+	if gained > 0:
+		toast("Продано за %d золота" % gained)
+		Audio.sfx("coin", -8.0)
+		_refresh_pause()
+		_refresh_top_items()
 
 
 func _on_craft_pressed() -> void:
@@ -971,7 +1171,7 @@ func _set_os_cursor(visible_mode: bool) -> void:
 
 
 func _resume_if_possible() -> void:
-	if _levelup_open or _pause_open or _death_open or _victory_open or _intro_open or _settings_open:
+	if _levelup_open or _pause_open or _death_open or _victory_open or _intro_open or _settings_open or _shop_open:
 		return
 	get_tree().paused = false
 	_crosshair.visible = true

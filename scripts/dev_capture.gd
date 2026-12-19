@@ -24,6 +24,9 @@ func _ready() -> void:
 	await _capture_extra()
 	await _capture_caravan()
 	await _capture_camp()
+	await _capture_poi()
+	await _capture_shop()
+	await _capture_barrel()
 	await _capture_ending()
 	print("Скриншоты сохранены в ", OUT_DIR)
 	get_tree().quit()
@@ -92,22 +95,28 @@ func _capture_game() -> void:
 	# Ждём, пока баннер локации погаснет, и идём вперёд: срабатывает первый отряд.
 	await get_tree().create_timer(2.2).timeout
 	if is_instance_valid(game) and game.player != null:
-		game.player.global_position = game.route_point_at(game.route_length * 0.075)
+		game.player.global_position = game.route_point_at(game.route_length * 0.112)
 		await get_tree().create_timer(1.5).timeout
 		await _shot("19_route_combat.png")
 
-	# Ближний бой Стража: кольцо удара вокруг героя.
+	# Ближний бой Стража: рассекающий взмах в сторону прицела.
 	if is_instance_valid(game) and game.player != null:
 		var hero = game.player
 		for node in get_tree().get_nodes_in_group("enemies"):
 			if is_instance_valid(node):
 				node.queue_free()
-		var victim_a: Node = game.spawn_enemy("slime", hero.global_position + Vector2(78, -18), {})
-		var victim_b: Node = game.spawn_enemy("runner", hero.global_position + Vector2(-62, 46), {})
-		await get_tree().create_timer(0.25).timeout
+		for node in get_tree().get_nodes_in_group("crates"):
+			if is_instance_valid(node):
+				node.queue_free()
+		var victim_a: Node = game.spawn_enemy("slime", hero.global_position + Vector2(92, -22), {})
+		var victim_b: Node = game.spawn_enemy("runner", hero.global_position + Vector2(82, 38), {})
+		await get_tree().create_timer(0.2).timeout
+		hero.aim_dir = Vector2(1.0, 0.16).normalized()
 		hero.attack_cd = 0.0
+		hero.force_attack = true
 		hero._attack()
-		await get_tree().create_timer(0.05).timeout
+		hero.force_attack = false
+		await get_tree().create_timer(0.045).timeout
 		await _shot("15_knight_melee.png")
 		if is_instance_valid(victim_a):
 			victim_a.queue_free()
@@ -137,8 +146,14 @@ func _capture_game() -> void:
 		game._start_boss()
 		await get_tree().create_timer(3.4).timeout
 		await _shot("07_boss.png")
-		await get_tree().create_timer(4.2).timeout
+		if is_instance_valid(game) and game.boss != null and is_instance_valid(game.boss):
+			game.boss._attack_spiral()
+		await get_tree().create_timer(0.56).timeout
 		await _shot("08_boss_attacks.png")
+		if is_instance_valid(game) and game.boss != null and is_instance_valid(game.boss):
+			game.boss._attack_cross()
+		await get_tree().create_timer(0.3).timeout
+		await _shot("08b_boss_cross.png")
 		if is_instance_valid(game) and game.boss != null and is_instance_valid(game.boss):
 			game.boss.take_damage(999999.0)
 			await get_tree().create_timer(3.0).timeout
@@ -185,7 +200,13 @@ func _capture_extra() -> void:
 	await get_tree().create_timer(1.2).timeout
 	if is_instance_valid(game) and game.player != null:
 		# Подходим к первому святилищу: Клятвоносец охраняет Печать.
-		game.player.global_position = game.route_point_at(game.route_length * 0.22)
+		var shrine_pos := Vector2.ZERO
+		for entry in game.plan:
+			if str(entry.get("kind", "")) == "shrine":
+				shrine_pos = entry.get("pos", Vector2.ZERO)
+				break
+		if shrine_pos != Vector2.ZERO:
+			game.player.global_position = game.clamp_to_level(shrine_pos + Vector2(-215, 76), 44.0)
 		game.player.hp = game.player.max_hp
 		await get_tree().create_timer(1.1).timeout
 	var hud = game.hud
@@ -236,10 +257,89 @@ func _capture_camp() -> void:
 	await get_tree().create_timer(1.2).timeout
 	if is_instance_valid(game) and game.player != null:
 		var normal: Vector2 = game.route_normal_at(game.camp_s)
-		game.player.global_position = game.clamp_to_level(game.camp_point + normal * 96.0, 40.0)
+		game.player.global_position = game.clamp_to_level(game.camp_point + normal * 44.0, 40.0)
 		game.player.hp = game.player.max_hp
 		await get_tree().create_timer(2.4).timeout
 		await _shot("18_route_camp.png")
+	get_tree().paused = false
+	_free_current()
+	await get_tree().process_frame
+
+
+func _capture_poi() -> void:
+	_free_current()
+	GameState.start_run("knight")
+	GameState.start_location(0)
+	var game: Node = load("res://scenes/game.tscn").instantiate()
+	_current = game
+	get_tree().root.add_child(game)
+	await get_tree().create_timer(1.4).timeout
+	var obelisk: Node = null
+	for node in get_tree().get_nodes_in_group("pois"):
+		if is_instance_valid(node) and str(node.get("kind")) == "obelisk":
+			obelisk = node
+			break
+	if is_instance_valid(game) and game.player != null and obelisk != null:
+		game.player.global_position = game.clamp_to_level(obelisk.global_position + Vector2(-90, 46), 40.0)
+		game.player.hp = game.player.max_hp
+		await get_tree().create_timer(2.1).timeout
+		await _shot("20_route_poi.png")
+		if obelisk.can_interact():
+			obelisk.interact()
+		await get_tree().create_timer(0.28).timeout
+		await _shot("21_route_poi_buff.png")
+	get_tree().paused = false
+	_free_current()
+	await get_tree().process_frame
+
+
+func _capture_shop() -> void:
+	_free_current()
+	GameState.start_run("knight")
+	GameState.add_gold(160.0)
+	GameState.add_item("fang", 0, "drop")
+	GameState.add_item("heart", 1, "drop")
+	GameState.add_item("eye", 2, "drop")
+	GameState.start_location(0)
+	var game: Node = load("res://scenes/game.tscn").instantiate()
+	_current = game
+	get_tree().root.add_child(game)
+	await get_tree().create_timer(1.2).timeout
+	if is_instance_valid(game) and game.shop != null and is_instance_valid(game.shop):
+		game.open_shop(game.shop)
+		await get_tree().create_timer(0.45).timeout
+		await _shot("22_route_shop.png")
+		if game.hud != null and is_instance_valid(game.hud):
+			game.hud.call("_close_shop")
+	get_tree().paused = false
+	_free_current()
+	await get_tree().process_frame
+
+
+func _capture_barrel() -> void:
+	_free_current()
+	GameState.start_run("ranger")
+	GameState.start_location(0)
+	var game: Node = load("res://scenes/game.tscn").instantiate()
+	_current = game
+	get_tree().root.add_child(game)
+	await get_tree().create_timer(1.2).timeout
+	var barrel: Node = null
+	for node in get_tree().get_nodes_in_group("crates"):
+		if is_instance_valid(node) and str(node.get("kind")) == "barrel":
+			barrel = node
+			break
+	if is_instance_valid(game) and game.player != null and barrel != null:
+		game.player.global_position = game.clamp_to_level(barrel.global_position + Vector2(-230, 40), 40.0)
+		game.player.hp = game.player.max_hp
+		game.spawn_enemy("slime", barrel.global_position + Vector2(66, -20), {})
+		game.spawn_enemy("runner", barrel.global_position + Vector2(54, 50), {})
+		game.spawn_enemy("runner", barrel.global_position + Vector2(-52, 64), {})
+		await get_tree().create_timer(1.9).timeout
+		game.player.aim_dir = Vector2.RIGHT
+		barrel.take_damage(9999.0)
+		await get_tree().create_timer(0.14).timeout
+		await _shot("23_barrel_explosion.png")
 	get_tree().paused = false
 	_free_current()
 	await get_tree().process_frame

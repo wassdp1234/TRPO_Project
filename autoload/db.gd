@@ -2,18 +2,21 @@ extends Node
 ## Статическая база контента: персонажи, локации, враги, боссы, предметы.
 ## Все числа намеренно вынесены сюда, чтобы прототип было легко балансировать.
 
-const RARITY_NAMES := ["Обычный", "Редкий", "Эпический"]
-const RARITY_COLORS := [Color(0.74, 0.74, 0.78), Color(0.35, 0.72, 1.0), Color(0.95, 0.62, 0.25)]
-const RARITY_MULT := [1.0, 1.8, 3.0]
-const RARITY_WEIGHTS := [0.68, 0.26, 0.06]
+const RARITY_NAMES := ["Обычный", "Редкий", "Эпический", "Легендарный"]
+const RARITY_COLORS := [Color(0.74, 0.74, 0.78), Color(0.35, 0.72, 1.0), Color(0.95, 0.62, 0.25), Color(1.0, 0.36, 0.42)]
+const RARITY_MULT := [1.0, 1.8, 3.0, 4.6]
+const RARITY_WEIGHTS := [0.62, 0.27, 0.09, 0.02]
+const RARITY_PRICE := [30, 55, 90, 150]
+const RARITY_SELL := [12, 25, 45, 80]
+const REROLL_COST := 10
 
 ## Формы прилагательного по роду предмета: m — мужской, f — женский,
 ## n — средний, p — множественное число.
 const RARITY_FORMS := {
-	"m": ["Обычный", "Редкий", "Эпический"],
-	"f": ["Обычная", "Редкая", "Эпическая"],
-	"n": ["Обычное", "Редкое", "Эпическое"],
-	"p": ["Обычные", "Редкие", "Эпические"],
+	"m": ["Обычный", "Редкий", "Эпический", "Легендарный"],
+	"f": ["Обычная", "Редкая", "Эпическая", "Легендарная"],
+	"n": ["Обычное", "Редкое", "Эпическое", "Легендарное"],
+	"p": ["Обычные", "Редкие", "Эпические", "Легендарные"],
 }
 
 const STAT_NAMES := {
@@ -44,10 +47,10 @@ const CHARACTERS := {
 	"knight": {
 		"id": "knight",
 		"name": "СТРАЖ",
-		"role": "Ближний бой · вихрь",
+		"role": "Ближний бой · рассекающий взмах",
 		"story": "Последний из гарнизона, что стоял у врат. Его броня помнит больше ударов, чем он сам.",
-		"desc": "Бьёт клинком по всем врагам вокруг себя. Урон выше, но нужно подходить вплотную.",
-		"passive": "Вихрь стали: удар по радиусу вокруг героя, +15% урона, +45 HP.",
+		"desc": "Широкий взмах клинком в сторону прицела. Каждый третий удар — круговая казнь вокруг героя. Урон выше, но нужно подходить вплотную.",
+		"passive": "Клинок стража: конусный взмах, каждый 3-й удар бьёт по кругу. +15% урона, +45 HP.",
 		"sprite": "res://art/char_knight.svg",
 		"color": Color(0.9, 0.66, 0.35),
 		"mods": {
@@ -58,10 +61,14 @@ const CHARACTERS := {
 		},
 		"weapon": {
 			"name": "Тяжёлый клинок",
+			"attack_kind": "slash",
 			"melee": true,
-			"damage": 1.6,
-			"cooldown": 0.7,
-			"melee_radius": 125.0,
+			"damage": 1.55,
+			"cooldown": 0.62,
+			"melee_radius": 138.0,
+			"arc_deg": 132.0,
+			"combo_every": 3,
+			"combo_mult": 1.25,
 			"color": Color(1.0, 0.82, 0.5),
 			"sfx_pitch": 0.75,
 		},
@@ -69,10 +76,10 @@ const CHARACTERS := {
 	"ranger": {
 		"id": "ranger",
 		"name": "СЛЕДОПЫТ",
-		"role": "Быстрые стрелы",
+		"role": "Дальний бой · веер стрел",
 		"story": "Она читала пепел как карту. Там, где другие видели смерть, она видела тропу.",
-		"desc": "Стреляет чаще и быстрее всех, но живёт меньше. Снаряды пронзают одну цель.",
-		"passive": "Зоркий глаз: +5% шанса крита.",
+		"desc": "Стреляет веером из трёх стрел в сторону прицела. Каждый четвёртый залп — усиленный: пять стрел с повышенным пробитием. Живёт меньше остальных.",
+		"passive": "Зоркий глаз: залп из 3 стрел, каждый 4-й — 5 стрел с пробитием. +30% скорости атаки, +5% крита.",
 		"sprite": "res://art/char_ranger.svg",
 		"color": Color(0.45, 0.85, 0.55),
 		"mods": {
@@ -83,11 +90,17 @@ const CHARACTERS := {
 		},
 		"weapon": {
 			"name": "Пепельный лук",
+			"attack_kind": "volley",
 			"texture": "arrow",
-			"damage": 0.9,
-			"cooldown": 0.36,
-			"speed": 780.0,
-			"range": 620.0,
+			"damage": 0.55,
+			"cooldown": 0.44,
+			"shots": 3,
+			"spread": 0.2,
+			"salvo_every": 4,
+			"salvo_shots": 5,
+			"salvo_pierce": 2,
+			"speed": 860.0,
+			"range": 640.0,
 			"radius": 7.0,
 			"pierce": 1,
 			"color": Color(0.72, 1.0, 0.7),
@@ -99,8 +112,8 @@ const CHARACTERS := {
 		"name": "МАРОДЁР",
 		"role": "Грабит караваны",
 		"story": "Он не ищет сокровища. Он ждёт, пока сокровища проедут мимо — и отбирает их.",
-		"desc": "Не подбирает найденные предметы, не покупает в лавке и не выбивает лут из обычных врагов. Зато через пустошь идут караваны с товаром.",
-		"passive": "Стервятник: уничтожайте караваны и забирайте их груз. Лавка, клады и дроп с врагов недоступны.",
+		"desc": "Не подбирает найденные предметы, не покупает в лавке и не выбивает лут из обычных врагов. Зато через пустошь идут караваны с товаром, а его нож рикошетит между врагами.",
+		"passive": "Стервятник: нож рикошетит до 3 врагов подряд. Уничтожайте караваны и забирайте их груз. Лавка, клады и дроп с врагов недоступны.",
 		"sprite": "res://art/char_scavenger.svg",
 		"color": Color(0.75, 0.55, 1.0),
 		"mods": {
@@ -110,13 +123,17 @@ const CHARACTERS := {
 		},
 		"weapon": {
 			"name": "Метательный нож",
+			"attack_kind": "ricochet",
 			"texture": "knife",
-			"damage": 0.85,
-			"cooldown": 0.42,
-			"speed": 640.0,
-			"range": 500.0,
+			"damage": 0.9,
+			"cooldown": 0.44,
+			"speed": 660.0,
+			"range": 520.0,
 			"radius": 9.0,
 			"pierce": 0,
+			"bounces": 3,
+			"bounce_range": 280.0,
+			"bounce_mult": 0.85,
 			"color": Color(0.85, 0.7, 1.0),
 			"sfx_pitch": 1.45,
 		},
@@ -124,10 +141,10 @@ const CHARACTERS := {
 	"ascetic": {
 		"id": "ascetic",
 		"name": "АСКЕТ",
-		"role": "Только уровень",
+		"role": "Дальний бой · взрыв искры",
 		"story": "Он отказался от вещей, имён и страха. Осталась только дорога и пустота, что отвечает на зов.",
-		"desc": "Не может использовать предметы: ни найденные, ни купленные, ни выбитые. Зато растёт вдвое быстрее и усиливает улучшения вдвое.",
-		"passive": "Путь пустоты: ×2 опыта, ×2 эффект улучшений. Предметы обращаются в опыт.",
+		"desc": "Не может использовать предметы: ни найденные, ни купленные, ни выбитые. Зато растёт вдвое быстрее, усиливает улучшения вдвое, а его искра взрывается по площади.",
+		"passive": "Путь пустоты: искра обета взрывается по площади, ×2 опыта, ×2 эффект улучшений. Предметы обращаются в опыт.",
 		"sprite": "res://art/char_ascetic.svg",
 		"color": Color(0.95, 0.9, 0.65),
 		"mods": {
@@ -137,13 +154,16 @@ const CHARACTERS := {
 		},
 		"weapon": {
 			"name": "Искра обета",
+			"attack_kind": "orb",
 			"texture": "orb",
-			"damage": 1.0,
-			"cooldown": 0.55,
-			"speed": 520.0,
+			"damage": 1.15,
+			"cooldown": 0.5,
+			"speed": 500.0,
 			"range": 560.0,
-			"radius": 11.0,
-			"pierce": 1,
+			"radius": 12.0,
+			"pierce": 0,
+			"splash_radius": 82.0,
+			"splash_mult": 0.6,
 			"color": Color(1.0, 0.92, 0.6),
 			"sfx_pitch": 1.0,
 		},
@@ -246,12 +266,20 @@ const ENEMIES := {
 		"sprite": "res://art/enemy_slime.svg",
 		"hp": 24.0, "speed": 55.0, "damage": 7.0, "xp": 4.0, "gold": 1,
 		"radius": 15.0, "scale": 1.0, "ranged": false,
+		"split": 2, "split_type": "slimelet",
+	},
+	"slimelet": {
+		"type": "slimelet", "name": "Осколок слизня",
+		"sprite": "res://art/enemy_slime.svg",
+		"hp": 10.0, "speed": 80.0, "damage": 4.0, "xp": 2.0, "gold": 0,
+		"radius": 9.0, "scale": 0.56, "ranged": false, "no_split": true,
 	},
 	"runner": {
 		"type": "runner", "name": "Бегун",
 		"sprite": "res://art/enemy_runner.svg",
 		"hp": 16.0, "speed": 118.0, "damage": 6.0, "xp": 5.0, "gold": 1,
 		"radius": 13.0, "scale": 1.0, "ranged": false,
+		"dash_every": 2.6, "dash_range": 360.0, "dash_speed_mult": 3.3,
 	},
 	"skeleton": {
 		"type": "skeleton", "name": "Скелет-лучник",
@@ -260,18 +288,28 @@ const ENEMIES := {
 		"radius": 15.0, "scale": 1.0, "ranged": true,
 		"keep_distance": 230.0, "shot_cooldown": 2.4, "shot_speed": 250.0,
 		"shot_damage": 8.0, "shot_color": Color(0.75, 1.0, 0.8),
+		"fan_every": 3, "fan_count": 3, "fan_spread": 0.26,
+	},
+	"bomber": {
+		"type": "bomber", "name": "Пепельный бомбист",
+		"sprite": "res://art/enemy_bomber.svg",
+		"hp": 26.0, "speed": 86.0, "damage": 8.0, "xp": 7.0, "gold": 2,
+		"radius": 15.0, "scale": 1.0, "ranged": false,
+		"explode_radius": 118.0, "explode_damage": 16.0,
 	},
 	"brute": {
 		"type": "brute", "name": "Ржавый громила",
 		"sprite": "res://art/enemy_brute.svg",
 		"hp": 72.0, "speed": 48.0, "damage": 13.0, "xp": 14.0, "gold": 3,
 		"radius": 22.0, "scale": 1.15, "ranged": false,
+		"slam_every": 4.4, "slam_radius": 96.0, "slam_damage": 14.0,
 	},
 	"elite": {
 		"type": "elite", "name": "Клятвоносец",
 		"sprite": "res://art/enemy_elite.svg",
 		"hp": 150.0, "speed": 68.0, "damage": 15.0, "xp": 30.0, "gold": 10,
 		"radius": 24.0, "scale": 1.25, "ranged": false, "elite": true,
+		"slam_every": 3.8, "slam_radius": 124.0, "slam_damage": 18.0,
 	},
 }
 
@@ -300,14 +338,15 @@ const BOSSES := {
 		"name": "ПЕПЕЛЬНЫЙ КОЛОСС",
 		"subtitle": "Хранитель первой печати",
 		"lore": "Он был стеной, пока стена не сгорела. Теперь он — то, что осталось.",
-		"hp": 1150.0,
+		"hp": 1350.0,
 		"speed": 52.0,
 		"radius": 46.0,
 		"scale": 1.9,
 		"sprite": "res://art/boss_colossus.svg",
 		"tint": Color(1.0, 0.88, 0.75),
 		"color": Color(1.0, 0.55, 0.2),
-		"cycle": 3.2,
+		"cycle": 2.9,
+		"attacks": ["radial", "slam", "charge", "summon", "spiral"],
 		"radial_count": 12,
 		"radial_speed": 205.0,
 		"radial_damage": 10.0,
@@ -315,20 +354,28 @@ const BOSSES := {
 		"slam_radius": 92.0,
 		"slam_count": 2,
 		"summon_count": 3,
-		"summon_types": ["runner"],
+		"summon_types": ["runner", "bomber"],
+		"charge_damage": 24.0,
+		"charge_speed": 600.0,
+		"spiral_rings": 3,
+		"spiral_count": 9,
+		"spiral_speed": 190.0,
+		"spiral_damage": 9.0,
+		"cross_speed": 290.0,
 	},
 	"engine": {
 		"name": "РЖАВЫЙ МЕХАНИЗМ",
 		"subtitle": "Сердце затопленных шахт",
 		"lore": "Он пережил своих создателей. Ему всё равно, кому служить.",
-		"hp": 1750.0,
+		"hp": 1950.0,
 		"speed": 48.0,
 		"radius": 50.0,
 		"scale": 1.95,
 		"sprite": "res://art/boss_engine.svg",
 		"tint": Color(0.8, 1.0, 0.95),
 		"color": Color(0.35, 0.95, 0.82),
-		"cycle": 3.0,
+		"cycle": 2.8,
+		"attacks": ["radial", "slam", "summon", "cross", "charge"],
 		"radial_count": 16,
 		"radial_speed": 225.0,
 		"radial_damage": 11.0,
@@ -336,20 +383,28 @@ const BOSSES := {
 		"slam_radius": 105.0,
 		"slam_count": 3,
 		"summon_count": 3,
-		"summon_types": ["skeleton"],
+		"summon_types": ["skeleton", "bomber"],
+		"charge_damage": 26.0,
+		"charge_speed": 640.0,
+		"spiral_rings": 3,
+		"spiral_count": 10,
+		"spiral_speed": 210.0,
+		"spiral_damage": 10.0,
+		"cross_speed": 310.0,
 	},
 	"keeper": {
 		"name": "ХРАНИТЕЛЬ ОБЕТА",
 		"subtitle": "Последняя клятва",
 		"lore": "Три печати. Три обещания. Он помнит каждое — и ни одно не было сдержано.",
-		"hp": 2600.0,
+		"hp": 2900.0,
 		"speed": 60.0,
 		"radius": 48.0,
 		"scale": 2.05,
 		"sprite": "res://art/boss_keeper.svg",
 		"tint": Color(0.92, 0.85, 1.0),
 		"color": Color(0.72, 0.45, 1.0),
-		"cycle": 2.7,
+		"cycle": 2.5,
+		"attacks": ["radial", "spiral", "slam", "cross", "summon", "charge"],
 		"radial_count": 18,
 		"radial_speed": 235.0,
 		"radial_damage": 12.0,
@@ -357,7 +412,14 @@ const BOSSES := {
 		"slam_radius": 112.0,
 		"slam_count": 3,
 		"summon_count": 2,
-		"summon_types": ["brute"],
+		"summon_types": ["brute", "bomber"],
+		"charge_damage": 30.0,
+		"charge_speed": 660.0,
+		"spiral_rings": 4,
+		"spiral_count": 8,
+		"spiral_speed": 225.0,
+		"spiral_damage": 11.0,
+		"cross_speed": 330.0,
 	},
 }
 
@@ -376,20 +438,29 @@ const LOCATIONS := [
 		"goal_text": "Пройди пустошь по маршруту к вратам и одолей Хранителя",
 		"boss": "colossus",
 		"music": "wastes",
-		"world": Vector2(8400, 2400),
-		"corridor": 270.0,
-		"arena_radius": 460.0,
+		"world": Vector2(10000, 3800),
+		"corridor": 560.0,
+		"arena_radius": 540.0,
 		"route": [
-			Vector2(420, 1500), Vector2(1200, 1150), Vector2(2050, 1400),
-			Vector2(2900, 1750), Vector2(3750, 1450), Vector2(4500, 950),
-			Vector2(5350, 1050), Vector2(6100, 1500), Vector2(6850, 1700),
-			Vector2(7450, 1250),
+			Vector2(640, 2500), Vector2(1480, 2300), Vector2(2330, 1900),
+			Vector2(3180, 1550), Vector2(4030, 1750), Vector2(4830, 2300),
+			Vector2(5630, 2750), Vector2(6530, 2650), Vector2(7280, 2200),
+			Vector2(7980, 1600), Vector2(8680, 1350), Vector2(9300, 1500),
+		],
+		"pois": [
+			{"kind": "obelisk", "at": 0.15, "side": 1, "buff": "war"},
+			{"kind": "chest", "at": 0.285, "side": -1},
+			{"kind": "camp", "at": 0.40, "side": 1},
+			{"kind": "spring", "at": 0.615, "side": -1},
+			{"kind": "obelisk", "at": 0.71, "side": 1, "buff": "swift"},
+			{"kind": "camp", "at": 0.86, "side": -1},
 		],
 		"enemy_pool": [
 			{"type": "slime", "after": 0.0, "weight": 6.0},
 			{"type": "runner", "after": 10.0, "weight": 4.0},
-			{"type": "skeleton", "after": 25.0, "weight": 3.0},
-			{"type": "brute", "after": 50.0, "weight": 2.0},
+			{"type": "skeleton", "after": 22.0, "weight": 3.0},
+			{"type": "bomber", "after": 32.0, "weight": 2.0},
+			{"type": "brute", "after": 48.0, "weight": 2.0},
 		],
 		"mods": {
 			"gold_mult": 1.25,
@@ -412,25 +483,35 @@ const LOCATIONS := [
 		"story": "Под пеплом спят машины. Их сердца всё ещё бьются — и им это не нравится.",
 		"modifier_text": "+35% шанс лута · −15% макс. HP",
 		"goal_type": "kills",
-		"goal_value": 20.0,
+		"goal_value": 28.0,
 		"goal_text": "Пробейся по маршруту шахт: убитые враги заряжают врата",
 		"boss": "engine",
 		"music": "mines",
-		"world": Vector2(8600, 2600),
-		"corridor": 270.0,
-		"arena_radius": 460.0,
+		"world": Vector2(10400, 4000),
+		"corridor": 600.0,
+		"arena_radius": 540.0,
 		"route": [
-			Vector2(420, 2050), Vector2(1300, 2200), Vector2(2200, 1900),
-			Vector2(3000, 1300), Vector2(3750, 900), Vector2(4550, 1250),
-			Vector2(5350, 1950), Vector2(6200, 2150), Vector2(7000, 1700),
-			Vector2(7700, 1150),
+			Vector2(660, 2900), Vector2(1500, 3200), Vector2(2400, 3000),
+			Vector2(3250, 2400), Vector2(3950, 1700), Vector2(4800, 1300),
+			Vector2(5650, 1500), Vector2(6300, 2100), Vector2(7100, 2850),
+			Vector2(8000, 3150), Vector2(8850, 2750), Vector2(9550, 1950),
+		],
+		"pois": [
+			{"kind": "chest", "at": 0.14, "side": -1},
+			{"kind": "obelisk", "at": 0.235, "side": 1, "buff": "vigor"},
+			{"kind": "camp", "at": 0.36, "side": -1},
+			{"kind": "spring", "at": 0.60, "side": 1},
+			{"kind": "obelisk", "at": 0.70, "side": -1, "buff": "war"},
+			{"kind": "camp", "at": 0.82, "side": 1},
+			{"kind": "chest", "at": 0.90, "side": -1},
 		],
 		"enemy_pool": [
 			{"type": "runner", "after": 0.0, "weight": 5.0},
 			{"type": "slime", "after": 0.0, "weight": 3.0},
 			{"type": "skeleton", "after": 12.0, "weight": 4.0},
+			{"type": "bomber", "after": 18.0, "weight": 3.0},
 			{"type": "brute", "after": 25.0, "weight": 3.0},
-			{"type": "elite", "after": 45.0, "weight": 0.7},
+			{"type": "elite", "after": 45.0, "weight": 0.6},
 		],
 		"mods": {
 			"loot_bonus": 0.35,
@@ -457,18 +538,27 @@ const LOCATIONS := [
 		"goal_text": "Собери три Печати с Клятвоносцев на маршруте и открой врата",
 		"boss": "keeper",
 		"music": "vow",
-		"world": Vector2(8800, 2600),
-		"corridor": 270.0,
-		"arena_radius": 460.0,
+		"world": Vector2(10600, 3900),
+		"corridor": 580.0,
+		"arena_radius": 540.0,
 		"route": [
-			Vector2(420, 1000), Vector2(1300, 650), Vector2(2200, 750),
-			Vector2(3050, 1200), Vector2(3800, 1800), Vector2(4650, 2150),
-			Vector2(5500, 1900), Vector2(6300, 1400), Vector2(7100, 950),
-			Vector2(7850, 1350),
+			Vector2(640, 1700), Vector2(1450, 1150), Vector2(2350, 1050),
+			Vector2(3150, 1450), Vector2(3750, 2150), Vector2(4550, 2750),
+			Vector2(5450, 3000), Vector2(6350, 2750), Vector2(7100, 2150),
+			Vector2(7900, 1450), Vector2(8700, 1100), Vector2(9550, 1350),
+		],
+		"pois": [
+			{"kind": "obelisk", "at": 0.14, "side": -1, "buff": "swift"},
+			{"kind": "chest", "at": 0.21, "side": 1},
+			{"kind": "spring", "at": 0.42, "side": -1},
+			{"kind": "camp", "at": 0.66, "side": 1},
+			{"kind": "obelisk", "at": 0.74, "side": -1, "buff": "vigor"},
+			{"kind": "chest", "at": 0.89, "side": 1},
 		],
 		"enemy_pool": [
 			{"type": "runner", "after": 0.0, "weight": 4.0},
 			{"type": "skeleton", "after": 0.0, "weight": 4.0},
+			{"type": "bomber", "after": 10.0, "weight": 3.0},
 			{"type": "brute", "after": 15.0, "weight": 4.0},
 			{"type": "slime", "after": 0.0, "weight": 2.0},
 		],
@@ -556,7 +646,7 @@ func plural(count: int, one: String, few: String, many: String) -> String:
 func item_name(item_id: String, rarity: int) -> String:
 	var cfg := item(item_id)
 	var forms: Array = RARITY_FORMS.get(str(cfg.get("gender", "m")), RARITY_FORMS["m"])
-	var word: String = forms[clampi(rarity, 0, 2)]
+	var word: String = forms[clampi(rarity, 0, forms.size() - 1)]
 	return "%s %s" % [word, cfg.get("name", "?")]
 
 func item_description(item_id: String, rarity: int) -> String:
@@ -564,8 +654,33 @@ func item_description(item_id: String, rarity: int) -> String:
 
 func item_color(item_id: String, rarity: int) -> Color:
 	var base: Color = item(item_id).get("color", Color.WHITE)
-	var rarity_color: Color = RARITY_COLORS[clampi(rarity, 0, 2)]
+	var rarity_color: Color = RARITY_COLORS[clampi(rarity, 0, RARITY_COLORS.size() - 1)]
 	return base.lerp(rarity_color, 0.35)
+
+
+func item_price(rarity: int) -> int:
+	var r := clampi(rarity, 0, RARITY_PRICE.size() - 1)
+	return int(RARITY_PRICE[r])
+
+
+func item_sell_price(rarity: int) -> int:
+	var r := clampi(rarity, 0, RARITY_SELL.size() - 1)
+	return int(RARITY_SELL[r])
+
+
+## Редкость для лавки: чем дальше локация, тем выше шанс редких предложений.
+func roll_shop_rarity(rng: RandomNumberGenerator, location_index: int = 0) -> int:
+	var weights := [0.58 + 0.0, 0.28, 0.11 + 0.03 * float(location_index), 0.03 + 0.02 * float(location_index)]
+	var total := 0.0
+	for w in weights:
+		total += w
+	var roll := rng.randf() * total
+	var acc := 0.0
+	for i in weights.size():
+		acc += float(weights[i])
+		if roll <= acc:
+			return i
+	return 0
 
 func roll_rarity(rng: RandomNumberGenerator) -> int:
 	var roll := rng.randf()

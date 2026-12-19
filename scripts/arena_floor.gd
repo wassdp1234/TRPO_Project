@@ -1,12 +1,13 @@
 extends Node2D
-## Процедурный пол локации: дикая местность, извилистый маршрут-дорога,
-## площадка появления и арена Хранителя в конце пути.
+## Процедурный пол локации: дикая местность, широкая долина-маршрут с полянами
+## у мест интереса, площадка появления и арена Хранителя в конце пути.
 
-var world_size := Vector2(8400, 2400)
+var world_size := Vector2(10000, 3800)
 var palette: Dictionary = {}
 var route := PackedVector2Array()
-var corridor_half := 270.0
-var arena_radius := 460.0
+var corridor_half := 560.0
+var arena_radius := 540.0
+var clearings: Array = []
 var route_cum := PackedFloat32Array()
 var route_length := 0.0
 var patches: Array[Dictionary] = []
@@ -18,24 +19,26 @@ func setup(
 		palette_in: Dictionary,
 		seed_value: int,
 		route_in: PackedVector2Array = PackedVector2Array(),
-		corridor_in: float = 270.0,
-		arena_in: float = 460.0) -> void:
+		corridor_in: float = 560.0,
+		arena_in: float = 540.0,
+		clearings_in: Array = []) -> void:
 	world_size = size
 	palette = palette_in
 	route = route_in
 	corridor_half = corridor_in
 	arena_radius = arena_in
+	clearings = clearings_in
 	_prepare_route()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
-	for i in 80:
+	for i in 110:
 		patches.append({
 			"pos": Vector2(rng.randf_range(0.0, world_size.x), rng.randf_range(0.0, world_size.y)),
-			"radius": rng.randf_range(40.0, 220.0),
+			"radius": rng.randf_range(50.0, 260.0),
 			"alpha": rng.randf_range(0.04, 0.11),
 			"light": rng.randf() < 0.5,
 		})
-	for i in 170:
+	for i in 240:
 		motes.append(Vector3(rng.randf_range(0.0, world_size.x), rng.randf_range(0.0, world_size.y), rng.randf_range(1.0, 2.6)))
 	queue_redraw()
 
@@ -79,7 +82,7 @@ func _draw() -> void:
 		c.a = float(patch["alpha"])
 		draw_circle(patch["pos"], float(patch["radius"]), c)
 
-	var step := 200.0
+	var step := 220.0
 	var x := 0.0
 	while x <= world_size.x:
 		draw_line(Vector2(x, 0), Vector2(x, world_size.y), grid, 1.0)
@@ -93,7 +96,7 @@ func _draw() -> void:
 		draw_circle(Vector2(m.x, m.y), m.z, Color(accent.r, accent.g, accent.b, 0.12))
 
 	if route.size() >= 2:
-		_draw_road(floor_color, alt, accent)
+		_draw_valley(floor_color, alt, accent)
 		_draw_arena(floor_color, alt, accent)
 		_draw_spawn(alt, accent)
 
@@ -114,49 +117,60 @@ func _stroke_route(color: Color, width: float) -> void:
 		draw_circle(p, r, color)
 
 
-func _draw_road(floor_color: Color, alt: Color, accent: Color) -> void:
-	# Слои дороги непрозрачные: так стыки и круги на поворотах не дают пятен.
+func _draw_valley(floor_color: Color, alt: Color, accent: Color) -> void:
+	# Слои непрозрачные: стыки дороги и поляны сливаются в единую область.
 	var wild := floor_color.darkened(0.5)
 	var rim := wild.lerp(accent, 0.10)
-	_stroke_route(rim, corridor_half * 2.0 + 64.0)
-
 	var edge := wild.lerp(accent, 0.42)
-	_stroke_route(edge, corridor_half * 2.0 + 12.0)
-
 	var road_fill := floor_color.lightened(0.06)
-	_stroke_route(road_fill, corridor_half * 2.0)
-
 	var lane := road_fill.lerp(alt, 0.42)
-	_stroke_route(lane, corridor_half * 1.1)
-
 	var inner := road_fill.lightened(0.09)
-	_stroke_route(inner, corridor_half * 0.5)
+
+	_stroke_route(rim, corridor_half * 2.0 + 70.0)
+	for c in clearings:
+		draw_circle(c["pos"], float(c["radius"]) + 35.0, rim)
+
+	_stroke_route(edge, corridor_half * 2.0 + 12.0)
+	for c in clearings:
+		draw_circle(c["pos"], float(c["radius"]) + 6.0, edge)
+
+	_stroke_route(road_fill, corridor_half * 2.0)
+	for c in clearings:
+		draw_circle(c["pos"], float(c["radius"]), road_fill)
+
+	_stroke_route(lane, corridor_half * 1.28)
+	for c in clearings:
+		draw_circle(c["pos"], float(c["radius"]) * 0.6, lane)
+
+	_stroke_route(inner, corridor_half * 0.62)
+	for c in clearings:
+		draw_circle(c["pos"], float(c["radius"]) * 0.3, inner)
 
 	# Пунктир по оси маршрута — помогает не потерять дорогу.
 	var dash_color := accent
 	dash_color.a = 0.26
-	var dash_len := 34.0
-	var gap := 58.0
-	var d := 90.0
+	var dash_len := 38.0
+	var gap := 66.0
+	var d := 100.0
 	while d + dash_len < route_length - arena_radius * 0.7:
 		draw_line(_route_point_at(d), _route_point_at(d + dash_len), dash_color, 4.0, true)
 		d += dash_len + gap
 
-	# Стрелки-указатели направления каждые ~700 px.
+	# Стрелки-указатели направления.
 	var arrow_color := accent
-	arrow_color.a = 0.3
-	var s := 360.0
+	arrow_color.a = 0.32
+	var s := 380.0
 	while s < route_length - arena_radius:
 		var p := _route_point_at(s)
 		var dir := (_route_point_at(s + 12.0) - p).normalized()
 		if dir.length() > 0.1:
 			var n := Vector2(-dir.y, dir.x)
 			draw_polyline(PackedVector2Array([
-				p - dir * 12.0 + n * 11.0,
-				p + dir * 10.0,
-				p - dir * 12.0 - n * 11.0,
-			]), arrow_color, 4.0, true)
-		s += 700.0
+				p - dir * 13.0 + n * 12.0,
+				p + dir * 11.0,
+				p - dir * 13.0 - n * 12.0,
+			]), arrow_color, 4.5, true)
+		s += 760.0
 
 
 func _draw_arena(floor_color: Color, alt: Color, accent: Color) -> void:
@@ -170,30 +184,30 @@ func _draw_arena(floor_color: Color, alt: Color, accent: Color) -> void:
 	ring.a = 0.55
 	draw_arc(c, arena_radius, 0.0, TAU, 128, ring, 6.0)
 	ring.a = 0.2
-	draw_arc(c, arena_radius - 46.0, 0.0, TAU, 128, ring, 2.0)
-	draw_arc(c, 150.0, 0.0, TAU, 64, ring, 2.0)
+	draw_arc(c, arena_radius - 48.0, 0.0, TAU, 128, ring, 2.0)
+	draw_arc(c, 160.0, 0.0, TAU, 64, ring, 2.0)
 	ring.a = 0.14
 	for i in 12:
 		var a := TAU * float(i) / 12.0
 		var dir := Vector2.RIGHT.rotated(a)
-		draw_line(c + dir * 150.0, c + dir * (arena_radius - 46.0), ring, 2.0, true)
+		draw_line(c + dir * 160.0, c + dir * (arena_radius - 48.0), ring, 2.0, true)
 	ring.a = 0.4
-	draw_arc(c, 46.0, 0.0, TAU, 32, ring, 2.0)
+	draw_arc(c, 48.0, 0.0, TAU, 32, ring, 2.0)
 	draw_arc(c, 14.0, 0.0, TAU, 16, ring, 2.0)
 
 
 func _draw_spawn(alt: Color, accent: Color) -> void:
 	var p := route[0]
-	draw_circle(p, 106.0, alt.lightened(0.05))
-	draw_circle(p, 84.0, alt.lerp(accent, 0.14))
+	draw_circle(p, 116.0, alt.lightened(0.05))
+	draw_circle(p, 90.0, alt.lerp(accent, 0.14))
 	var ring := accent
 	ring.a = 0.6
-	draw_arc(p, 106.0, 0.0, TAU, 72, ring, 4.0)
+	draw_arc(p, 116.0, 0.0, TAU, 72, ring, 4.0)
 	ring.a = 0.26
-	draw_arc(p, 74.0, 0.0, TAU, 48, ring, 2.0)
+	draw_arc(p, 80.0, 0.0, TAU, 48, ring, 2.0)
 	for i in 4:
 		var a := TAU * float(i) / 4.0 + PI * 0.25
 		var dir := Vector2.RIGHT.rotated(a)
-		draw_line(p + dir * 30.0, p + dir * 68.0, ring, 3.0, true)
+		draw_line(p + dir * 32.0, p + dir * 74.0, ring, 3.0, true)
 	ring.a = 0.45
-	draw_circle(p, 12.0, ring)
+	draw_circle(p, 13.0, ring)

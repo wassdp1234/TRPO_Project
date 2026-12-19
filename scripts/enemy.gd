@@ -1,5 +1,8 @@
 extends CharacterBody2D
 ## Враг: преследует игрока, бьёт вблизи или стреляет, дропает опыт/золото/предметы.
+## Особые повадки: Бегун делает рывки, Скелет-лучник — веер из трёх стрел,
+## Громила и Клятвоносец — площадную волну, Бомбист взрывается при смерти,
+## а Слизень при гибели распадается на двух малых.
 
 var game: Node
 var config: Dictionary = {}
@@ -25,6 +28,29 @@ var touch_cd := 0.0
 var shot_cd := 0.0
 var bob_t := 0.0
 var strafe_sign := 1.0
+
+## Повадки
+var dash_every := 0.0
+var dash_range := 360.0
+var dash_speed_mult := 3.0
+var dash_cd := 0.0
+var dash_windup := 0.0
+var dash_time := 0.0
+var dash_dir := Vector2.RIGHT
+var slam_every := 0.0
+var slam_radius := 0.0
+var slam_damage := 0.0
+var slam_cd := 0.0
+var slam_windup := 0.0
+var fan_every := 0
+var fan_count := 3
+var fan_spread := 0.26
+var shot_index := 0
+var explode_radius := 0.0
+var explode_damage := 0.0
+var split_count := 0
+var split_type := "slimelet"
+var no_split := false
 
 var sprite: Sprite2D
 var collision: CollisionShape2D
@@ -55,9 +81,26 @@ func setup(cfg: Dictionary, game_ref: Node) -> void:
 	shot_damage = float(config.get("shot_damage", 8.0))
 	shot_color = config.get("shot_color", Color(0.8, 1.0, 0.8))
 	elite = bool(config.get("elite", false))
+	dash_every = float(config.get("dash_every", 0.0))
+	dash_range = float(config.get("dash_range", 360.0))
+	dash_speed_mult = float(config.get("dash_speed_mult", 3.0))
+	slam_every = float(config.get("slam_every", 0.0))
+	slam_radius = float(config.get("slam_radius", 96.0))
+	slam_damage = float(config.get("slam_damage", 14.0))
+	fan_every = int(config.get("fan_every", 0))
+	fan_count = int(config.get("fan_count", 3))
+	fan_spread = float(config.get("fan_spread", 0.26))
+	explode_radius = float(config.get("explode_radius", 0.0))
+	explode_damage = float(config.get("explode_damage", 16.0))
+	split_count = int(config.get("split", 0))
+	split_type = str(config.get("split_type", "slimelet"))
+	no_split = bool(config.get("no_split", false))
+
 	strafe_sign = 1.0 if randf() < 0.5 else -1.0
 	shot_cd = randf_range(0.4, 1.6)
 	touch_cd = randf_range(0.1, 0.5)
+	dash_cd = dash_every * randf_range(0.35, 0.8) if dash_every > 0.0 else 0.0
+	slam_cd = slam_every * randf_range(0.3, 0.75) if slam_every > 0.0 else 0.0
 
 	var tex_path := str(config.get("sprite", "res://art/enemy_slime.svg"))
 	if ResourceLoader.exists(tex_path):
@@ -102,8 +145,48 @@ func _physics_process(delta: float) -> void:
 	var to_player: Vector2 = player.global_position - global_position
 	var dist := to_player.length()
 	var dir := to_player.normalized() if dist > 1.0 else Vector2.RIGHT
-	var move_dir := dir
 
+	# --- Рывок Бегуна ---
+	if dash_windup > 0.0:
+		dash_windup -= delta
+		if dash_windup <= 0.0:
+			dash_dir = dir
+			dash_time = 0.3
+	elif dash_time > 0.0:
+		dash_time -= delta
+		velocity = dash_dir * speed * dash_speed_mult
+		move_and_slide()
+		_clamp_and_visual(dir)
+		return
+	elif dash_every > 0.0 and dist < dash_range and dist > 70.0:
+		dash_cd -= delta
+		if dash_cd <= 0.0:
+			dash_cd = dash_every
+			dash_windup = 0.34
+			velocity = Vector2.ZERO
+			move_and_slide()
+			_clamp_and_visual(dir)
+			return
+
+	# --- Площадной удар Громилы / Клятвоносца ---
+	if slam_windup > 0.0:
+		slam_windup -= delta
+		velocity = Vector2.ZERO
+		move_and_slide()
+		_clamp_and_visual(dir)
+		return
+	if slam_every > 0.0 and dist < 175.0:
+		slam_cd -= delta
+		if slam_cd <= 0.0:
+			slam_cd = slam_every
+			slam_windup = 0.72
+			game.spawn_telegraph(global_position, slam_radius, slam_damage, 0.72, Color(1.0, 0.5, 0.3))
+			velocity = Vector2.ZERO
+			move_and_slide()
+			_clamp_and_visual(dir)
+			return
+
+	var move_dir := dir
 	if ranged:
 		if dist < keep_distance * 0.8:
 			move_dir = -dir
@@ -121,7 +204,10 @@ func _physics_process(delta: float) -> void:
 
 	velocity = move_dir * speed
 	move_and_slide()
+	_clamp_and_visual(dir)
 
+
+func _clamp_and_visual(dir: Vector2) -> void:
 	if game.has_method("clamp_to_level"):
 		global_position = game.clamp_to_level(global_position, maxf(8.0, radius * 0.35))
 	else:
@@ -133,8 +219,11 @@ func _physics_process(delta: float) -> void:
 	sprite.position.y = sin(bob_t) * 2.0
 	if flash > 0.0:
 		sprite.modulate = Color(2.2, 2.2, 2.2)
+	elif dash_windup > 0.0 or slam_windup > 0.0:
+		var pulse := 0.6 + 0.4 * sin(bob_t * 5.0)
+		sprite.modulate = Color(1.0 + 0.7 * pulse, 0.85, 0.75)
 	else:
-		sprite.modulate = Color(1, 1, 1)
+		sprite.modulate = config.get("tint", Color(1, 1, 1)) if config.has("tint") else Color(1, 1, 1)
 	$Bar.queue_redraw()
 
 
@@ -142,20 +231,30 @@ func _shoot(_player: Node2D, dir: Vector2) -> void:
 	shot_cd = shot_cooldown * randf_range(0.85, 1.25)
 	if game == null:
 		return
+	shot_index += 1
+	if fan_every > 0 and shot_index % fan_every == 0:
+		for i in fan_count:
+			var off := (float(i) - float(fan_count - 1) * 0.5) * fan_spread
+			_spawn_arrow(dir.rotated(off), shot_damage * 0.85, 1.05)
+		Audio.sfx("shoot", -15.0, 0.62, 0.09)
+	else:
+		_spawn_arrow(dir, shot_damage, 1.2)
+
+
+func _spawn_arrow(dir: Vector2, dmg: float, scale_r: float) -> void:
 	game.spawn_projectile({
 		"pos": global_position + dir * (radius + 8.0),
 		"dir": dir,
 		"team": "enemy",
-		"damage": shot_damage,
+		"damage": dmg,
 		"crit": false,
 		"speed": shot_speed,
-		"radius": 9.0,
+		"radius": 9.0 * scale_r,
 		"pierce": 0,
 		"texture": "res://art/proj_bolt.svg",
 		"color": shot_color,
 		"ttl": 2.6,
 	})
-	Audio.sfx("shoot", -16.0, 0.7, 0.08)
 
 
 func take_damage(amount: float, crit: bool = false, _dir: Vector2 = Vector2.ZERO) -> void:
@@ -187,6 +286,20 @@ func _die() -> void:
 		game.on_enemy_killed(self)
 		_drop_loot()
 		game.spawn_death_fx(global_position, radius, elite)
+		# Бомбист взрывается при гибели.
+		if explode_radius > 0.0:
+			game.spawn_blast(global_position, explode_radius, Color(1.0, 0.55, 0.2), 0.38)
+			game.shake(6.0)
+			Audio.sfx("explosion", -9.0, 0.95, 0.04)
+			var player = game.player
+			if player != null and is_instance_valid(player) and player.alive:
+				if player.global_position.distance_to(global_position) <= explode_radius + 14.0:
+					player.take_damage(explode_damage)
+		# Слизень распадается на малых.
+		if split_count > 0 and not no_split and game.has_method("spawn_enemy"):
+			for i in split_count:
+				var ang := TAU * float(i) / float(split_count) + randf_range(-0.3, 0.3)
+				game.spawn_enemy(split_type, global_position + Vector2.RIGHT.rotated(ang) * 26.0, {"no_split": true})
 	queue_free()
 
 
@@ -198,7 +311,7 @@ func _drop_loot() -> void:
 		"pos": global_position + Vector2(randf_range(-8, 8), randf_range(-8, 8)),
 		"value": xp_value,
 	})
-	if randf() < 0.55:
+	if gold_value > 0 and randf() < 0.55:
 		game.spawn_pickup({
 			"type": "gold",
 			"pos": global_position + Vector2(randf_range(-14, 14), randf_range(-14, 14)),

@@ -20,6 +20,8 @@ var xp := 0
 var gold := 0
 var items: Array[Dictionary] = []
 var bonuses := {}
+## Временные бонусы до конца текущей локации (обе­лиски, источники и т.п.).
+var loc_bonuses := {}
 var location_index := 0
 var run_active := false
 
@@ -55,6 +57,7 @@ func start_run(new_character_id: String) -> void:
 	gold = 0
 	items.clear()
 	bonuses.clear()
+	loc_bonuses.clear()
 	pending_levelups = 0
 	total_kills = 0
 	total_earned_gold = 0
@@ -72,6 +75,7 @@ func start_run(new_character_id: String) -> void:
 func start_location(index: int) -> void:
 	location_index = clampi(index, 0, DB.LOCATIONS.size() - 1)
 	run_active = true
+	loc_bonuses.clear()
 	recalc_stats()
 	_emit_all()
 	save_checkpoint()
@@ -85,6 +89,7 @@ func save_checkpoint() -> void:
 		"gold": gold,
 		"items": items.duplicate(true),
 		"bonuses": bonuses.duplicate(true),
+		"loc_bonuses": loc_bonuses.duplicate(true),
 		"location_index": location_index,
 		"total_kills": total_kills,
 		"total_earned_gold": total_earned_gold,
@@ -104,6 +109,11 @@ func restore_checkpoint() -> void:
 	for it in snapshot.get("items", []):
 		items.append(it.duplicate(true))
 	bonuses = snapshot.get("bonuses", {}).duplicate(true)
+	loc_bonuses.clear()
+	var saved_loc: Variant = snapshot.get("loc_bonuses", {})
+	if saved_loc is Dictionary:
+		for key in saved_loc.keys():
+			loc_bonuses[str(key)] = float(saved_loc[key])
 	location_index = int(snapshot.get("location_index", location_index))
 	total_kills = int(snapshot.get("total_kills", total_kills))
 	total_earned_gold = int(snapshot.get("total_earned_gold", total_earned_gold))
@@ -184,6 +194,7 @@ func load_run(path: String = SAVE_PATH) -> bool:
 	total_earned_gold = maxi(0, int(cfg.get_value("run", "total_earned_gold", 0)))
 	total_xp = maxi(0, int(cfg.get_value("run", "total_xp", 0)))
 	total_damage = maxf(0.0, float(cfg.get_value("run", "total_damage", 0.0)))
+	loc_bonuses.clear()
 	run_active = true
 	snapshot.clear()
 	recalc_stats()
@@ -228,6 +239,7 @@ func abandon_run() -> void:
 	gold = 0
 	items.clear()
 	bonuses.clear()
+	loc_bonuses.clear()
 	pending_levelups = 0
 	total_kills = 0
 	total_earned_gold = 0
@@ -289,7 +301,7 @@ func apply_upgrade(upgrade: Dictionary) -> void:
 
 func get_level_options() -> Array[Dictionary]:
 	var melee := bool(get_weapon().get("melee", false))
-	return DB.random_upgrades(rng, 3, melee)
+	return DB.random_upgrades(rng, 4, melee)
 
 
 ## ---------------------------------------------------------------------------
@@ -325,16 +337,31 @@ func add_item(item_id: String, rarity: int, source: String) -> int:
 		add_gold(20.0)
 		message.emit("Инвентарь полон: предмет обращён в золото")
 		return 3
-	items.append({"id": item_id, "rarity": clampi(rarity, 0, 2)})
+	items.append({"id": item_id, "rarity": clampi(rarity, 0, DB.RARITY_NAMES.size() - 1)})
 	recalc_stats()
 	items_changed.emit()
 	return 1
 
 
-## Крафт: два предмета одной редкости → один предмет следующей редкости.
+## Продажа предмета из инвентаря (как в Brotato): возвращает полученное золото.
+func sell_item(index: int) -> int:
+	if index < 0 or index >= items.size():
+		return 0
+	var rarity := int(items[index].get("rarity", 0))
+	items.remove_at(index)
+	recalc_stats()
+	items_changed.emit()
+	var before := gold
+	add_gold(float(DB.item_sell_price(rarity)))
+	return gold - before
+
+
+## Крафт: два предмета одной редкости → один предмет следующей редкости (до легендарного).
 func craft_item() -> Dictionary:
 	var chosen_rarity := -1
-	for rarity in [0, 1]:
+	for rarity in [0, 1, 2]:
+		if rarity >= DB.RARITY_NAMES.size() - 1:
+			break
 		var count := 0
 		for it in items:
 			if int(it["rarity"]) == rarity:
@@ -415,6 +442,7 @@ func recalc_stats() -> void:
 	for it in items:
 		_merge_stats(s, DB.item_stats(str(it["id"]), int(it["rarity"])))
 	_merge_stats(s, bonuses)
+	_merge_stats(s, loc_bonuses)
 
 	var loc := DB.location(location_index)
 	var lm: Dictionary = loc.get("mods", {})
@@ -441,6 +469,12 @@ func recalc_stats() -> void:
 	out["regen"] = maxf(0.0, float(s["regen"]))
 	stats = out
 	stats_changed.emit()
+
+
+## Бонус от места интереса (обе­лиска) — действует только в текущей локации.
+func add_location_bonus(key: String, value: float) -> void:
+	loc_bonuses[key] = float(loc_bonuses.get(key, 0.0)) + value
+	recalc_stats()
 
 
 func _merge_stats(target: Dictionary, source: Dictionary) -> void:
@@ -506,6 +540,7 @@ func _setup_input() -> void:
 	_bind_keys("upgrade_1", [KEY_1, KEY_KP_1])
 	_bind_keys("upgrade_2", [KEY_2, KEY_KP_2])
 	_bind_keys("upgrade_3", [KEY_3, KEY_KP_3])
+	_bind_keys("upgrade_4", [KEY_4, KEY_KP_4])
 	_bind_mouse("attack", MOUSE_BUTTON_LEFT)
 	_bind_joy_button("dash", JOY_BUTTON_A)
 	_bind_joy_button("interact", JOY_BUTTON_X)

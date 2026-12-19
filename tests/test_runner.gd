@@ -116,7 +116,7 @@ func test_db_item_stats_scaling() -> void:
 
 func test_db_item_stats_clamped() -> void:
 	_approx(float(DB.item_stats("fang", -1)["damage"]), 3.0, "Отрицательная редкость считается обычной")
-	_approx(float(DB.item_stats("fang", 7)["damage"]), 9.0, "Слишком большая редкость считается эпической")
+	_approx(float(DB.item_stats("fang", 7)["damage"]), 13.8, "Слишком большая редкость считается легендарной")
 	_approx(float(DB.item_stats("unknown", 0)["damage"]), 3.0, "Неизвестный предмет заменяется Клыком")
 
 
@@ -135,7 +135,7 @@ func test_db_item_name_gender() -> void:
 	_eq(DB.item_name("glove", 1), "Редкая Перчатка ярости", "Женский род и редкая редкость")
 	_eq(DB.item_name("heart", 0), "Обычное Сердце голема", "Средний род и обычная редкость")
 	_eq(DB.item_name("boots", 2), "Эпические Сапоги охотника", "Множественное число и эпическая редкость")
-	_eq(DB.item_name("fang", 9), "Эпический Клык", "Редкость названия ограничивается эпической")
+	_eq(DB.item_name("fang", 9), "Легендарный Клык", "Редкость названия ограничивается легендарной")
 
 
 func test_db_stat_line_formats() -> void:
@@ -294,7 +294,7 @@ func test_game_state_inventory_limit_bonus() -> void:
 	GameState.start_run("knight")
 	GameState.start_location(1)
 	_eq(GameState.add_item("fang", 7, "drop"), 1, "Предмет добавляется в инвентарь")
-	_eq(int(GameState.items[0]["rarity"]), 2, "Редкость предмета ограничивается эпической")
+	_eq(int(GameState.items[0]["rarity"]), 3, "Редкость предмета ограничивается легендарной")
 	for i in range(9):
 		GameState.add_item("heart", 0, "drop")
 	_eq(GameState.items.size(), 10, "Инвентарь заполнен до лимита")
@@ -341,6 +341,18 @@ func test_game_state_character_item_rules() -> void:
 	_ok(GameState.character_allows_items(), "Стражу доступны предметы")
 	_ok(GameState.character_allows_shop(), "Стражу доступна лавка")
 	_ok(GameState.character_allows_world_loot(), "Стражу доступен мировой лут")
+	GameState.items = [{"id": "fang", "rarity": 2}, {"id": "heart", "rarity": 2}]
+	var legend := GameState.craft_item()
+	_eq(int(legend.get("rarity", -1)), 3, "Два эпических предмета крафтятся в легендарный")
+	GameState.gold = 0
+	GameState.items = [{"id": "fang", "rarity": 3}]
+	_eq(GameState.sell_item(0), 100, "Продажа легендарного предмета даёт 80 золота с бонусом локации")
+	_eq(GameState.items.size(), 0, "Проданный предмет исчезает из инвентаря")
+	var base_pct := float(GameState.stats.get("damage_pct", 0.0))
+	GameState.add_location_bonus("damage_pct", 12.0)
+	_approx(float(GameState.stats.get("damage_pct", 0.0)), base_pct + 12.0, "Бонус обелиска усиливает статы локации")
+	GameState.start_location(0)
+	_approx(float(GameState.stats.get("damage_pct", 0.0)), base_pct, "Новая локация сбрасывает временные бонусы")
 
 
 func test_game_state_save_load_roundtrip() -> void:

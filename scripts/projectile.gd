@@ -1,5 +1,6 @@
 extends Area2D
-## Снаряд игрока или врага.
+## Снаряд игрока или врага. Умеет рикошетить (нож Мародёра) и взрываться
+## по площади при попадании (искра Аскета).
 
 var game: Node
 var vel := Vector2.ZERO
@@ -12,6 +13,15 @@ var radius := 8.0
 var color := Color.WHITE
 var spin := 0.0
 var hit_ids := {}
+var dead := false
+## Рикошет: сколько ещё целей облетит снаряд и куда прыгать.
+var bounces := 0
+var bounce_range := 280.0
+var bounce_damage := 0.0
+var bounce_mult := 0.85
+## Взрыв по площади при попадании.
+var splash_radius := 0.0
+var splash_damage := 0.0
 
 var sprite: Sprite2D
 var collision: CollisionShape2D
@@ -34,6 +44,12 @@ func setup(cfg: Dictionary) -> void:
 	radius = float(cfg.get("radius", 8.0))
 	color = cfg.get("color", Color.WHITE)
 	spin = float(cfg.get("spin", 0.0))
+	bounces = int(cfg.get("bounces", 0))
+	bounce_range = float(cfg.get("bounce_range", 280.0))
+	bounce_damage = float(cfg.get("bounce_damage", 0.0))
+	bounce_mult = float(cfg.get("bounce_mult", 0.85))
+	splash_radius = float(cfg.get("splash_radius", 0.0))
+	splash_damage = float(cfg.get("splash_damage", 0.0))
 	var dir: Vector2 = cfg.get("dir", Vector2.RIGHT)
 	vel = dir.normalized() * float(cfg.get("speed", 500.0))
 	rotation = dir.angle()
@@ -61,7 +77,7 @@ func _physics_process(delta: float) -> void:
 
 
 func _on_body_entered(body: Node) -> void:
-	if not is_instance_valid(body):
+	if dead or not is_instance_valid(body):
 		return
 	var id := body.get_instance_id()
 	if hit_ids.has(id):
@@ -73,8 +89,18 @@ func _on_body_entered(body: Node) -> void:
 		body.take_damage(damage, crit, vel.normalized())
 		if game != null and is_instance_valid(game):
 			game.spawn_impact(global_position, color)
+			if splash_radius > 0.0:
+				game.spawn_blast(global_position, splash_radius, color, 0.32)
+				if game.has_method("damage_enemies_in_radius"):
+					game.damage_enemies_in_radius(global_position, splash_radius, splash_damage, id)
+				dead = true
+				queue_free()
+				return
+		if bounces > 0 and _try_bounce(id):
+			return
 		pierce -= 1
 		if pierce < 0:
+			dead = true
 			queue_free()
 	else:
 		if not body.is_in_group("player") or not body.has_method("take_damage"):
@@ -82,7 +108,41 @@ func _on_body_entered(body: Node) -> void:
 		body.take_damage(damage)
 		if game != null and is_instance_valid(game):
 			game.spawn_impact(global_position, color)
+		dead = true
 		queue_free()
+
+
+## Ищет ближайшую новую цель в радиусе рикошета и перенаправляет нож.
+func _try_bounce(from_id: int) -> bool:
+	if game == null or not is_instance_valid(game):
+		return false
+	var best: Node2D = null
+	var best_dist := bounce_range * bounce_range
+	for node in get_tree().get_nodes_in_group("targetable"):
+		if not is_instance_valid(node):
+			continue
+		var nid: int = node.get_instance_id()
+		if nid == from_id or hit_ids.has(nid):
+			continue
+		if node.has_method("is_targetable") and not node.is_targetable():
+			continue
+		var d: float = global_position.distance_squared_to(node.global_position)
+		if d < best_dist:
+			best_dist = d
+			best = node
+	if best == null:
+		return false
+	var dir := (best.global_position - global_position).normalized()
+	var speed := vel.length()
+	vel = dir * speed
+	rotation = dir.angle()
+	bounces -= 1
+	if bounce_damage > 0.0:
+		damage = bounce_damage
+		bounce_damage *= bounce_mult
+	ttl = maxf(ttl, 0.9)
+	game.spawn_impact(global_position, color)
+	return true
 
 
 func _draw() -> void:

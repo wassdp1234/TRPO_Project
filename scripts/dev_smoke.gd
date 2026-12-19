@@ -15,8 +15,9 @@ func _ready() -> void:
 	_test_characters()
 	_test_upgrades()
 	_test_upgrade_filters()
-	await _test_melee()
+	await _test_attacks()
 	await _test_caravan()
+	await _test_shop()
 	_test_meta()
 	_test_persistence()
 	_test_settings_and_controls()
@@ -97,24 +98,168 @@ func _test_upgrade_filters() -> void:
 	_check(melee_pool.size() == ranged_pool.size(), "Оба пула содержат одинаковое число улучшений")
 
 
-func _test_melee() -> void:
-	print("-- Ближний бой Стража --")
+func _count_projectiles(game: Node, team: String) -> int:
+	var count := 0
+	for node in game.projectiles_root.get_children():
+		if is_instance_valid(node) and str(node.get("team")) == team:
+			count += 1
+	return count
+
+
+func _test_attacks() -> void:
+	print("-- Ручные атаки и приёмы персонажей --")
+	# 1. Страж: автоатаки нет; взмах — конус в сторону прицела; 3-й удар — круговая казнь.
 	GameState.start_run("knight")
 	GameState.start_location(0)
 	var game: Node = load("res://scenes/game.tscn").instantiate()
 	add_child(game)
-	await get_tree().create_timer(1.0).timeout
-	_check(bool(game.player.weapon.get("melee", false)), "Страж использует ближний бой")
-	var near: Node = game.spawn_enemy("brute", game.player.global_position + Vector2(80, 0), {})
-	var far: Node = game.spawn_enemy("slime", game.player.global_position + Vector2(420, 0), {})
-	await get_tree().process_frame
-	game.player.attack_cd = 0.0
-	game.player._attack()
-	_check(not bool(near.alive) or near.hp < near.max_hp, "Удар задевает врага рядом")
-	_check(far.hp >= far.max_hp, "Удар не достаёт дальнего врага")
+	await get_tree().create_timer(0.8).timeout
+	var hero = game.player
+	_check(bool(hero.weapon.get("melee", false)) and str(hero.weapon.get("attack_kind", "")) == "slash", "Страж использует конусный взмах")
+	var front: Node = game.spawn_enemy("brute", hero.global_position + Vector2(88, 0), {})
+	var behind: Node = game.spawn_enemy("brute", hero.global_position + Vector2(-88, 0), {})
+	var far: Node = game.spawn_enemy("slime", hero.global_position + Vector2(470, 0), {})
+	await get_tree().create_timer(0.45).timeout
+	_check(float(front.hp) >= float(front.max_hp) and float(behind.hp) >= float(behind.max_hp), "Без нажатия атаки персонаж не атакует сам")
+	hero.aim_dir = Vector2.RIGHT
+	hero.attack_cd = 0.0
+	hero.force_attack = true
+	hero._attack()
+	_check(bool(not front.alive) or float(front.hp) < float(front.max_hp), "Взмах задевает врага в конусе перед собой")
+	_check(float(behind.hp) >= float(behind.max_hp), "Взмах не задевает врага за спиной")
+	_check(float(far.hp) >= float(far.max_hp), "Взмах не достаёт дальнего врага")
 	_check(game.projectiles_root.get_child_count() == 0, "Ближний бой не создаёт снаряды")
+	hero.attack_cd = 0.0
+	hero._attack()
+	hero.attack_cd = 0.0
+	hero._attack()
+	_check(bool(not behind.alive) or float(behind.hp) < float(behind.max_hp), "Третий удар Стража бьёт по кругу")
+	hero.force_attack = false
 	game.queue_free()
 	GameState.abandon_run()
+	await get_tree().process_frame
+
+	# 2. Следопыт: веер из трёх стрел, каждый 4-й залп — усиленный (5 стрел с пробитием).
+	GameState.start_run("ranger")
+	GameState.start_location(0)
+	game = load("res://scenes/game.tscn").instantiate()
+	add_child(game)
+	await get_tree().create_timer(0.8).timeout
+	hero = game.player
+	_check(str(hero.weapon.get("attack_kind", "")) == "volley", "Следопыт стреляет веером стрел")
+	hero.aim_dir = Vector2.RIGHT
+	hero.force_attack = true
+	hero.attack_cd = 0.0
+	hero._attack()
+	await get_tree().process_frame
+	var volley_count := _count_projectiles(game, "player")
+	_check(volley_count == 3, "Залп Следопыта выпускает 3 стрелы (снарядов: %d)" % volley_count)
+	hero.attack_cd = 0.0
+	hero._attack()
+	hero.attack_cd = 0.0
+	hero._attack()
+	hero.attack_cd = 0.0
+	hero._attack()
+	await get_tree().process_frame
+	var all_shots := _count_projectiles(game, "player")
+	_check(all_shots >= 14, "Каждый 4-й залп Следопыта усилен — 5 стрел (всего снарядов: %d)" % all_shots)
+	hero.force_attack = false
+	game.queue_free()
+	GameState.abandon_run()
+	await get_tree().process_frame
+
+	# 3. Мародёр: нож рикошетит на второго врага.
+	GameState.start_run("scavenger")
+	GameState.start_location(0)
+	game = load("res://scenes/game.tscn").instantiate()
+	add_child(game)
+	await get_tree().create_timer(0.8).timeout
+	hero = game.player
+	_check(int(hero.weapon.get("bounces", 0)) >= 3, "Нож Мародёра умеет рикошетить")
+	var target_a: Node = game.spawn_enemy("brute", hero.global_position + Vector2(150, 0), {})
+	var target_b: Node = game.spawn_enemy("brute", target_a.global_position + Vector2(60, 86), {})
+	await get_tree().create_timer(0.05).timeout
+	hero.aim_dir = Vector2.RIGHT
+	hero.attack_cd = 0.0
+	hero.force_attack = true
+	hero._attack()
+	hero.force_attack = false
+	await get_tree().create_timer(0.85).timeout
+	_check(float(target_a.hp) < float(target_a.max_hp) or not bool(target_a.alive), "Нож Мародёра попадает в первую цель")
+	_check(float(target_b.hp) < float(target_b.max_hp) or not bool(target_b.alive), "Нож Мародёра рикошетит во вторую цель")
+	game.queue_free()
+	GameState.abandon_run()
+	await get_tree().process_frame
+
+	# 4. Аскет: искра взрывается и задевает соседнего врага.
+	GameState.start_run("ascetic")
+	GameState.start_location(0)
+	game = load("res://scenes/game.tscn").instantiate()
+	add_child(game)
+	await get_tree().create_timer(0.8).timeout
+	hero = game.player
+	_check(float(hero.weapon.get("splash_radius", 0.0)) > 0.0, "Искра Аскета взрывается по площади")
+	var orb_target: Node = game.spawn_enemy("brute", hero.global_position + Vector2(150, 0), {})
+	var orb_neighbor: Node = game.spawn_enemy("brute", orb_target.global_position + Vector2(0, 82), {})
+	await get_tree().create_timer(0.05).timeout
+	hero.aim_dir = Vector2.RIGHT
+	hero.attack_cd = 0.0
+	hero.force_attack = true
+	hero._attack()
+	hero.force_attack = false
+	await get_tree().create_timer(0.8).timeout
+	_check(float(orb_target.hp) < float(orb_target.max_hp) or not bool(orb_target.alive), "Искра Аскета попадает в цель")
+	_check(float(orb_neighbor.hp) < float(orb_neighbor.max_hp) or not bool(orb_neighbor.alive), "Взрыв искры задевает соседнего врага")
+	game.queue_free()
+	GameState.abandon_run()
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+
+func _test_shop() -> void:
+	print("-- Лавка и прокачка в духе Brotato --")
+	GameState.start_run("knight")
+	GameState.start_location(0)
+	var game: Node = load("res://scenes/game.tscn").instantiate()
+	add_child(game)
+	await get_tree().create_timer(0.8).timeout
+	var shop = game.shop
+	_check(shop != null and is_instance_valid(shop), "Лавка создана на привале")
+	_check(shop.offers.size() == 4, "В лавке 4 товара (как в Brotato)")
+	_check(int(shop.offers[0].get("price", 0)) >= 30, "У товара есть цена в золоте")
+	GameState.add_gold(400.0)
+	var gold_before: int = GameState.gold
+	var bought_code: int = shop.buy_offer(0)
+	_check(bought_code == 1 and bool(shop.offers[0].get("bought", false)), "Товар покупается за золото")
+	_check(GameState.gold < gold_before, "Покупка списывает золото")
+	_check(GameState.items.size() == 1, "Купленный предмет попадает в инвентарь")
+	_check(int(shop.buy_offer(0)) == 5, "Повторно купить тот же товар нельзя")
+	gold_before = GameState.gold
+	var reroll_code: int = shop.reroll()
+	_check(reroll_code == 1 and GameState.gold == gold_before - DB.REROLL_COST, "Обновление ассортимента стоит %d золота" % DB.REROLL_COST)
+	_check(shop.offers.size() == 4 and not bool(shop.offers[0].get("bought", false)), "После обновления витрина заполнена заново")
+	game.open_shop(shop)
+	await get_tree().process_frame
+	_check(bool(game.hud.get("_shop_open")) and get_tree().paused, "Панель лавки открывается и ставит игру на паузу")
+	game.hud.call("_shop_buy", 1)
+	await get_tree().process_frame
+	_check(bool(game.hud.get("_shop_open")), "Покупка из панели не закрывает лавку")
+	game.hud.call("_close_shop")
+	await get_tree().process_frame
+	_check(not bool(game.hud.get("_shop_open")) and not get_tree().paused, "Лавка закрывается и снимает паузу")
+	GameState.add_xp(25.0)
+	await get_tree().create_timer(0.4).timeout
+	_check(GameState.pending_levelups >= 1, "Опыт даёт повышение уровня")
+	await get_tree().create_timer(0.5).timeout
+	var cards: Array = game.hud.get("_levelup_options")
+	_check(cards.size() == 4, "На новом уровне предлагается 4 усиления (как в Brotato)")
+	if bool(game.hud.get("_levelup_open")):
+		game.hud.call("_choose_upgrade", 0)
+	await get_tree().create_timer(0.2).timeout
+	get_tree().paused = false
+	game.queue_free()
+	GameState.abandon_run()
+	await get_tree().process_frame
 	await get_tree().process_frame
 
 
@@ -352,29 +497,115 @@ func _test_location(index: int) -> void:
 	await get_tree().process_frame
 
 	_check(game.route.size() >= 3 and game.route_length > 5000.0, "У локации есть маршрут (%d точек, %d px)" % [game.route.size(), int(game.route_length)])
+	_check(float(game.corridor_half) >= 500.0, "Долина широкая, а не узкий коридор (ширина: %d px)" % int(game.corridor_half * 2.0))
+	_check(game.clearings.size() >= 6, "На маршруте есть поляны и места интереса (полян: %d)" % game.clearings.size())
 	_check(game.player.global_position.distance_to(game.spawn_point) < 80.0, "Игрок появился в стартовой точке")
+	# Проходимость: можно отойти далеко в сторону от оси маршрута.
+	var side_point: Vector2 = game._route_side_point(game.route_length * 0.3, game.corridor_half * 0.75)
+	_check(game.clamp_to_level(side_point, 30.0).distance_to(side_point) < 2.0, "По долине можно свободно уходить в сторону от дороги")
 	_check(game.camp_point != Vector2.ZERO and game.campfire != null and is_instance_valid(game.campfire), "На маршруте есть привал с костром")
 	_check(game.shop != null and is_instance_valid(game.shop) and game.shop.global_position.distance_to(game.camp_point) < 280.0, "Лавка стоит на привале")
-	_check(game.floor_node != null and game.floor_node.route.size() == game.route.size(), "Пол отрисован по маршруту")
-	_check(game.plan.size() >= 6, "Маршрут наполнен контентом (точек плана: %d)" % game.plan.size())
+	_check(game.floor_node != null and game.floor_node.route.size() == game.route.size() and game.floor_node.clearings.size() == game.clearings.size(), "Пол отрисован по маршруту и полянам")
+	_check(game.plan.size() >= 10, "Маршрут наполнен контентом (точек плана: %d)" % game.plan.size())
+	_check(game.poi_nodes.size() >= 5, "На маршруте есть места интереса (%d)" % game.poi_nodes.size())
 	_check(game.boss_point.distance_to(game.spawn_point) > 5000.0, "Логово Хранителя в конце маршрута")
 
-	# Идём по маршруту: отряды, святилища и привал срабатывают по мере продвижения.
-	var probe := 0.08
+	# Разрушаемое окружение: ящики с добычей и взрывные бочки.
+	var crate_nodes := get_tree().get_nodes_in_group("crates")
+	_check(crate_nodes.size() >= 6, "На местности есть разрушаемые ящики и бочки (%d)" % crate_nodes.size())
+	var crate_obj: Node = null
+	var barrel_obj: Node = null
+	for node in crate_nodes:
+		if not is_instance_valid(node):
+			continue
+		if str(node.get("kind")) == "crate" and crate_obj == null:
+			crate_obj = node
+		elif str(node.get("kind")) == "barrel" and barrel_obj == null:
+			barrel_obj = node
+	_check(crate_obj != null and barrel_obj != null, "Встречаются и ящики, и взрывные бочки")
+	if crate_obj != null:
+		var gold_before_crate: int = GameState.gold
+		var pickups_before_crate: int = game.pickups_root.get_child_count()
+		crate_obj.take_damage(9999.0)
+		_check(not bool(crate_obj.get("alive")), "Ящик разбивается от атаки")
+		await get_tree().create_timer(0.4).timeout
+		_check(game.pickups_root.get_child_count() > pickups_before_crate or GameState.gold > gold_before_crate, "Из разбитого ящика выпадает добыча")
+	if barrel_obj != null:
+		var barrel_victim: Node = game.spawn_enemy("brute", barrel_obj.global_position + Vector2(70, 0), {})
+		await get_tree().create_timer(0.05).timeout
+		barrel_obj.take_damage(9999.0)
+		_check(not bool(barrel_obj.get("alive")), "Бочка взрывается")
+		await get_tree().create_timer(0.15).timeout
+		_check(float(barrel_victim.hp) < float(barrel_victim.max_hp) or not bool(barrel_victim.alive), "Взрыв бочки бьёт врагов вокруг")
+
+	# Идём по маршруту: отряды, святилища, лагеря и привал срабатывают по мере продвижения.
+	var probe := 0.04
 	while probe <= 0.97:
 		game.player.global_position = game.route_point_at(game.route_length * probe)
 		await get_tree().create_timer(0.1).timeout
-		probe += 0.045
+		probe += 0.03
 	await _dismiss_levelups(game)
-	_check(_enemy_total() > 5, "Отряды и стражи появляются по пути (врагов: %d)" % _enemy_total())
+	_check(_enemy_total() > 8, "Отряды, стражи и охрана лагерей появляются по пути (врагов: %d)" % _enemy_total())
 	_check(int(game._packs_triggered()) == int(game._total_packs()), "Все отряды маршрута сработали (%d / %d)" % [game._packs_triggered(), game._total_packs()])
 
-	# Снимаем оставшихся врагов и проверяем условие врат.
-	for node in get_tree().get_nodes_in_group("enemies"):
-		if is_instance_valid(node) and not node.is_in_group("boss"):
-			node.take_damage(999999.0)
-	await get_tree().create_timer(0.7).timeout
+	# Места интереса: обелиск даёт бонус, сундук открывается, лагерь охраняется.
+	var obelisk: Node = null
+	var chest: Node = null
+	var camp_poi: Node = null
+	for node in get_tree().get_nodes_in_group("pois"):
+		if not is_instance_valid(node):
+			continue
+		match str(node.get("kind")):
+			"obelisk":
+				if obelisk == null:
+					obelisk = node
+			"chest":
+				if chest == null:
+					chest = node
+			"camp":
+				if camp_poi == null:
+					camp_poi = node
+	_check(obelisk != null, "На маршруте есть обелиск")
+	_check(chest != null, "На маршруте есть сундук")
+	_check(camp_poi != null, "На маршруте есть лагерь с добычей")
+	if obelisk != null:
+		game.player.global_position = game.clamp_to_level(obelisk.global_position + Vector2(72, 34), 30.0)
+		await get_tree().create_timer(0.15).timeout
+		var bonus_before := GameState.loc_bonuses.size()
+		var stat_ok: bool = obelisk.can_interact() and obelisk.interact()
+		_check(stat_ok and bool(obelisk.get("used")), "Обелиск активируется взаимодействием")
+		_check(GameState.loc_bonuses.size() > bonus_before, "Обелиск даёт бонус до конца локации (%s)" % str(GameState.loc_bonuses))
+	if chest != null:
+		game.player.global_position = game.clamp_to_level(chest.global_position + Vector2(70, 34), 30.0)
+		await get_tree().create_timer(0.15).timeout
+		var pickups_before: int = game.pickups_root.get_child_count()
+		var gold_before: int = GameState.gold
+		var opened: bool = chest.can_interact() and chest.interact()
+		await get_tree().create_timer(0.35).timeout
+		_check(opened and bool(chest.get("used")), "Сундук открывается взаимодействием")
+		_check(game.pickups_root.get_child_count() > pickups_before or GameState.gold > gold_before, "Из сундука выпадает добыча")
+	if camp_poi != null:
+		# Ставим свежего охранника рядом с лагерем, чтобы проверка не зависела от пути отрядов.
+		game.spawn_enemy("slime", camp_poi.global_position + Vector2(64, 0), {})
+		game.player.global_position = game.clamp_to_level(camp_poi.global_position + Vector2(70, 34), 30.0)
+		await get_tree().create_timer(0.15).timeout
+		var blocked_try: bool = camp_poi.can_interact() and camp_poi.interact()
+		_check(blocked_try and not bool(camp_poi.get("used")), "Охраняемый лагерь не открывается, пока жива охрана")
+
+	# Снимаем оставшихся врагов (слизни делятся на малых — проходим в несколько заходов).
+	for pass_i in 3:
+		for node in get_tree().get_nodes_in_group("enemies"):
+			if is_instance_valid(node) and not node.is_in_group("boss"):
+				node.take_damage(999999.0)
+		await get_tree().create_timer(0.2).timeout
+	await get_tree().create_timer(0.5).timeout
 	await _dismiss_levelups(game)
+
+	if camp_poi != null:
+		game.player.global_position = game.clamp_to_level(camp_poi.global_position + Vector2(70, 34), 30.0)
+		await get_tree().create_timer(0.2).timeout
+		var looted: bool = camp_poi.can_interact() and camp_poi.interact()
+		_check(looted and bool(camp_poi.get("used")), "После зачистки охраны лагерь открывается")
 
 	# Печати летят к игроку с любого конца маршрута — подходим к ним вплотную.
 	for i in 5:
@@ -420,6 +651,17 @@ func _test_location(index: int) -> void:
 		_check(game.fx_root.get_child_count() > 0, "Слэм создаёт телеграфы")
 		var enemies := get_tree().get_nodes_in_group("enemies").size()
 		_check(enemies > 1, "Призыв создаёт свиту (врагов: %d)" % enemies)
+		var shots_before: int = game.projectiles_root.get_child_count()
+		game.boss._attack_charge()
+		_check(float(game.boss.get("dash_windup")) > 0.0, "Таран босса готовится к рывку")
+		game.boss._attack_cross()
+		await get_tree().create_timer(0.12).timeout
+		var after_cross: int = game.projectiles_root.get_child_count()
+		_check(after_cross >= shots_before + 8, "Крестовой залп создаёт снаряды (+%d)" % (after_cross - shots_before))
+		game.boss._attack_spiral()
+		await get_tree().create_timer(0.1).timeout
+		var after_spiral: int = game.projectiles_root.get_child_count()
+		_check(after_spiral >= after_cross + 6, "Спиральный обстрел создаёт кольца снарядов (+%d)" % (after_spiral - after_cross))
 		game.boss.take_damage(99999.0)
 	else:
 		failures.append("Босс исчез до проверки атак")

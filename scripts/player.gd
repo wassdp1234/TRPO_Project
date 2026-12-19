@@ -1,5 +1,7 @@
 extends CharacterBody2D
-## Игрок: движение, рывок, авто-атака ближайшей цели и стрельба по курсору.
+## Игрок: движение, рывок и ручные атаки (без автострельбы).
+## У каждого персонажа свой характер атаки: конусный взмах с круговой казнью,
+## веер стрел с усиленным залпом, рикошетящий нож или взрывающаяся искра.
 
 signal health_changed(current: float, maximum: float)
 signal died
@@ -21,9 +23,16 @@ var aim_dir := Vector2.RIGHT
 var aim_stick := Vector2.ZERO
 var using_stick := false
 var moving := false
+var move_input := Vector2.ZERO
 var bob_t := 0.0
 var muzzle_t := 0.0
 var regen_emit := 0.0
+## Счётчики комбо: для Стража — круговая казнь каждый N-й удар,
+## для Следопыта — усиленный залп каждый N-й выстрел.
+var attack_combo := 0
+var salvo_counter := 0
+## Отладочный/тестовый флаг: позволяет выполнить атаку без зажатой кнопки.
+var force_attack := false
 
 var sprite: Sprite2D
 var camera: Camera2D
@@ -67,13 +76,12 @@ func _physics_process(delta: float) -> void:
 	muzzle_t = maxf(0.0, muzzle_t - delta)
 
 	var input := Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	move_input = input
 	moving = input.length() > 0.12
 	aim_stick = Input.get_vector("aim_left", "aim_right", "aim_up", "aim_down", 0.24)
 	using_stick = aim_stick.length() > 0.24
 	if using_stick:
 		aim_stick = aim_stick.normalized()
-	if moving and not Input.is_action_pressed("attack") and not using_stick:
-		aim_dir = input.normalized()
 
 	if Input.is_action_just_pressed("dash") and dash_cd <= 0.0:
 		dash_dir = input.normalized() if moving else aim_dir
@@ -99,11 +107,12 @@ func _physics_process(delta: float) -> void:
 		velocity = input * speed
 	move_and_slide()
 
-	if game.has_method("clamp_to_level"):
-		global_position = game.clamp_to_level(global_position, 30.0)
-	else:
-		var arena := Rect2(Vector2(50, 50), game.arena_size - Vector2(100, 100))
-		global_position = global_position.clamp(arena.position, arena.end)
+	if game != null:
+		if game.has_method("clamp_to_level"):
+			global_position = game.clamp_to_level(global_position, 30.0)
+		else:
+			var arena := Rect2(Vector2(50, 50), game.arena_size - Vector2(100, 100))
+			global_position = global_position.clamp(arena.position, arena.end)
 
 	_update_aim()
 	_attack()
@@ -114,82 +123,120 @@ func _update_aim() -> void:
 	if using_stick:
 		aim_dir = aim_stick
 		return
-	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
-		var mouse := get_global_mouse_position()
-		var to_mouse := mouse - global_position
-		if to_mouse.length() > 4.0:
-			aim_dir = to_mouse.normalized()
-		return
-	var target := _nearest_enemy(560.0)
-	if target != null:
-		var to_target: Vector2 = target.global_position - global_position
-		if to_target.length() > 4.0:
-			aim_dir = to_target.normalized()
+	var mouse := get_global_mouse_position()
+	var to_mouse := mouse - global_position
+	if to_mouse.length() > 6.0:
+		aim_dir = to_mouse.normalized()
+	elif moving:
+		aim_dir = move_input.normalized()
 
 
+## Ручная атака: срабатывает только при зажатой кнопке (ЛКМ / RT / стик прицела).
 func _attack() -> void:
 	if attack_cd > 0.0:
 		return
 	var cfg: Dictionary = weapon
+	var manual := force_attack or using_stick or Input.is_action_pressed("attack") or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
 	if bool(cfg.get("melee", false)):
-		_melee_attack()
+		if manual:
+			_melee_attack()
 		return
-	var manual := using_stick or Input.is_action_pressed("attack") or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
-	var target := _nearest_enemy(560.0)
-	if not manual and target == null:
+	if not manual:
 		return
-	if not manual and target != null:
-		var to_target: Vector2 = target.global_position - global_position
-		if to_target.length() > 580.0:
-			return
+	_ranged_attack(cfg)
 
-	var base_damage := float(stats.get("damage", 10.0)) * float(cfg.get("damage", 1.0))
-	var crit_chance := float(stats.get("crit", 0.05))
-	var crit_mult := float(stats.get("crit_mult", 1.8))
+
+func _ranged_attack(cfg: Dictionary) -> void:
+	var kind := str(cfg.get("attack_kind", "shot"))
 	var extra := int(stats.get("multishot", 0))
+	if kind == "volley":
+		salvo_counter += 1
+		var salvo_every := int(cfg.get("salvo_every", 0))
+		var is_salvo := salvo_every > 0 and salvo_counter % salvo_every == 0
+		var shots := int(cfg.get("salvo_shots", 5)) if is_salvo else int(cfg.get("shots", 3))
+		shots += extra
+		var spread := float(cfg.get("spread", 0.2)) * (1.25 if is_salvo else 1.0)
+		var bonus_pierce := int(cfg.get("salvo_pierce", 0)) if is_salvo else 0
+		_fire_fan(shots, spread, bonus_pierce, is_salvo)
+		return
 	var shots := 1 + extra
-	var damage_scale := 1.0 / (1.0 + 0.6 * float(extra))
-	var texture_name := str(cfg.get("texture", "orb"))
-	var texture_path := "res://art/proj_%s.svg" % texture_name
-	var speed := float(cfg.get("speed", 500.0))
-	var proj_range := float(cfg.get("range", 520.0))
-	var pierce := int(cfg.get("pierce", 0)) + int(stats.get("pierce", 0))
-	for i in shots:
-		var offset := (float(i) - float(extra) * 0.5) * 0.075
+	var total_spread := 0.075 * float(maxi(0, shots - 1))
+	if kind == "ricochet" or kind == "orb":
+		_fire_fan(shots, total_spread, 0, false)
+	else:
+		_fire_fan(shots, total_spread, 0, false)
+
+
+func _shot_damage(cfg: Dictionary) -> float:
+	var extra := int(stats.get("multishot", 0))
+	return float(stats.get("damage", 10.0)) * float(cfg.get("damage", 1.0)) / (1.0 + 0.6 * float(extra))
+
+
+func _fire_fan(count: int, spread_total: float, bonus_pierce: int, empowered: bool) -> void:
+	var cfg: Dictionary = weapon
+	var damage := _shot_damage(cfg)
+	for i in count:
+		var offset := 0.0
+		if count > 1:
+			offset = lerpf(-spread_total * 0.5, spread_total * 0.5, float(i) / float(count - 1))
 		var dir := aim_dir.rotated(offset + randf_range(-0.022, 0.022))
-		var crit := randf() < crit_chance
-		var damage := base_damage * damage_scale
-		if crit:
-			damage *= crit_mult
-		game.spawn_projectile({
-			"pos": global_position + dir * 22.0,
-			"dir": dir,
-			"team": "player",
-			"damage": damage,
-			"crit": crit,
-			"speed": speed,
-			"radius": float(cfg.get("radius", 9.0)),
-			"pierce": pierce,
-			"texture": texture_path,
-			"color": cfg.get("color", Color.WHITE),
-			"ttl": proj_range / maxf(1.0, speed) + 0.05,
-			"spin": 7.0 if texture_name == "slash" else 0.0,
-		})
+		_spawn_shot(cfg, dir, damage, bonus_pierce, empowered)
 	attack_cd = maxf(0.08, float(cfg.get("cooldown", 0.5)) / maxf(0.2, float(stats.get("attack_speed", 1.0))))
 	muzzle_t = 0.08
 	Audio.sfx("shoot", -11.0, float(cfg.get("sfx_pitch", 1.0)), 0.05)
 	game.spawn_muzzle(global_position + aim_dir * 26.0, cfg.get("color", Color.WHITE))
 
 
+func _spawn_shot(cfg: Dictionary, dir: Vector2, damage: float, bonus_pierce: int = 0, empowered: bool = false) -> void:
+	var crit_chance := float(stats.get("crit", 0.05))
+	var crit_mult := float(stats.get("crit_mult", 1.8))
+	var crit := randf() < crit_chance
+	var total := damage * (crit_mult if crit else 1.0)
+	if empowered:
+		total *= 1.2
+	var texture_name := str(cfg.get("texture", "orb"))
+	var texture_path := "res://art/proj_%s.svg" % texture_name
+	var speed := float(cfg.get("speed", 500.0))
+	var proj_range := float(cfg.get("range", 520.0))
+	var pierce := int(cfg.get("pierce", 0)) + int(stats.get("pierce", 0)) + bonus_pierce
+	var out := {
+		"pos": global_position + dir * 24.0,
+		"dir": dir,
+		"team": "player",
+		"damage": total,
+		"crit": crit,
+		"speed": speed,
+		"radius": float(cfg.get("radius", 9.0)) * (1.15 if empowered else 1.0),
+		"pierce": pierce,
+		"texture": texture_path,
+		"color": cfg.get("color", Color.WHITE),
+		"ttl": proj_range / maxf(1.0, speed) + 0.05,
+		"spin": 7.0 if texture_name == "slash" else (12.0 if texture_name == "knife" else 0.0),
+	}
+	if int(cfg.get("bounces", 0)) > 0:
+		out["bounces"] = int(cfg.get("bounces", 0))
+		out["bounce_range"] = float(cfg.get("bounce_range", 280.0))
+		out["bounce_mult"] = float(cfg.get("bounce_mult", 0.85))
+		out["bounce_damage"] = total * float(cfg.get("bounce_mult", 0.85))
+	if float(cfg.get("splash_radius", 0.0)) > 0.0:
+		out["splash_radius"] = float(cfg.get("splash_radius", 0.0))
+		out["splash_mult"] = float(cfg.get("splash_mult", 0.6))
+		out["splash_damage"] = total * float(cfg.get("splash_mult", 0.6))
+	game.spawn_projectile(out)
+
+
 func _melee_attack() -> void:
 	var cfg: Dictionary = weapon
-	var radius := float(cfg.get("melee_radius", 120.0)) * (1.0 + float(stats.get("melee_radius_pct", 0.0)) / 100.0)
-	var manual := Input.is_action_pressed("attack") or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
-	var targets := _enemies_in_radius(radius)
-	if not manual and targets.is_empty():
-		return
+	var radius := float(cfg.get("melee_radius", 135.0)) * (1.0 + float(stats.get("melee_radius_pct", 0.0)) / 100.0)
+	attack_combo += 1
+	var combo_every := int(cfg.get("combo_every", 3))
+	var spin := combo_every > 0 and attack_combo % combo_every == 0
+	var arc_deg := 360.0 if spin else float(cfg.get("arc_deg", 120.0))
+	var targets := _targets_in_arc(radius, arc_deg)
 	var base_damage := float(stats.get("damage", 10.0)) * float(cfg.get("damage", 1.0))
 	base_damage *= 1.0 + float(stats.get("melee_damage_pct", 0.0)) / 100.0
+	if spin:
+		base_damage *= float(cfg.get("combo_mult", 1.25))
 	var crit_chance := float(stats.get("crit", 0.05))
 	var crit_mult := float(stats.get("crit_mult", 1.8))
 	for enemy in targets:
@@ -197,17 +244,21 @@ func _melee_attack() -> void:
 		var damage := base_damage * (crit_mult if crit else 1.0)
 		var dir: Vector2 = (enemy.global_position - global_position).normalized()
 		enemy.take_damage(damage, crit, dir)
-	attack_cd = maxf(0.12, float(cfg.get("cooldown", 0.65)) / maxf(0.2, float(stats.get("attack_speed", 1.0))))
+	attack_cd = maxf(0.12, float(cfg.get("cooldown", 0.62)) / maxf(0.2, float(stats.get("attack_speed", 1.0))))
 	muzzle_t = 0.08
 	var color: Color = cfg.get("color", Color.WHITE)
-	game.spawn_melee_arc(global_position, radius, color, 0.24, aim_dir.angle())
-	Audio.sfx("shoot", -14.0, float(cfg.get("sfx_pitch", 0.8)), 0.04)
+	game.spawn_melee_arc(global_position, radius, color, 0.24, aim_dir.angle(), arc_deg)
+	Audio.sfx("shoot", -14.0 if not spin else -11.0, float(cfg.get("sfx_pitch", 0.8)), 0.04)
 	if not targets.is_empty():
-		game.shake(1.8)
+		game.shake(3.8 if spin else 1.8)
+	if spin:
+		game.spawn_blast(global_position, radius * 0.9, color, 0.3)
 
 
-func _enemies_in_radius(radius: float) -> Array:
+## Цели в конусе (или круге, если arc_deg >= 360) в направлении прицела.
+func _targets_in_arc(radius: float, arc_deg: float) -> Array:
 	var result: Array = []
+	var half := deg_to_rad(arc_deg) * 0.5
 	for node in get_tree().get_nodes_in_group("targetable"):
 		if not is_instance_valid(node):
 			continue
@@ -216,24 +267,16 @@ func _enemies_in_radius(radius: float) -> Array:
 		var enemy_radius := 0.0
 		if "radius" in node:
 			enemy_radius = float(node.get("radius"))
-		if global_position.distance_to(node.global_position) <= radius + enemy_radius:
-			result.append(node)
+		var to_enemy: Vector2 = node.global_position - global_position
+		var dist := to_enemy.length()
+		if dist > radius + enemy_radius:
+			continue
+		if arc_deg < 359.0 and dist > 1.0:
+			var angle_off := absf(aim_dir.angle_to(to_enemy))
+			if angle_off > half + atan2(enemy_radius, maxf(1.0, dist)):
+				continue
+		result.append(node)
 	return result
-
-
-func _nearest_enemy(max_range: float) -> Node2D:
-	var best: Node2D = null
-	var best_dist := max_range * max_range
-	for node in get_tree().get_nodes_in_group("targetable"):
-		if not is_instance_valid(node):
-			continue
-		if node.has_method("is_targetable") and not node.is_targetable():
-			continue
-		var d: float = global_position.distance_squared_to(node.global_position)
-		if d < best_dist:
-			best_dist = d
-			best = node
-	return best
 
 
 func _update_visual(delta: float) -> void:
@@ -306,5 +349,12 @@ func _draw() -> void:
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	draw_arc(Vector2.ZERO, 26.0, 0.0, TAU, 32, Color(1, 1, 1, 0.05), 1.5)
 	if bool(weapon.get("melee", false)):
-		var radius := float(weapon.get("melee_radius", 125.0)) * (1.0 + float(stats.get("melee_radius_pct", 0.0)) / 100.0)
-		draw_arc(Vector2.ZERO, radius, 0.0, TAU, 72, Color(1.0, 0.82, 0.5, 0.06), 1.5)
+		var radius := float(weapon.get("melee_radius", 135.0)) * (1.0 + float(stats.get("melee_radius_pct", 0.0)) / 100.0)
+		var arc_deg := float(weapon.get("arc_deg", 120.0))
+		if int(weapon.get("combo_every", 0)) > 0:
+			var next_spin := attack_combo + 1
+			if next_spin % int(weapon.get("combo_every", 3)) == 0:
+				draw_arc(Vector2.ZERO, radius, 0.0, TAU, 72, Color(1.0, 0.85, 0.5, 0.09 + 0.05 * sin(bob_t * 3.0)), 2.0)
+			else:
+				var half := deg_to_rad(arc_deg) * 0.5
+				draw_arc(Vector2.ZERO, radius, aim_dir.angle() - half, aim_dir.angle() + half, 24, Color(1.0, 0.82, 0.5, 0.09), 1.8)

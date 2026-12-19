@@ -1,5 +1,7 @@
 extends CharacterBody2D
-## Босс локации. Три уникальные атаки: веер снарядов, слэм по площади и призыв свиты.
+## Босс локации. Набор атак задаётся в конфиге (`attacks`): веер снарядов,
+## слэм по площади, призыв свиты, рывок-таран, спиральный обстрел и крестовой залп.
+## На половине HP босс входит во вторую фазу: атаки чаще и плотнее.
 
 var game: Node
 var config: Dictionary = {}
@@ -18,6 +20,9 @@ var contact_cd := 0.0
 var flash := 0.0
 var phase := 1
 var bob_t := 0.0
+var dash_windup := 0.0
+var dash_time := 0.0
+var dash_dir := Vector2.RIGHT
 
 var sprite: Sprite2D
 var collision: CollisionShape2D
@@ -57,6 +62,11 @@ func is_targetable() -> bool:
 	return alive
 
 
+func _attack_list() -> Array:
+	var list: Array = config.get("attacks", ["radial", "slam", "summon"])
+	return list
+
+
 func _physics_process(delta: float) -> void:
 	if not alive or game == null:
 		return
@@ -75,55 +85,92 @@ func _physics_process(delta: float) -> void:
 	var dist := to_player.length()
 	var dir := to_player.normalized() if dist > 1.0 else Vector2.RIGHT
 
+	# --- Рывок-таран ---
+	if dash_windup > 0.0:
+		dash_windup -= delta
+		velocity = Vector2.ZERO
+		move_and_slide()
+		_clamp_boss()
+		_update_visual(dir)
+		if dash_windup <= 0.0:
+			dash_dir = dir
+			dash_time = 0.55
+		return
+	if dash_time > 0.0:
+		dash_time -= delta
+		velocity = dash_dir * float(config.get("charge_speed", 600.0))
+		move_and_slide()
+		_clamp_boss()
+		_update_visual(dir)
+		if dist < radius + 46.0 and contact_cd <= 0.0:
+			player.take_damage(float(config.get("charge_damage", 24.0)) + 4.0 * float(phase - 1))
+			contact_cd = 1.0
+		return
+
 	var desired := dir
 	if dist < 150.0:
 		desired = dir.rotated(PI * 0.5) * 0.4
 	velocity = desired * speed
 	move_and_slide()
+	_clamp_boss()
+
+	if dist < radius + 34.0 and contact_cd <= 0.0:
+		player.take_damage(18.0 + 4.0 * float(phase - 1))
+		contact_cd = 1.0
+
+	attack_cd -= delta
+	if attack_cd <= 0.0:
+		var attacks := _attack_list()
+		_perform_attack(attack_index)
+		attack_index = (attack_index + 1) % maxi(1, attacks.size())
+		var cycle := float(config.get("cycle", 3.0))
+		attack_cd = cycle * (0.74 if phase == 2 else 1.0)
+	_update_visual(dir)
+
+
+func _update_visual(dir: Vector2) -> void:
+	if absf(dir.x) > 0.1:
+		sprite.flip_h = dir.x < 0.0
+	sprite.position.y = sin(bob_t * 2.2) * 4.0 - 4.0
+	if flash > 0.0 or dash_windup > 0.0:
+		sprite.modulate = Color(2.4, 2.4, 2.4)
+	else:
+		sprite.modulate = config.get("tint", Color.WHITE)
+	queue_redraw()
+
+
+func _clamp_boss() -> void:
 	if game.has_method("clamp_to_level"):
 		global_position = game.clamp_to_level(global_position, radius * 0.5)
 	else:
 		var arena := Rect2(Vector2(80, 80), game.arena_size - Vector2(160, 160))
 		global_position = global_position.clamp(arena.position, arena.end)
 
-	if absf(dir.x) > 0.1:
-		sprite.flip_h = dir.x < 0.0
-	sprite.position.y = sin(bob_t * 2.2) * 4.0 - 4.0
-	if flash > 0.0:
-		sprite.modulate = Color(2.4, 2.4, 2.4)
-	else:
-		sprite.modulate = config.get("tint", Color.WHITE)
-
-	if dist < radius + 34.0 and contact_cd <= 0.0:
-		player.take_damage(18.0 + 4.0 * (phase - 1))
-		contact_cd = 1.0
-
-	attack_cd -= delta
-	if attack_cd <= 0.0:
-		_perform_attack(attack_index)
-		attack_index = (attack_index + 1) % 3
-		var cycle := float(config.get("cycle", 3.0))
-		attack_cd = cycle * (0.74 if phase == 2 else 1.0)
-	queue_redraw()
-
 
 func _perform_attack(index: int) -> void:
-	match index:
-		0:
+	var attacks := _attack_list()
+	if attacks.is_empty():
+		return
+	match str(attacks[clampi(index, 0, attacks.size() - 1)]):
+		"radial":
 			_attack_radial()
-		1:
+		"slam":
 			_attack_slam()
-		_:
+		"summon":
 			_attack_summon()
+		"charge":
+			_attack_charge()
+		"spiral":
+			_attack_spiral()
+		"cross":
+			_attack_cross()
+		_:
+			_attack_radial()
 
 
-func _attack_radial() -> void:
-	var count := int(config.get("radial_count", 12)) + (6 if phase == 2 else 0)
-	var speed_p := float(config.get("radial_speed", 200.0))
-	var dmg := float(config.get("radial_damage", 10.0))
-	var offset := randf() * TAU
+func _fire_ring(count: int, speed_p: float, dmg: float, offset: float, radius_p: float = 12.0) -> void:
 	for i in count:
-		var angle := offset + TAU * float(i) / float(count)
+		var angle := offset + TAU * float(i) / float(maxi(1, count))
 		var dir := Vector2.RIGHT.rotated(angle)
 		game.spawn_projectile({
 			"pos": global_position + dir * (radius + 12.0),
@@ -131,11 +178,18 @@ func _attack_radial() -> void:
 			"team": "enemy",
 			"damage": dmg,
 			"speed": speed_p,
-			"radius": 12.0,
+			"radius": radius_p,
 			"texture": "res://art/proj_orb.svg",
 			"color": color,
-			"ttl": 4.0,
+			"ttl": 4.4,
 		})
+
+
+func _attack_radial() -> void:
+	var count := int(config.get("radial_count", 12)) + (6 if phase == 2 else 0)
+	var speed_p := float(config.get("radial_speed", 200.0))
+	var dmg := float(config.get("radial_damage", 10.0))
+	_fire_ring(count, speed_p, dmg, randf() * TAU)
 	Audio.sfx("boss_shot", -7.0, 0.7, 0.03)
 	game.spawn_muzzle(global_position, color)
 	game.shake(5.0)
@@ -176,9 +230,72 @@ func _attack_summon() -> void:
 	if player != null and is_instance_valid(player):
 		for i in 2 + (2 if phase == 2 else 0):
 			var offset := Vector2.RIGHT.rotated(randf() * TAU) * randf_range(30.0, 160.0)
-			game.spawn_telegraph(player.global_position + offset, 78.0, 16.0 + 4.0 * (phase - 1), 1.1, color)
+			game.spawn_telegraph(player.global_position + offset, 78.0, 16.0 + 4.0 * float(phase - 1), 1.1, color)
 	flash = 0.12
 	game.shake(3.0)
+
+
+## Рывок-таран: короткая замах-вспышка, затем стремительный бросок на игрока.
+func _attack_charge() -> void:
+	dash_windup = 0.52 if phase == 1 else 0.38
+	dash_time = 0.0
+	flash = 0.3
+	game.spawn_blast(global_position, radius * 2.4, color, 0.35)
+	game.shake(6.0)
+	Audio.sfx("roar", -9.0, 1.3, 0.04)
+
+
+## Спиральный обстрел: несколько колец снарядов с поворотом между кольцами.
+func _attack_spiral() -> void:
+	var rings := int(config.get("spiral_rings", 3)) + (1 if phase == 2 else 0)
+	var count := int(config.get("spiral_count", 8))
+	var speed_p := float(config.get("spiral_speed", 200.0))
+	var dmg := float(config.get("spiral_damage", 10.0))
+	var offset := randf() * TAU
+	flash = 0.15
+	for r in rings:
+		if not alive or game == null or not is_instance_valid(game):
+			return
+		_fire_ring(count, speed_p, dmg, offset, 10.0)
+		offset += PI / float(maxi(1, count))
+		game.spawn_muzzle(global_position, color)
+		Audio.sfx("shoot", -13.0, 0.6, 0.06)
+		if r < rings - 1:
+			await get_tree().create_timer(0.24).timeout
+
+
+## Крестовой залп: волны снарядов по восьми направлениям со смещением.
+func _attack_cross() -> void:
+	var waves := 2 + (1 if phase == 2 else 0)
+	var dirs := 8
+	var speed_p := float(config.get("cross_speed", 300.0))
+	var dmg := float(config.get("radial_damage", 10.0)) * 0.9
+	var base_angle := 0.0
+	var player = game.player
+	if player != null and is_instance_valid(player):
+		base_angle = (player.global_position - global_position).angle()
+	for w in waves:
+		if not alive or game == null or not is_instance_valid(game):
+			return
+		for i in dirs:
+			var a := base_angle + TAU * float(i) / float(dirs) + float(w) * (TAU / float(dirs) / float(waves))
+			var dir := Vector2.RIGHT.rotated(a)
+			game.spawn_projectile({
+				"pos": global_position + dir * (radius + 14.0),
+				"dir": dir,
+				"team": "enemy",
+				"damage": dmg,
+				"speed": speed_p,
+				"radius": 10.0,
+				"texture": "res://art/proj_bolt.svg",
+				"color": color,
+				"ttl": 4.2,
+				"spin": 5.0,
+			})
+		game.shake(3.5)
+		Audio.sfx("boss_shot", -9.0, 1.1, 0.04)
+		if w < waves - 1:
+			await get_tree().create_timer(0.28).timeout
 
 
 func take_damage(amount: float, crit: bool = false, _dir: Vector2 = Vector2.ZERO) -> void:

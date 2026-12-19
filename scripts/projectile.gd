@@ -53,6 +53,10 @@ func setup(cfg: Dictionary) -> void:
 	var dir: Vector2 = cfg.get("dir", Vector2.RIGHT)
 	vel = dir.normalized() * float(cfg.get("speed", 500.0))
 	rotation = dir.angle()
+	if team == "enemy":
+		add_to_group("enemy_projectiles")
+	else:
+		add_to_group("player_projectiles")
 
 	collision_mask = 2 if team == "player" else 1
 	var circle := CircleShape2D.new()

@@ -73,7 +73,7 @@ func _roll_offers() -> void:
 	for i in OFFER_COUNT:
 		var rarity := DB.roll_shop_rarity(GameState.rng, loc_index)
 		var item_id := DB.random_item_id(GameState.rng)
-		var price := int(round(float(DB.item_price(rarity)) * (1.0 + 0.1 * float(loc_index))))
+		var price := int(round(float(DB.item_price(rarity)) * (1.0 + 0.1 * float(loc_index)) * GameState.ascension_price_mult()))
 		offers.append({"item_id": item_id, "rarity": rarity, "price": price, "bought": false})
 
 
@@ -145,11 +145,16 @@ func buy_offer(index: int) -> int:
 
 
 ## Обновление ассортимента за золото (как reroll в Brotato).
+func reroll_cost() -> int:
+	return GameState.ascension_reroll_cost()
+
+
 func reroll() -> int:
 	if not allowed:
 		return 2
-	if not GameState.spend_gold(DB.REROLL_COST):
-		toast("Не хватает золота на обновление: нужно %d" % DB.REROLL_COST)
+	var cost := reroll_cost()
+	if not GameState.spend_gold(cost):
+		toast("Не хватает золота на обновление: нужно %d" % cost)
 		Audio.sfx("click", -12.0, 0.8)
 		return 4
 	_roll_offers()

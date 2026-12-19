@@ -1,5 +1,7 @@
 extends Control
-## Экран выбора локации: показывает путь из трёх локаций и текущую цель.
+## Экран выбора локации: показывает путь из трёх локаций, текущую цель и договор сложности.
+
+var _pact_label: Label
 
 func _ready() -> void:
 	Audio.play_music("menu", 0.6)
@@ -22,8 +24,8 @@ func _build() -> void:
 	UIKit.set_full_rect(margin)
 	margin.add_theme_constant_override("margin_left", 30)
 	margin.add_theme_constant_override("margin_right", 30)
-	margin.add_theme_constant_override("margin_top", 18)
-	margin.add_theme_constant_override("margin_bottom", 18)
+	margin.add_theme_constant_override("margin_top", 12)
+	margin.add_theme_constant_override("margin_bottom", 10)
 	add_child(margin)
 
 	var v := UIKit.vbox(8)
@@ -48,6 +50,23 @@ func _build() -> void:
 
 	v.add_child(UIKit.title("ПУТЬ К БАШНЕ", 38, UIKit.ACCENT))
 	v.add_child(UIKit.label("Три локации, три хранителя. Каждая следующая — злее предыдущей.", 13, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+
+	# Договор сложности (в духе Pact of Punishment из Hades).
+	var pact_panel := UIKit.panel(Color(0.07, 0.06, 0.1, 0.9), Color(0.3, 0.26, 0.38), 6)
+	v.add_child(pact_panel)
+	var pact_row := UIKit.hbox(10)
+	pact_panel.add_child(pact_row)
+	var minus := UIKit.button("−", 18, UIKit.MUTED, Vector2(44, 34))
+	minus.pressed.connect(func(): _change_ascension(-1))
+	pact_row.add_child(minus)
+	_pact_label = UIKit.label("", 13, UIKit.ACCENT, HORIZONTAL_ALIGNMENT_CENTER)
+	_pact_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_pact_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	pact_row.add_child(_pact_label)
+	var plus := UIKit.button("+", 18, UIKit.MUTED, Vector2(44, 34))
+	plus.pressed.connect(func(): _change_ascension(1))
+	pact_row.add_child(plus)
+	_refresh_pact()
 
 	var row := UIKit.hbox(16)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -81,10 +100,10 @@ func _make_card(index: int) -> Control:
 	var bg := Color(0.08, 0.07, 0.11, 0.95) if state != "locked" else Color(0.055, 0.05, 0.07, 0.9)
 
 	var card := UIKit.panel(bg, accent if state != "locked" else Color(0.2, 0.19, 0.24), 8, 2 if state == "current" else 1)
-	card.custom_minimum_size = Vector2(360, 430)
+	card.custom_minimum_size = Vector2(360, 368)
 	card.size_flags_vertical = Control.SIZE_EXPAND_FILL
 
-	var content := UIKit.vbox(8)
+	var content := UIKit.vbox(6)
 	card.add_child(content)
 
 	var strip := ColorRect.new()
@@ -145,7 +164,7 @@ func _make_card(index: int) -> Control:
 
 func _make_location_preview(loc: Dictionary, active: bool) -> Control:
 	var rect := Control.new()
-	rect.custom_minimum_size = Vector2(0, 104)
+	rect.custom_minimum_size = Vector2(0, 86)
 	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var painter := Control.new()
 	painter.set_script(load("res://scripts/location_preview.gd"))
@@ -156,6 +175,24 @@ func _make_location_preview(loc: Dictionary, active: bool) -> Control:
 	painter.modulate = Color(1, 1, 1, 1) if active else Color(0.5, 0.5, 0.55, 1)
 	rect.add_child(painter)
 	return rect
+
+
+func _change_ascension(delta: int) -> void:
+	Audio.click()
+	GameState.set_ascension(GameState.ascension_level() + delta)
+	_refresh_pact()
+
+
+func _refresh_pact() -> void:
+	if _pact_label == null:
+		return
+	var lvl := GameState.ascension_level()
+	var info: Dictionary = DB.ASCENSION_INFO[lvl]
+	_pact_label.text = "ДОГОВОР СЛОЖНОСТИ  %d / %d — %s: %s  ·  пепел ×%.1f" % [
+		lvl, DB.ASCENSION_MAX, str(info.get("name", "")), str(info.get("desc", "")),
+		GameState.ascension_reward_mult(),
+	]
+	_pact_label.add_theme_color_override("font_color", UIKit.ACCENT_2 if lvl > 0 else UIKit.MUTED)
 
 
 func _start() -> void:

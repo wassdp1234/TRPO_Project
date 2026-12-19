@@ -1,15 +1,19 @@
 extends Node2D
-## Костёр привала: лечит игрока один раз, когда тот подходит к огню.
+## Костёр привала (в духе Slay the Spire): по E открывает выбор — отдохнуть,
+## заточить предмет или помолиться. Одно использование на локацию.
 
 var game: Node
 var used := false
+var near := false
 var t := 0.0
 var heal_frac := 0.25
 var tag: Label
+var hint: Label
 
 
 func _ready() -> void:
 	add_to_group("campfires")
+	add_to_group("interactables")
 	tag = Label.new()
 	tag.text = "ПРИВАЛ"
 	tag.size = Vector2(180, 18)
@@ -19,28 +23,58 @@ func _ready() -> void:
 	tag.add_theme_constant_override("outline_size", 4)
 	tag.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
 	tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	tag.position = Vector2(-90, -86)
+	tag.position = Vector2(-90, -100)
 	add_child(tag)
+	hint = Label.new()
+	hint.size = Vector2(320, 22)
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint.add_theme_font_size_override("font_size", 14)
+	hint.add_theme_color_override("font_color", Color(1.0, 0.86, 0.5))
+	hint.add_theme_constant_override("outline_size", 4)
+	hint.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hint.position = Vector2(-160, -126)
+	hint.visible = false
+	add_child(hint)
 
 
 func setup(game_ref: Node) -> void:
 	game = game_ref
 
 
+func can_interact() -> bool:
+	return near and not used
+
+
 func _process(delta: float) -> void:
 	t += delta
-	if not used and game != null:
-		var player = game.player
-		if player != null and is_instance_valid(player) and player.alive:
-			if global_position.distance_to(player.global_position) < 96.0:
-				used = true
-				player.heal(player.max_hp * heal_frac)
-				if game.hud != null:
-					game.hud.toast("Привал: костёр восстановил здоровье")
-				game.spawn_blast(global_position, 120.0, Color(1.0, 0.66, 0.3), 0.55)
-				Audio.sfx("pickup", -6.0, 1.3, 0.04)
-				tag.text = "ПРИВАЛ ИСПОЛЬЗОВАН"
+	var player = null
+	if game != null and is_instance_valid(game):
+		player = game.player
+	near = player != null and is_instance_valid(player) and global_position.distance_to(player.global_position) < 122.0
+	if hint != null:
+		hint.visible = near and not used
+		if hint.visible:
+			hint.text = "E — привал: отдохнуть / заточить / помолиться"
+			hint.add_theme_color_override("font_color", Color(1.0, 0.86, 0.5))
+	if tag != null:
+		tag.modulate.a = 0.45 if used else 1.0
 	queue_redraw()
+
+
+func interact() -> bool:
+	if not near or used:
+		return false
+	if game != null and is_instance_valid(game) and game.has_method("open_campfire"):
+		game.open_campfire(self)
+		return true
+	return false
+
+
+func mark_used() -> void:
+	used = true
+	if hint != null:
+		hint.visible = false
 
 
 func _draw() -> void:

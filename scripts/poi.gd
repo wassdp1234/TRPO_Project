@@ -2,8 +2,8 @@ extends Node2D
 ## Место интереса: обелиск (бонус до конца локации), сундук, источник или
 ## лагерь с охраняемой добычей. Взаимодействие — клавиша E рядом с объектом.
 
-const CLEARING_RADII := {"obelisk": 440.0, "chest": 400.0, "spring": 420.0, "camp": 530.0}
-const LABEL_Y := {"obelisk": -168.0, "chest": -82.0, "spring": -92.0, "camp": -128.0}
+const CLEARING_RADII := {"obelisk": 440.0, "chest": 400.0, "spring": 420.0, "camp": 530.0, "altar": 440.0, "fork": 460.0}
+const LABEL_Y := {"obelisk": -168.0, "chest": -82.0, "spring": -92.0, "camp": -128.0, "altar": -124.0, "fork": -138.0}
 const BUFF_COLORS := {
 	"war": Color(1.0, 0.45, 0.3),
 	"swift": Color(0.45, 0.9, 0.95),
@@ -14,6 +14,7 @@ var game: Node
 var kind := "obelisk"
 var buff := "war"
 var used := false
+var active := false
 var guarded := false
 var near := false
 var t := 0.0
@@ -33,7 +34,7 @@ func setup(cfg: Dictionary, game_ref: Node) -> void:
 	game = game_ref
 	kind = str(cfg.get("kind", "obelisk"))
 	buff = str(cfg.get("buff", "war"))
-	guarded = kind == "camp"
+	guarded = kind == "camp" or kind == "altar"
 	var palette: Dictionary = {}
 	if game != null and "location" in game:
 		palette = game.location.get("palette", {})
@@ -87,6 +88,10 @@ func _title_text() -> String:
 			return "ИСТОЧНИК"
 		"camp":
 			return "ЛАГЕРЬ"
+		"altar":
+			return "АЛТАРЬ РИСКА"
+		"fork":
+			return "РАЗВИЛКА ПУТИ"
 	return "МЕСТО"
 
 
@@ -100,12 +105,18 @@ func _prompt_text() -> String:
 			return "E — испить из источника"
 		"camp":
 			return "E — обыскать лагерь"
+		"altar":
+			return "E — бросить вызов (20 ◈)"
+		"fork":
+			return "E — выбрать тропу"
 	return "E — взаимодействовать"
 
 
 func _blocked() -> bool:
 	if not guarded or game == null or not is_instance_valid(game):
 		return false
+	if kind == "altar":
+		return active and game.has_method("has_live_enemies_near") and game.has_live_enemies_near(global_position, 950.0)
 	return game.has_method("has_live_enemies_near") and game.has_live_enemies_near(global_position, 640.0)
 
 
@@ -120,7 +131,7 @@ func _process(delta: float) -> void:
 		player = game.player
 	near = player != null and is_instance_valid(player) and global_position.distance_to(player.global_position) < 122.0
 	if hint_label != null:
-		hint_label.visible = near and not used
+		hint_label.visible = near and not used and not active
 		if hint_label.visible:
 			if _blocked():
 				hint_label.text = "ОХРАНЯЕТСЯ — перебейте отряд"
@@ -136,6 +147,25 @@ func _process(delta: float) -> void:
 func interact() -> bool:
 	if not near or used:
 		return false
+	if kind == "obelisk":
+		if game != null and is_instance_valid(game) and game.has_method("open_blessings"):
+			game.open_blessings(self)
+			return true
+		return false
+	if kind == "altar":
+		if active:
+			if game != null and is_instance_valid(game):
+				game.toast("Алтарь ещё полыхает — добейте врагов волны")
+			Audio.sfx("click", -11.0, 0.8)
+			return true
+		if game != null and is_instance_valid(game) and game.has_method("activate_altar"):
+			return game.activate_altar(self)
+		return false
+	if kind == "fork":
+		if game != null and is_instance_valid(game) and game.has_method("open_fork"):
+			game.open_fork(self)
+			return true
+		return false
 	if _blocked():
 		if game != null and is_instance_valid(game):
 			game.toast("Лагерь ещё охраняется — перебейте отряд")
@@ -149,6 +179,22 @@ func interact() -> bool:
 	return true
 
 
+## Обелиск использован после выбора благословения.
+func mark_used() -> void:
+	used = true
+	active = false
+	if hint_label != null:
+		hint_label.visible = false
+
+
+## Волна алтаря/развилки зачищена — награда выдана.
+func complete_wave() -> void:
+	used = true
+	active = false
+	if hint_label != null:
+		hint_label.visible = false
+
+
 func _draw() -> void:
 	match kind:
 		"chest":
@@ -157,6 +203,10 @@ func _draw() -> void:
 			_draw_spring()
 		"camp":
 			_draw_camp()
+		"altar":
+			_draw_altar()
+		"fork":
+			_draw_fork()
 		_:
 			_draw_obelisk()
 
@@ -356,3 +406,92 @@ func _draw_chest_local(is_open: bool) -> void:
 		draw_rect(Rect2(-32, -25, 64, 5), metal)
 		draw_circle(Vector2(0, -21), 6.5, metal)
 		draw_circle(Vector2(0, -21), 2.8, Color(0.15, 0.1, 0.06))
+
+
+func _draw_altar() -> void:
+	var stone := Color(0.38, 0.36, 0.44).lerp(accent, 0.1)
+	var fire := Color(1.0, 0.32, 0.42)
+	if used:
+		stone = stone.darkened(0.25)
+
+	# Круглая каменная площадка с рунным кольцом
+	draw_set_transform(Vector2(0, 14), 0.0, Vector2(1.0, 0.45))
+	draw_circle(Vector2.ZERO, 68.0, stone.darkened(0.4))
+	draw_circle(Vector2.ZERO, 58.0, stone.darkened(0.15))
+	if not used:
+		var ring := fire
+		ring.a = (0.7 if active else 0.4) + 0.15 * sin(t * 3.0)
+		draw_arc(Vector2.ZERO, 48.0, 0.0, TAU, 40, ring, 3.0)
+		for i in 8:
+			var a := TAU * float(i) / 8.0 + t * (0.3 if active else 0.06)
+			draw_circle(Vector2(cos(a), sin(a)) * 48.0, 2.6, ring)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+	# Пьедестал-жертвенник
+	draw_colored_polygon(PackedVector2Array([Vector2(-30, 14), Vector2(-22, -34), Vector2(22, -34), Vector2(30, 14)]), stone.darkened(0.18))
+	draw_colored_polygon(PackedVector2Array([Vector2(-22, -34), Vector2(-16, -44), Vector2(16, -44), Vector2(22, -34)]), stone.lightened(0.12))
+	draw_polyline(PackedVector2Array([Vector2(-30, 14), Vector2(-22, -34), Vector2(22, -34), Vector2(30, 14), Vector2(-30, 14)]), Color(0.07, 0.05, 0.09, 0.9), 2.5, true)
+	draw_line(Vector2(-14, -28), Vector2(-18, 8), stone.lightened(0.15), 3.0, true)
+	draw_line(Vector2(12, -26), Vector2(16, 6), stone.darkened(0.3), 2.5, true)
+
+	# Чаша на вершине
+	draw_set_transform(Vector2(0, -44), 0.0, Vector2(1.0, 0.42))
+	draw_circle(Vector2.ZERO, 22.0, stone.lightened(0.08))
+	draw_circle(Vector2.ZERO, 16.0, Color(0.06, 0.04, 0.08))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+	if used:
+		return
+	var intensity := 1.0 if active else 0.62
+	var pulse := 0.5 + 0.5 * sin(t * (7.0 if active else 3.0))
+	var glow_a := (0.18 if active else 0.1) + pulse * 0.08
+	draw_circle(Vector2(0, -66), (44.0 if active else 30.0) + pulse * 5.0, Color(fire.r, fire.g, fire.b, glow_a))
+	var h1 := (44.0 if active else 28.0) + sin(t * 8.0) * 4.0
+	var h2 := (26.0 if active else 15.0) + sin(t * 11.0 + 1.0) * 3.0
+	draw_colored_polygon(PackedVector2Array([
+		Vector2(-15, -46), Vector2(-10 + sin(t * 6.0) * 3.0, -46.0 - h1 * 0.55),
+		Vector2(0, -46.0 - h1), Vector2(10, -46.0 - h1 * 0.6), Vector2(15, -46),
+	]), Color(fire.r, fire.g, fire.b, 0.85 * intensity))
+	draw_colored_polygon(PackedVector2Array([
+		Vector2(-8, -46), Vector2(-3, -46.0 - h2 * 0.7),
+		Vector2(2, -46.0 - h2), Vector2(8, -46),
+	]), Color(1.0, 0.82, 0.55, 0.9 * intensity))
+	for i in 4:
+		var k := fmod(t * (0.9 if active else 0.6) + float(i) * 0.27, 1.0)
+		draw_circle(Vector2(sin(t * 5.0 + float(i) * 2.0) * (16.0 if active else 9.0) * k, -56.0 - 58.0 * k), 2.4 * (1.0 - k), Color(1.0, 0.55, 0.4, 1.0 - k))
+
+
+func _draw_fork() -> void:
+	_ground_shadow(48.0)
+	var wood := Color(0.42, 0.3, 0.2)
+	var wood_dark := Color(0.26, 0.18, 0.12)
+	var dim := 0.35 if used else 0.0
+	# Каменное основание и столб
+	draw_set_transform(Vector2(0, 18), 0.0, Vector2(1.0, 0.42))
+	draw_circle(Vector2.ZERO, 34.0, Color(0.36, 0.33, 0.4).lerp(accent, 0.12).darkened(dim + 0.2))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	draw_line(Vector2(0, 18), Vector2(0, -98), wood_dark.lerp(Color(0.2, 0.2, 0.22), dim), 11.0, true)
+	draw_line(Vector2(-1.5, 16), Vector2(-1.5, -96), wood.lerp(Color(0.25, 0.25, 0.28), dim), 6.0, true)
+
+	# Левая табличка — тропа битвы (красная, скрещённые клинки)
+	var red := Color(0.86, 0.36, 0.3).lerp(Color(0.36, 0.33, 0.38), dim)
+	draw_colored_polygon(PackedVector2Array([
+		Vector2(-8, -90), Vector2(-80, -90), Vector2(-102, -76), Vector2(-80, -62), Vector2(-8, -62),
+	]), red)
+	draw_polyline(PackedVector2Array([
+		Vector2(-8, -90), Vector2(-80, -90), Vector2(-102, -76), Vector2(-80, -62), Vector2(-8, -62), Vector2(-8, -90),
+	]), Color(0.08, 0.05, 0.05, 0.9), 2.2, true)
+	var mark := Color(1.0, 0.94, 0.85, 0.9)
+	draw_line(Vector2(-64, -84), Vector2(-44, -68), mark, 3.2, true)
+	draw_line(Vector2(-44, -84), Vector2(-64, -68), mark, 3.2, true)
+
+	# Правая табличка — тихая тропа (зелёная, лист/сердце)
+	var green := Color(0.42, 0.8, 0.52).lerp(Color(0.36, 0.33, 0.38), dim)
+	draw_colored_polygon(PackedVector2Array([
+		Vector2(8, -64), Vector2(72, -64), Vector2(94, -51), Vector2(72, -38), Vector2(8, -38),
+	]), green)
+	draw_polyline(PackedVector2Array([
+		Vector2(8, -64), Vector2(72, -64), Vector2(94, -51), Vector2(72, -38), Vector2(8, -38), Vector2(8, -64),
+	]), Color(0.05, 0.07, 0.05, 0.9), 2.2, true)
+	draw_circle(Vector2(48, -51), 7.5, Color(1.0, 0.96, 0.85, 0.9))
+	draw_circle(Vector2(48, -51), 3.2, green.darkened(0.25))

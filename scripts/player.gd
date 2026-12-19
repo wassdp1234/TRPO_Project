@@ -33,6 +33,12 @@ var attack_combo := 0
 var salvo_counter := 0
 ## Отладочный/тестовый флаг: позволяет выполнить атаку без зажатой кнопки.
 var force_attack := false
+## Второе умение персонажа (ПКМ / RB) и окно идеального рывка.
+var skill: Dictionary = {}
+var skill_cd := 0.0
+var skill_cd_max := 9.0
+var perfect_t := 0.0
+var perfect_flash := 0.0
 
 var sprite: Sprite2D
 var camera: Camera2D
@@ -48,6 +54,9 @@ func _ready() -> void:
 func setup(game_ref: Node) -> void:
 	game = game_ref
 	weapon = GameState.get_weapon().duplicate(true)
+	skill = GameState.get_skill().duplicate(true)
+	skill_cd_max = maxf(1.0, float(skill.get("cooldown", 9.0)))
+	skill_cd = 0.0
 	var char_cfg := GameState.get_character()
 	sprite.texture = load(char_cfg.get("sprite", "res://art/char_knight.svg"))
 	sprite.scale = Vector2(1.18, 1.18)
@@ -74,6 +83,9 @@ func _physics_process(delta: float) -> void:
 	invuln = maxf(0.0, invuln - delta)
 	flash = maxf(0.0, flash - delta)
 	muzzle_t = maxf(0.0, muzzle_t - delta)
+	skill_cd = maxf(0.0, skill_cd - delta)
+	perfect_t = maxf(0.0, perfect_t - delta)
+	perfect_flash = maxf(0.0, perfect_flash - delta)
 
 	var input := Input.get_vector("move_left", "move_right", "move_up", "move_down")
 	move_input = input
@@ -91,6 +103,7 @@ func _physics_process(delta: float) -> void:
 		Audio.sfx("dash", -7.0)
 		if game != null:
 			game.spawn_ghost(sprite.texture, global_position, sprite.scale, sprite.modulate)
+		_check_perfect_dodge()
 
 	var regen := float(stats.get("regen", 0.0))
 	if regen > 0.0 and hp < max_hp:
@@ -116,7 +129,13 @@ func _physics_process(delta: float) -> void:
 
 	_update_aim()
 	_attack()
+	if Input.is_action_just_pressed("skill") and skill_cd <= 0.0 and not skill.is_empty():
+		_use_skill()
 	_update_visual(delta)
+
+
+func _damage_bonus() -> float:
+	return 1.3 if perfect_t > 0.0 else 1.0
 
 
 func _update_aim() -> void:
@@ -169,7 +188,7 @@ func _ranged_attack(cfg: Dictionary) -> void:
 
 func _shot_damage(cfg: Dictionary) -> float:
 	var extra := int(stats.get("multishot", 0))
-	return float(stats.get("damage", 10.0)) * float(cfg.get("damage", 1.0)) / (1.0 + 0.6 * float(extra))
+	return float(stats.get("damage", 10.0)) * float(cfg.get("damage", 1.0)) / (1.0 + 0.6 * float(extra)) * _damage_bonus()
 
 
 func _fire_fan(count: int, spread_total: float, bonus_pierce: int, empowered: bool) -> void:
@@ -233,7 +252,7 @@ func _melee_attack() -> void:
 	var spin := combo_every > 0 and attack_combo % combo_every == 0
 	var arc_deg := 360.0 if spin else float(cfg.get("arc_deg", 120.0))
 	var targets := _targets_in_arc(radius, arc_deg)
-	var base_damage := float(stats.get("damage", 10.0)) * float(cfg.get("damage", 1.0))
+	var base_damage := float(stats.get("damage", 10.0)) * float(cfg.get("damage", 1.0)) * _damage_bonus()
 	base_damage *= 1.0 + float(stats.get("melee_damage_pct", 0.0)) / 100.0
 	if spin:
 		base_damage *= float(cfg.get("combo_mult", 1.25))
@@ -253,6 +272,106 @@ func _melee_attack() -> void:
 		game.shake(3.8 if spin else 1.8)
 	if spin:
 		game.spawn_blast(global_position, radius * 0.9, color, 0.3)
+
+
+## Второе умение персонажа (ПКМ / RB): у каждого героя свой эффект.
+func _use_skill() -> bool:
+	if skill.is_empty() or skill_cd > 0.0 or not alive:
+		return false
+	skill_cd = skill_cd_max
+	var kind := str(skill.get("kind", "quake"))
+	var eff := float(stats.get("damage", 10.0)) * 0.1 * (1.0 + float(stats.get("damage_pct", 0.0)) / 100.0) * _damage_bonus()
+	var color: Color = skill.get("color", Color(1.0, 0.85, 0.5))
+	match kind:
+		"quake":
+			var radius := float(skill.get("radius", 230.0))
+			var dmg := eff * float(skill.get("damage", 3.6))
+			if game != null:
+				game.spawn_blast(global_position, radius, color, 0.45)
+				game.spawn_blast(global_position, radius * 0.6, Color(1, 0.95, 0.8), 0.3)
+				game.damage_enemies_in_radius(global_position, radius, dmg, 0)
+				game.shake(10.0)
+			Audio.sfx("explosion", -8.0, 0.8, 0.04)
+		"rain":
+			var count := int(skill.get("arrows", 12))
+			var base := float(skill.get("damage", 1.15)) * eff / (1.0 + 0.6 * float(int(stats.get("multishot", 0))))
+			var crit_chance := float(stats.get("crit", 0.05))
+			var crit_mult := float(stats.get("crit_mult", 1.8))
+			for i in count:
+				var a := TAU * float(i) / float(count) + aim_dir.angle()
+				var dir := Vector2.RIGHT.rotated(a)
+				var crit := randf() < crit_chance
+				game.spawn_projectile({
+					"pos": global_position + dir * 24.0, "dir": dir, "team": "player",
+					"damage": base * (crit_mult if crit else 1.0), "crit": crit,
+					"speed": float(skill.get("speed", 760.0)), "radius": 8.0, "pierce": 1,
+					"texture": "res://art/proj_arrow.svg", "color": color, "ttl": 0.85, "spin": 0.0,
+				})
+			if game != null:
+				game.spawn_blast(global_position, 70.0, color, 0.3)
+				game.shake(4.0)
+			Audio.sfx("shoot", -9.0, 1.1, 0.05)
+		"knives":
+			var count2 := int(skill.get("count", 8))
+			var base2 := float(skill.get("damage", 0.95)) * eff / (1.0 + 0.6 * float(int(stats.get("multishot", 0))))
+			for i in count2:
+				var a2 := TAU * float(i) / float(count2) + aim_dir.angle()
+				var dir2 := Vector2.RIGHT.rotated(a2)
+				game.spawn_projectile({
+					"pos": global_position + dir2 * 24.0, "dir": dir2, "team": "player",
+					"damage": base2, "crit": false, "speed": 620.0, "radius": 9.0, "pierce": 0,
+					"texture": "res://art/proj_knife.svg", "color": color, "ttl": 0.95, "spin": 12.0,
+					"bounces": int(skill.get("bounces", 2)) + int(stats.get("pierce", 0)),
+					"bounce_range": 260.0, "bounce_mult": 0.85, "bounce_damage": base2 * 0.85,
+				})
+			if game != null:
+				game.spawn_blast(global_position, 80.0, color, 0.3)
+				game.shake(4.0)
+			Audio.sfx("shoot", -9.0, 1.35, 0.05)
+		"nova":
+			var radius2 := float(skill.get("radius", 280.0))
+			var dmg2 := eff * float(skill.get("damage", 3.2))
+			if game != null:
+				game.spawn_blast(global_position, radius2, color, 0.5)
+				game.spawn_blast(global_position, radius2 * 0.55, Color(1, 1, 0.9), 0.32)
+				game.damage_enemies_in_radius(global_position, radius2, dmg2, 0)
+				game.shake(9.0)
+			heal(float(skill.get("heal", 14.0)))
+			Audio.sfx("gate", -6.0, 1.2, 0.04)
+	if game != null and game.has_method("on_skill_used"):
+		game.on_skill_used(kind)
+	return true
+
+
+## Идеальный рывок: если в момент рывка рядом был вражеский снаряд —
+## +30% урона на 3 секунды, лечение и ускорение перезарядки умения.
+func _check_perfect_dodge() -> void:
+	var p0 := global_position
+	var p1 := global_position + dash_dir * 90.0
+	var found := false
+	for node in get_tree().get_nodes_in_group("enemy_projectiles"):
+		if not is_instance_valid(node):
+			continue
+		if _dist_point_segment_sq(node.global_position, p0, p1) <= 46.0 * 46.0:
+			found = true
+			break
+	if not found:
+		return
+	perfect_t = 3.0
+	perfect_flash = 0.6
+	skill_cd = maxf(0.0, skill_cd - 2.0)
+	heal(max_hp * 0.06)
+	if game != null and game.has_method("on_perfect_dodge"):
+		game.on_perfect_dodge(global_position)
+
+
+func _dist_point_segment_sq(p: Vector2, a: Vector2, b: Vector2) -> float:
+	var ab := b - a
+	var len2 := ab.length_squared()
+	if len2 <= 0.0001:
+		return p.distance_squared_to(a)
+	var t := clampf((p - a).dot(ab) / len2, 0.0, 1.0)
+	return p.distance_squared_to(a + ab * t)
 
 
 ## Цели в конусе (или круге, если arc_deg >= 360) в направлении прицела.
@@ -292,6 +411,8 @@ func _update_visual(delta: float) -> void:
 	elif invuln > 0.0:
 		var a := 0.55 + 0.45 * absf(sin(Time.get_ticks_msec() * 0.02))
 		sprite.modulate = Color(1, 1, 1, a)
+	elif perfect_t > 0.0:
+		sprite.modulate = Color(1.18, 1.08, 0.82)
 	else:
 		sprite.modulate = Color(1, 1, 1, 1)
 	queue_redraw()
@@ -348,6 +469,9 @@ func _draw() -> void:
 	draw_circle(Vector2.ZERO, 25.0, Color(0, 0, 0, 0.33))
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	draw_arc(Vector2.ZERO, 26.0, 0.0, TAU, 32, Color(1, 1, 1, 0.05), 1.5)
+	if perfect_t > 0.0 or perfect_flash > 0.0:
+		var pulse := 0.5 + 0.5 * sin(bob_t * 4.0)
+		draw_arc(Vector2.ZERO, 34.0 + pulse * 4.0, 0.0, TAU, 32, Color(1.0, 0.85, 0.4, 0.55 + pulse * 0.25), 2.5)
 	if bool(weapon.get("melee", false)):
 		var radius := float(weapon.get("melee_radius", 135.0)) * (1.0 + float(stats.get("melee_radius_pct", 0.0)) / 100.0)
 		var arc_deg := float(weapon.get("arc_deg", 120.0))

@@ -98,6 +98,13 @@ func _test_upgrade_filters() -> void:
 	_check(melee_pool.size() == ranged_pool.size(), "Оба пула содержат одинаковое число улучшений")
 
 
+func _loc_bonus_sum() -> float:
+	var total := 0.0
+	for key in GameState.loc_bonuses.keys():
+		total += float(GameState.loc_bonuses[key])
+	return total
+
+
 func _count_projectiles(game: Node, team: String) -> int:
 	var count := 0
 	for node in game.projectiles_root.get_children():
@@ -135,6 +142,14 @@ func _test_attacks() -> void:
 	hero._attack()
 	_check(bool(not behind.alive) or float(behind.hp) < float(behind.max_hp), "Третий удар Стража бьёт по кругу")
 	hero.force_attack = false
+	# Умение Стража: «Землетрясение» бьёт по площади вокруг и уходит на перезарядку.
+	var quake_target: Node = game.spawn_enemy("brute", hero.global_position + Vector2(165, 0), {})
+	await get_tree().create_timer(0.05).timeout
+	hero.skill_cd = 0.0
+	var quake_used: bool = hero._use_skill()
+	_check(quake_used and float(hero.skill_cd) > 0.0, "Умение Стража «Землетрясение» срабатывает и уходит на перезарядку")
+	_check(float(quake_target.hp) < float(quake_target.max_hp) or not bool(quake_target.alive), "«Землетрясение» бьёт врагов вокруг героя")
+	_check(not hero._use_skill(), "Умение нельзя применить во время перезарядки")
 	game.queue_free()
 	GameState.abandon_run()
 	await get_tree().process_frame
@@ -164,6 +179,12 @@ func _test_attacks() -> void:
 	var all_shots := _count_projectiles(game, "player")
 	_check(all_shots >= 14, "Каждый 4-й залп Следопыта усилен — 5 стрел (всего снарядов: %d)" % all_shots)
 	hero.force_attack = false
+	# Умение Следопыта: «Град стрел» — 12 стрел по кругу.
+	var before_rain := _count_projectiles(game, "player")
+	hero.skill_cd = 0.0
+	hero._use_skill()
+	await get_tree().process_frame
+	_check(_count_projectiles(game, "player") >= before_rain + 12, "Умение Следопыта «Град стрел» выпускает 12 стрел")
 	game.queue_free()
 	GameState.abandon_run()
 	await get_tree().process_frame
@@ -187,6 +208,12 @@ func _test_attacks() -> void:
 	await get_tree().create_timer(0.85).timeout
 	_check(float(target_a.hp) < float(target_a.max_hp) or not bool(target_a.alive), "Нож Мародёра попадает в первую цель")
 	_check(float(target_b.hp) < float(target_b.max_hp) or not bool(target_b.alive), "Нож Мародёра рикошетит во вторую цель")
+	# Умение Мародёра: «Веер ножей» — 8 рикошетящих ножей по кругу.
+	var before_knives := _count_projectiles(game, "player")
+	hero.skill_cd = 0.0
+	hero._use_skill()
+	await get_tree().process_frame
+	_check(_count_projectiles(game, "player") >= before_knives + 8, "Умение Мародёра «Веер ножей» выпускает 8 ножей")
 	game.queue_free()
 	GameState.abandon_run()
 	await get_tree().process_frame
@@ -210,6 +237,37 @@ func _test_attacks() -> void:
 	await get_tree().create_timer(0.8).timeout
 	_check(float(orb_target.hp) < float(orb_target.max_hp) or not bool(orb_target.alive), "Искра Аскета попадает в цель")
 	_check(float(orb_neighbor.hp) < float(orb_neighbor.max_hp) or not bool(orb_neighbor.alive), "Взрыв искры задевает соседнего врага")
+	# Умение Аскета: «Нова обета» — площадь вокруг героя и лечение.
+	var nova_target: Node = game.spawn_enemy("brute", hero.global_position + Vector2(190, 0), {})
+	hero.hp = hero.max_hp * 0.5
+	await get_tree().create_timer(0.05).timeout
+	var hp_before_nova: float = float(hero.hp)
+	hero.skill_cd = 0.0
+	hero._use_skill()
+	_check(float(nova_target.hp) < float(nova_target.max_hp) or not bool(nova_target.alive), "Умение Аскета «Нова обета» бьёт по площади")
+	_check(float(hero.hp) > hp_before_nova, "«Нова обета» лечит героя")
+	game.queue_free()
+	GameState.abandon_run()
+	await get_tree().process_frame
+
+	# 5. Идеальный рывок: рывок сквозь вражеский снаряд даёт +30% урона.
+	GameState.start_run("knight")
+	GameState.start_location(0)
+	game = load("res://scenes/game.tscn").instantiate()
+	add_child(game)
+	await get_tree().create_timer(0.8).timeout
+	hero = game.player
+	hero.skill_cd = 3.0
+	hero.hp = hero.max_hp * 0.6
+	var hp_before_dodge: float = float(hero.hp)
+	game.spawn_projectile({
+		"pos": hero.global_position + Vector2(30, 0), "dir": Vector2.LEFT, "team": "enemy",
+		"damage": 5.0, "speed": 260.0, "radius": 8.0, "ttl": 1.0,
+	})
+	hero.dash_dir = Vector2.RIGHT
+	hero._check_perfect_dodge()
+	_check(float(hero.get("perfect_t")) > 0.0, "Рывок сквозь вражеский снаряд включает идеальный рывок")
+	_check(float(hero.hp) > hp_before_dodge and float(hero.skill_cd) < 3.0, "Идеальный рывок лечит и ускоряет перезарядку умения")
 	game.queue_free()
 	GameState.abandon_run()
 	await get_tree().process_frame
@@ -256,6 +314,10 @@ func _test_shop() -> void:
 	if bool(game.hud.get("_levelup_open")):
 		game.hud.call("_choose_upgrade", 0)
 	await get_tree().create_timer(0.2).timeout
+	GameState.set_ascension(4)
+	_check(GameState.ascension_price_mult() > 1.0 and GameState.ascension_reroll_cost() > DB.REROLL_COST, "Договор сложности 4 удорожает лавку и обновление")
+	GameState.set_ascension(0)
+	_check(GameState.ascension_price_mult() == 1.0, "Договор сложности можно вернуть к базовому уровню")
 	get_tree().paused = false
 	game.queue_free()
 	GameState.abandon_run()
@@ -548,10 +610,27 @@ func _test_location(index: int) -> void:
 	_check(_enemy_total() > 8, "Отряды, стражи и охрана лагерей появляются по пути (врагов: %d)" % _enemy_total())
 	_check(int(game._packs_triggered()) == int(game._total_packs()), "Все отряды маршрута сработали (%d / %d)" % [game._packs_triggered(), game._total_packs()])
 
-	# Места интереса: обелиск даёт бонус, сундук открывается, лагерь охраняется.
+	# Элитные модификаторы врагов (детерминированная проверка).
+	var mod_pos: Vector2 = game.route_point_at(game.route_length * 0.97)
+	var mod_enemy: Node = game.spawn_enemy("slime", mod_pos + Vector2(90, 50), {"elite_mod": "shield"})
+	_check(str(mod_enemy.get("elite_mod")) == "shield" and float(mod_enemy.max_hp) > 24.0, "Элитный модификатор «Щитоносец» усиливает врага")
+
+	# Мини-босс-стражник перед вратами.
+	var keeper_alive := false
+	for node in get_tree().get_nodes_in_group("enemies"):
+		if is_instance_valid(node) and bool(node.get("gatekeeper")) and bool(node.get("alive")):
+			keeper_alive = true
+			break
+	_check(keeper_alive, "Перед вратами появился мини-босс Стражник врат")
+	if keeper_alive:
+		_check(not game._gate_unlocked(), "Живой Стражник врат не пускает к вратам")
+
+	# Места интереса: обелиск (выбор дара), сундук, лагерь, развилка и алтарь риска.
 	var obelisk: Node = null
 	var chest: Node = null
 	var camp_poi: Node = null
+	var fork_poi: Node = null
+	var altar_poi: Node = null
 	for node in get_tree().get_nodes_in_group("pois"):
 		if not is_instance_valid(node):
 			continue
@@ -565,16 +644,42 @@ func _test_location(index: int) -> void:
 			"camp":
 				if camp_poi == null:
 					camp_poi = node
+			"fork":
+				if fork_poi == null:
+					fork_poi = node
+			"altar":
+				if altar_poi == null:
+					altar_poi = node
 	_check(obelisk != null, "На маршруте есть обелиск")
 	_check(chest != null, "На маршруте есть сундук")
 	_check(camp_poi != null, "На маршруте есть лагерь с добычей")
+	_check(fork_poi != null, "На маршруте есть развилка пути")
+	_check(altar_poi != null, "На маршруте есть алтарь риска")
 	if obelisk != null:
 		game.player.global_position = game.clamp_to_level(obelisk.global_position + Vector2(72, 34), 30.0)
 		await get_tree().create_timer(0.15).timeout
 		var bonus_before := GameState.loc_bonuses.size()
-		var stat_ok: bool = obelisk.can_interact() and obelisk.interact()
-		_check(stat_ok and bool(obelisk.get("used")), "Обелиск активируется взаимодействием")
-		_check(GameState.loc_bonuses.size() > bonus_before, "Обелиск даёт бонус до конца локации (%s)" % str(GameState.loc_bonuses))
+		var opened_bless: bool = obelisk.can_interact() and obelisk.interact()
+		await get_tree().process_frame
+		_check(opened_bless and bool(game.hud.get("_choice_open")), "Обелиск открывает выбор даров")
+		var bless_options: Array = game.hud.get("_choice_options")
+		_check(bless_options.size() == 3, "Обелиск предлагает 3 благословения на выбор")
+		game.hud.call("_choose_choice", 0)
+		await get_tree().process_frame
+		_check(bool(obelisk.get("used")) and GameState.blessings.size() == 1, "Выбранный дар принят, обелиск использован")
+		_check(GameState.loc_bonuses.size() > bonus_before, "Дар обелиска даёт бонус до конца локации")
+	if game.campfire != null and is_instance_valid(game.campfire):
+		game.player.global_position = game.clamp_to_level(game.campfire.global_position + Vector2(46, 22), 30.0)
+		await get_tree().create_timer(0.15).timeout
+		var bonus_before_fire := _loc_bonus_sum()
+		var opened_fire: bool = game.campfire.can_interact() and game.campfire.interact()
+		await get_tree().process_frame
+		_check(opened_fire and bool(game.hud.get("_choice_open")), "Костёр привала открывает выбор действия")
+		var fire_options: Array = game.hud.get("_choice_options")
+		_check(fire_options.size() == 3, "На привале 3 варианта: отдохнуть, заточить, помолиться")
+		game.hud.call("_choose_choice", 2)
+		await get_tree().process_frame
+		_check(bool(game.campfire.get("used")) and absf(_loc_bonus_sum() - bonus_before_fire) > 0.001, "Молитва у костра даёт дар, костёр использован")
 	if chest != null:
 		game.player.global_position = game.clamp_to_level(chest.global_position + Vector2(70, 34), 30.0)
 		await get_tree().create_timer(0.15).timeout
@@ -591,6 +696,28 @@ func _test_location(index: int) -> void:
 		await get_tree().create_timer(0.15).timeout
 		var blocked_try: bool = camp_poi.can_interact() and camp_poi.interact()
 		_check(blocked_try and not bool(camp_poi.get("used")), "Охраняемый лагерь не открывается, пока жива охрана")
+	if fork_poi != null:
+		game.player.global_position = game.clamp_to_level(fork_poi.global_position + Vector2(70, 34), 30.0)
+		await get_tree().create_timer(0.15).timeout
+		var opened_fork: bool = fork_poi.can_interact() and fork_poi.interact()
+		await get_tree().process_frame
+		_check(opened_fork and bool(game.hud.get("_choice_open")), "Развилка пути предлагает выбор тропы")
+		game.hud.call("_choose_choice", 1)
+		await get_tree().process_frame
+		_check(bool(fork_poi.get("used")), "Тихая тропа сразу даёт передышку")
+	if altar_poi != null:
+		GameState.add_gold(60.0)
+		game.player.global_position = game.clamp_to_level(altar_poi.global_position + Vector2(70, 34), 30.0)
+		await get_tree().create_timer(0.15).timeout
+		var gold_before_altar: int = GameState.gold
+		var altar_started: bool = altar_poi.can_interact() and altar_poi.interact()
+		await get_tree().create_timer(0.25).timeout
+		_check(altar_started and bool(altar_poi.get("active")) and GameState.gold == gold_before_altar - 20, "Алтарь риска берёт 20 золота и запускает волну")
+		var wave_found := 0
+		for node in get_tree().get_nodes_in_group("enemies"):
+			if is_instance_valid(node) and int(node.get("altar_owner")) == int(altar_poi.get_instance_id()) and bool(node.get("alive")):
+				wave_found += 1
+		_check(wave_found >= 5, "Волна алтаря риска появляется у алтаря (врагов: %d)" % wave_found)
 
 	# Снимаем оставшихся врагов (слизни делятся на малых — проходим в несколько заходов).
 	for pass_i in 3:
@@ -601,6 +728,8 @@ func _test_location(index: int) -> void:
 	await get_tree().create_timer(0.5).timeout
 	await _dismiss_levelups(game)
 
+	if altar_poi != null and is_instance_valid(altar_poi):
+		_check(bool(altar_poi.get("used")), "После зачистки волны алтарь риска выдаёт награду")
 	if camp_poi != null:
 		game.player.global_position = game.clamp_to_level(camp_poi.global_position + Vector2(70, 34), 30.0)
 		await get_tree().create_timer(0.2).timeout

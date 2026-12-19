@@ -51,6 +51,11 @@ var explode_damage := 0.0
 var split_count := 0
 var split_type := "slimelet"
 var no_split := false
+## Элитный модификатор ("shield", "venom", "necro", "volatile"), владелец волны алтаря
+## и флаг стража врат.
+var elite_mod := ""
+var altar_owner := 0
+var gatekeeper := false
 
 var sprite: Sprite2D
 var collision: CollisionShape2D
@@ -95,6 +100,24 @@ func setup(cfg: Dictionary, game_ref: Node) -> void:
 	split_count = int(config.get("split", 0))
 	split_type = str(config.get("split_type", "slimelet"))
 	no_split = bool(config.get("no_split", false))
+	elite_mod = str(config.get("elite_mod", ""))
+	altar_owner = int(config.get("altar_owner", 0))
+	gatekeeper = bool(config.get("gatekeeper", false))
+
+	# Элитные модификаторы (встречаются у лидеров отрядов).
+	if elite_mod != "" and DB.ELITE_MODS.has(elite_mod):
+		var mod_cfg: Dictionary = DB.ELITE_MODS[elite_mod]
+		max_hp *= float(mod_cfg.get("hp_mult", 1.0))
+		hp = max_hp
+		damage *= float(mod_cfg.get("damage_mult", 1.0))
+		config["tint"] = mod_cfg.get("tint", Color(1, 1, 1))
+		elite = true
+		if elite_mod == "necro" and split_count <= 0:
+			split_count = 2
+			split_type = "slimelet"
+		elif elite_mod == "volatile" and explode_radius <= 0.0:
+			explode_radius = 110.0
+			explode_damage = 14.0
 
 	strafe_sign = 1.0 if randf() < 0.5 else -1.0
 	shot_cd = randf_range(0.4, 1.6)

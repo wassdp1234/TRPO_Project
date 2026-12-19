@@ -10,6 +10,17 @@ const RARITY_PRICE := [30, 55, 90, 150]
 const RARITY_SELL := [12, 25, 45, 80]
 const REROLL_COST := 10
 
+## Договор сложности (в духе Pact of Punishment из Hades): 0–5 уровней.
+const ASCENSION_MAX := 5
+const ASCENSION_INFO := [
+	{"name": "Спокойный путь", "desc": "Без дополнительных условий."},
+	{"name": "Крепкие враги", "desc": "Враги крепче на 12%."},
+	{"name": "Ярость врагов", "desc": "Враги бьют больнее на 12%."},
+	{"name": "Элитная охота", "desc": "Элитные враги встречаются чаще, враги быстрее на 10%."},
+	{"name": "Дорогая лавка", "desc": "Цены в лавке выше на 25%, обновление дороже."},
+	{"name": "Ярость Хранителя", "desc": "Хранитель начинает во второй фазе, но пепла и золота больше."},
+]
+
 ## Формы прилагательного по роду предмета: m — мужской, f — женский,
 ## n — средний, p — множественное число.
 const RARITY_FORMS := {
@@ -72,6 +83,10 @@ const CHARACTERS := {
 			"color": Color(1.0, 0.82, 0.5),
 			"sfx_pitch": 0.75,
 		},
+		"skill": {
+			"name": "Землетрясение", "kind": "quake", "cooldown": 9.0,
+			"radius": 230.0, "damage": 3.6, "color": Color(1.0, 0.68, 0.35),
+		},
 	},
 	"ranger": {
 		"id": "ranger",
@@ -106,6 +121,10 @@ const CHARACTERS := {
 			"color": Color(0.72, 1.0, 0.7),
 			"sfx_pitch": 1.25,
 		},
+		"skill": {
+			"name": "Град стрел", "kind": "rain", "cooldown": 9.0,
+			"arrows": 12, "damage": 1.15, "speed": 760.0, "color": Color(0.72, 1.0, 0.7),
+		},
 	},
 	"scavenger": {
 		"id": "scavenger",
@@ -137,6 +156,10 @@ const CHARACTERS := {
 			"color": Color(0.85, 0.7, 1.0),
 			"sfx_pitch": 1.45,
 		},
+		"skill": {
+			"name": "Веер ножей", "kind": "knives", "cooldown": 9.0,
+			"count": 8, "damage": 0.95, "bounces": 2, "color": Color(0.85, 0.7, 1.0),
+		},
 	},
 	"ascetic": {
 		"id": "ascetic",
@@ -167,10 +190,59 @@ const CHARACTERS := {
 			"color": Color(1.0, 0.92, 0.6),
 			"sfx_pitch": 1.0,
 		},
+		"skill": {
+			"name": "Нова обета", "kind": "nova", "cooldown": 10.0,
+			"radius": 280.0, "damage": 3.2, "heal": 14.0, "color": Color(1.0, 0.92, 0.6),
+		},
 	},
 }
 
 const CHARACTER_ORDER := ["knight", "ranger", "scavenger", "ascetic"]
+
+## ---------------------------------------------------------------------------
+## БЛАГОСЛОВЕНИЯ ОБЕЛИСКОВ И ДУО-СИНЕРГИИ (в духе Hades)
+## ---------------------------------------------------------------------------
+const BLESSING_RARITY_NAMES := ["Обычное", "Редкое", "Эпическое"]
+const BLESSING_ORDER := ["war", "swift", "vigor", "blood", "focus"]
+const BLESSINGS := {
+	"war": {"name": "Война", "stat": "damage_pct", "values": [8.0, 13.0, 20.0], "color": Color(1.0, 0.55, 0.35)},
+	"swift": {"name": "Ветер", "stat": "speed_pct", "values": [6.0, 10.0, 15.0], "color": Color(0.5, 0.9, 1.0)},
+	"vigor": {"name": "Стойкость", "stat": "max_hp", "values": [14.0, 24.0, 36.0], "color": Color(0.55, 0.95, 0.6)},
+	"blood": {"name": "Кровь", "stat": "lifesteal", "values": [0.8, 1.3, 2.0], "color": Color(0.95, 0.3, 0.4)},
+	"focus": {"name": "Точность", "stat": "crit", "values": [0.035, 0.055, 0.085], "color": Color(1.0, 0.85, 0.4)},
+}
+const DUOS := {
+	"war+swift": {"name": "Натиск", "stats": {"damage_pct": 10.0, "dash_haste_pct": 20.0}, "desc": "+10% урона, +20% скорости рывка"},
+	"war+vigor": {"name": "Стена", "stats": {"armor": 2.0, "damage_pct": 8.0}, "desc": "+2 брони, +8% урона"},
+	"war+blood": {"name": "Кровавый пир", "stats": {"lifesteal": 1.2, "damage_pct": 6.0}, "desc": "+1.2 вампиризма, +6% урона"},
+	"war+focus": {"name": "Казнь", "stats": {"crit": 0.05, "damage_pct": 8.0}, "desc": "+5% крита, +8% урона"},
+	"swift+vigor": {"name": "Ветер в спину", "stats": {"speed_pct": 8.0, "regen": 0.5}, "desc": "+8% скорости, +0.5 HP/с"},
+	"swift+blood": {"name": "Жажда", "stats": {"lifesteal": 0.8, "speed_pct": 8.0}, "desc": "+0.8 вампиризма, +8% скорости"},
+	"swift+focus": {"name": "Тень", "stats": {"crit": 0.05, "speed_pct": 8.0}, "desc": "+5% крита, +8% скорости"},
+	"vigor+blood": {"name": "Стойкость крови", "stats": {"lifesteal": 1.2, "max_hp": 20.0}, "desc": "+1.2 вампиризма, +20 макс. HP"},
+	"vigor+focus": {"name": "Оплот", "stats": {"armor": 2.0, "max_hp": 15.0}, "desc": "+2 брони, +15 макс. HP"},
+	"blood+focus": {"name": "Ассасин", "stats": {"crit": 0.04, "lifesteal": 0.8}, "desc": "+4% крита, +0.8 вампиризма"},
+}
+
+## ---------------------------------------------------------------------------
+## ЭЛИТНЫЕ МОДИФИКАТОРЫ ВРАГОВ И СТРАЖНИК ВРАТ
+## ---------------------------------------------------------------------------
+const ELITE_MOD_ORDER := ["shield", "venom", "necro", "volatile"]
+const ELITE_MODS := {
+	"shield": {"name": "Щитоносец", "hp_mult": 2.0, "damage_mult": 1.0, "tint": Color(0.72, 0.86, 1.0)},
+	"venom": {"name": "Ядовитый", "hp_mult": 1.35, "damage_mult": 1.45, "tint": Color(0.65, 1.0, 0.55)},
+	"necro": {"name": "Некромант", "hp_mult": 1.4, "damage_mult": 1.1, "tint": Color(0.85, 0.65, 1.0)},
+	"volatile": {"name": "Нестабильный", "hp_mult": 1.3, "damage_mult": 1.15, "tint": Color(1.0, 0.7, 0.45)},
+}
+const GATEKEEPER := {
+	"type": "gatekeeper", "name": "Стражник врат",
+	"sprite": "res://art/enemy_elite.svg",
+	"hp": 520.0, "speed": 66.0, "damage": 18.0, "xp": 70.0, "gold": 30,
+	"radius": 30.0, "scale": 1.85, "ranged": false, "elite": true, "gatekeeper": true,
+	"dash_every": 4.2, "dash_range": 460.0, "dash_speed_mult": 3.4,
+	"slam_every": 2.9, "slam_radius": 148.0, "slam_damage": 22.0,
+	"tint": Color(1.0, 0.82, 0.7),
+}
 
 ## ---------------------------------------------------------------------------
 ## ПРЕДМЕТЫ
@@ -448,11 +520,13 @@ const LOCATIONS := [
 			Vector2(7980, 1600), Vector2(8680, 1350), Vector2(9300, 1500),
 		],
 		"pois": [
-			{"kind": "obelisk", "at": 0.15, "side": 1, "buff": "war"},
-			{"kind": "chest", "at": 0.285, "side": -1},
-			{"kind": "camp", "at": 0.40, "side": 1},
-			{"kind": "spring", "at": 0.615, "side": -1},
-			{"kind": "obelisk", "at": 0.71, "side": 1, "buff": "swift"},
+			{"kind": "obelisk", "at": 0.12, "side": 1},
+			{"kind": "fork", "at": 0.22, "side": -1},
+			{"kind": "chest", "at": 0.30, "side": 1},
+			{"kind": "camp", "at": 0.39, "side": -1},
+			{"kind": "altar", "at": 0.55, "side": 1},
+			{"kind": "spring", "at": 0.62, "side": -1},
+			{"kind": "obelisk", "at": 0.71, "side": 1},
 			{"kind": "camp", "at": 0.86, "side": -1},
 		],
 		"enemy_pool": [
@@ -497,13 +571,15 @@ const LOCATIONS := [
 			Vector2(8000, 3150), Vector2(8850, 2750), Vector2(9550, 1950),
 		],
 		"pois": [
-			{"kind": "chest", "at": 0.14, "side": -1},
-			{"kind": "obelisk", "at": 0.235, "side": 1, "buff": "vigor"},
-			{"kind": "camp", "at": 0.36, "side": -1},
-			{"kind": "spring", "at": 0.60, "side": 1},
-			{"kind": "obelisk", "at": 0.70, "side": -1, "buff": "war"},
-			{"kind": "camp", "at": 0.82, "side": 1},
-			{"kind": "chest", "at": 0.90, "side": -1},
+			{"kind": "obelisk", "at": 0.12, "side": 1},
+			{"kind": "fork", "at": 0.20, "side": -1},
+			{"kind": "chest", "at": 0.29, "side": 1},
+			{"kind": "camp", "at": 0.37, "side": -1},
+			{"kind": "altar", "at": 0.53, "side": 1},
+			{"kind": "spring", "at": 0.62, "side": -1},
+			{"kind": "obelisk", "at": 0.72, "side": 1},
+			{"kind": "camp", "at": 0.84, "side": -1},
+			{"kind": "chest", "at": 0.91, "side": 1},
 		],
 		"enemy_pool": [
 			{"type": "runner", "after": 0.0, "weight": 5.0},
@@ -548,12 +624,14 @@ const LOCATIONS := [
 			Vector2(7900, 1450), Vector2(8700, 1100), Vector2(9550, 1350),
 		],
 		"pois": [
-			{"kind": "obelisk", "at": 0.14, "side": -1, "buff": "swift"},
-			{"kind": "chest", "at": 0.21, "side": 1},
-			{"kind": "spring", "at": 0.42, "side": -1},
-			{"kind": "camp", "at": 0.66, "side": 1},
-			{"kind": "obelisk", "at": 0.74, "side": -1, "buff": "vigor"},
-			{"kind": "chest", "at": 0.89, "side": 1},
+			{"kind": "obelisk", "at": 0.12, "side": -1},
+			{"kind": "fork", "at": 0.20, "side": 1},
+			{"kind": "chest", "at": 0.36, "side": -1},
+			{"kind": "spring", "at": 0.44, "side": 1},
+			{"kind": "altar", "at": 0.66, "side": -1},
+			{"kind": "camp", "at": 0.74, "side": 1},
+			{"kind": "obelisk", "at": 0.88, "side": 1},
+			{"kind": "chest", "at": 0.94, "side": -1},
 		],
 		"enemy_pool": [
 			{"type": "runner", "after": 0.0, "weight": 4.0},
@@ -694,6 +772,40 @@ func roll_rarity(rng: RandomNumberGenerator) -> int:
 func random_item_id(rng: RandomNumberGenerator) -> String:
 	var ids: Array = ITEMS.keys()
 	return ids[rng.randi_range(0, ids.size() - 1)]
+
+
+func blessing_stat(theme: String, rarity: int) -> Dictionary:
+	var cfg: Dictionary = BLESSINGS.get(theme, {})
+	var values: Array = cfg.get("values", [0.0])
+	return {str(cfg.get("stat", "damage_pct")): float(values[clampi(rarity, 0, values.size() - 1)])}
+
+
+func blessing_stat_text(theme: String, rarity: int) -> String:
+	var stats := blessing_stat(theme, rarity)
+	var key := str(stats.keys()[0]) if not stats.is_empty() else "damage_pct"
+	var value := float(stats.get(key, 0.0))
+	match key:
+		"crit":
+			return "+%.1f%% крита" % (value * 100.0)
+		"lifesteal":
+			return "+%.1f вампиризма" % value
+		"max_hp":
+			return "+%d макс. HP" % int(round(value))
+		_:
+			return "+%d%% %s" % [int(round(value)), str(STAT_NAMES.get(key, key))]
+
+
+## Идентификатор дуо-пары в порядке BLESSING_ORDER (например, "war+swift").
+func duo_id(a: String, b: String) -> String:
+	var ia := BLESSING_ORDER.find(a)
+	var ib := BLESSING_ORDER.find(b)
+	if ia < 0:
+		ia = 99
+	if ib < 0:
+		ib = 99
+	if ia <= ib:
+		return "%s+%s" % [a, b]
+	return "%s+%s" % [b, a]
 
 func random_upgrades(rng: RandomNumberGenerator, count: int, melee: bool = false) -> Array[Dictionary]:
 	var pool: Array = []

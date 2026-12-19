@@ -60,6 +60,8 @@ var plan: Array[Dictionary] = []
 var clearings: Array[Dictionary] = []
 var poi_defs: Array[Dictionary] = []
 var poi_nodes: Array[Node] = []
+## Активные волны событий (алтарь риска, тропа битвы): owner_id -> {poi, remaining, kind}.
+var wave_events := {}
 var gate_hint_cd := 0.0
 
 var caravan_route := PackedVector2Array()
@@ -367,6 +369,10 @@ func _poi_clearing_radius(kind: String) -> float:
 			return 420.0
 		"camp":
 			return 530.0
+		"altar":
+			return 440.0
+		"fork":
+			return 460.0
 	return 420.0
 
 
@@ -565,6 +571,15 @@ func _build_level_plan() -> void:
 			"index": i,
 			"done": false,
 		})
+
+	# Мини-босс-стражник перед ареной Хранителя.
+	var keeper_s := maxf(length * 0.6, length - arena_radius - 70.0)
+	plan.append({
+		"kind": "miniboss",
+		"s": keeper_s,
+		"pos": _route_side_point(keeper_s, 0.0),
+		"done": false,
+	})
 
 	plan.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["s"]) < float(b["s"]))
 
@@ -812,11 +827,13 @@ func _trigger_entry(entry: Dictionary) -> void:
 	match str(entry.get("kind", "")):
 		"camp":
 			if hud != null:
-				hud.toast("Привал: костёр лечит, в лавке — товар")
+				hud.toast("Привал: костёр даёт выбор, в лавке — товар")
 		"pack", "camp_guard":
 			_spawn_pack(entry)
 		"shrine":
 			_spawn_shrine(entry)
+		"miniboss":
+			_spawn_miniboss(entry)
 
 
 ## ---------------------------------------------------------------------------
@@ -935,12 +952,20 @@ func _spawn_pack(entry: Dictionary) -> void:
 	var count := int(entry.get("size", 4))
 	var progress := s / maxf(1.0, route_length)
 	var used := {}
+	# Лидер отряда иногда получает элитный модификатор (щит, яд, некромантия, взрыв).
+	var elite_chance := 0.22 + 0.06 * float(_asc()) + ascension_elite_bonus()
+	var leader_mod := ""
+	if rng.randf() < elite_chance:
+		leader_mod = str(DB.ELITE_MOD_ORDER[rng.randi_range(0, DB.ELITE_MOD_ORDER.size() - 1)])
 	for i in count:
 		var type_id := _pick_pool_enemy(pool, progress, used, i == 0)
 		used[type_id] = int(used.get(type_id, 0)) + 1
 		var ang := TAU * float(i) / float(count) + rng.randf_range(-0.3, 0.3)
 		var pos := clamp_to_level(center + Vector2.RIGHT.rotated(ang) * rng.randf_range(56.0, 132.0), 34.0)
-		spawn_enemy(type_id, pos, {})
+		var opts := {}
+		if i == 0 and leader_mod != "":
+			opts["elite_mod"] = leader_mod
+		spawn_enemy(type_id, pos, opts)
 	var accent: Color = location.get("palette", {}).get("accent", UIKit.ACCENT)
 	spawn_blast(center, 78.0, Color(accent.r, accent.g, accent.b, 0.55), 0.4)
 
@@ -959,7 +984,303 @@ func _spawn_shrine(entry: Dictionary) -> void:
 		hud.toast("Клятвоносец охраняет Печать обета")
 
 
-const PACK_KINDS := ["pack", "shrine", "camp_guard"]
+## ---------------------------------------------------------------------------
+## ДОГОВОР СЛОЖНОСТИ, СТРАЖНИК ВРАТ, ВЫБОРЫ И СОБЫТИЯ
+## ---------------------------------------------------------------------------
+
+func _asc() -> int:
+	return GameState.ascension_level()
+
+
+func ascension_enemy_hp_mult() -> float:
+	return 1.12 if _asc() >= 1 else 1.0
+
+
+func ascension_enemy_damage_mult() -> float:
+	return 1.12 if _asc() >= 2 else 1.0
+
+
+func ascension_enemy_speed_mult() -> float:
+	return 1.1 if _asc() >= 3 else 1.0
+
+
+func ascension_elite_bonus() -> float:
+	return 0.2 if _asc() >= 3 else 0.0
+
+
+func _spawn_miniboss(entry: Dictionary) -> void:
+	var center: Vector2 = entry.get("pos", Vector2.ZERO)
+	var base: Dictionary = DB.GATEKEEPER.duplicate(true)
+	var lm: Dictionary = location.get("mods", {})
+	var power := _enemy_power()
+	base["hp"] = float(base.get("hp", 520.0)) * power * ascension_enemy_hp_mult() * float(lm.get("enemy_hp_mult", 1.0))
+	base["damage"] = float(base.get("damage", 18.0)) * (0.8 + 0.3 * power) * ascension_enemy_damage_mult() * float(lm.get("enemy_damage_mult", 1.0))
+	base["speed"] = float(base.get("speed", 66.0)) * ascension_enemy_speed_mult() * float(lm.get("enemy_speed_mult", 1.0))
+	var enemy := ENEMY_SCENE.instantiate()
+	enemy.position = clamp_to_level(center, 60.0)
+	enemies_root.add_child(enemy)
+	enemy.setup(base, self)
+	var pool: Array = location.get("enemy_pool", [])
+	for i in 2:
+		var ang := rng.randf() * TAU
+		var pos := clamp_to_level(center + Vector2.RIGHT.rotated(ang) * rng.randf_range(110.0, 170.0), 40.0)
+		spawn_enemy(_pick_pool_enemy(pool, 0.9, {}, false), pos, {})
+	spawn_blast(center, 140.0, Color(1.0, 0.7, 0.4), 0.55)
+	shake(8.0)
+	Audio.sfx("roar", -6.0, 0.9, 0.04)
+	if hud != null:
+		hud.toast("Стражник врат преграждает путь — одолейте его, чтобы открыть врата")
+
+
+func _gatekeeper_alive() -> bool:
+	for node in get_tree().get_nodes_in_group("enemies"):
+		if is_instance_valid(node) and bool(node.get("gatekeeper")) and bool(node.get("alive")) and not node.is_in_group("boss"):
+			return true
+	return false
+
+
+func on_perfect_dodge(pos: Vector2) -> void:
+	toast("Идеальный рывок! +30% урона на 3 секунды")
+	spawn_blast(pos, 96.0, Color(1.0, 0.88, 0.45), 0.4)
+	shake(2.5)
+	Audio.sfx("levelup", -8.0, 1.3, 0.03)
+
+
+func on_skill_used(_kind: String) -> void:
+	if player != null and is_instance_valid(player):
+		spawn_ghost(player.sprite.texture, player.global_position, player.sprite.scale, Color(1.0, 0.9, 0.6))
+
+
+## --- Привал: отдохнуть / заточить / помолиться (Slay the Spire-стиль) ---
+func open_campfire(fire: Node) -> void:
+	if hud == null or fire == null or not is_instance_valid(fire):
+		return
+	var candidate_idx: int = GameState.sharpen_candidate()
+	var sharpen_enabled := candidate_idx >= 0
+	var sharpen_desc := "Нет подходящего предмета: нужен не легендарный."
+	if not GameState.character_allows_items():
+		sharpen_enabled = false
+		sharpen_desc = "Предметы недоступны."
+	elif sharpen_enabled:
+		var it: Dictionary = GameState.items[candidate_idx]
+		var cur := int(it.get("rarity", 0))
+		sharpen_desc = "%s  →  %s" % [DB.item_name(str(it["id"]), cur), DB.item_description(str(it["id"]), cur + 1)]
+	var options := [
+		{"title": "Отдохнуть", "subtitle": "+25% здоровья", "desc": "Восстановить четверть здоровья у костра.", "color": Color(0.55, 0.95, 0.6), "enabled": true, "footer": "Выбрать [1]"},
+		{"title": "Заточить", "subtitle": "Ранг предмета +1", "desc": sharpen_desc, "color": Color(1.0, 0.62, 0.3), "enabled": sharpen_enabled, "footer": "Выбрать [2]"},
+		{"title": "Помолиться", "subtitle": "Случайный дар", "desc": "Случайный бонус до конца локации: урон, скорость, крит, броня, вампиризм, HP и другое.", "color": Color(0.75, 0.6, 1.0), "enabled": true, "footer": "Выбрать [3]"},
+	]
+	hud.open_choice("ПРИВАЛ", "Костёр даёт один выбор. Что ты сделаешь перед дорогой?", options, func(idx: int): _campfire_choose(fire, idx))
+
+
+func _campfire_choose(fire: Node, idx: int) -> void:
+	if fire == null or not is_instance_valid(fire):
+		return
+	match idx:
+		0:
+			if player != null and is_instance_valid(player):
+				player.heal(player.max_hp * 0.25)
+			toast("Привал: здоровье восстановлено на 25%")
+			spawn_blast(fire.global_position, 110.0, Color(0.6, 0.95, 0.6), 0.5)
+			Audio.sfx("pickup", -6.0, 1.2, 0.04)
+		1:
+			var res := GameState.sharpen_item()
+			if res.is_empty():
+				toast("Нечего затачивать")
+			else:
+				toast("Заточено: %s — %s" % [str(res["name"]), str(res["desc"])])
+				spawn_blast(fire.global_position, 100.0, Color(1.0, 0.62, 0.3), 0.5)
+				Audio.sfx("craft", -5.0)
+		2:
+			var gifts := [
+				["damage_pct", 10.0, "+10% урона"], ["speed_pct", 8.0, "+8% скорости"], ["crit", 0.04, "+4% крита"],
+				["attack_speed_pct", 8.0, "+8% скорости атаки"], ["armor", 1.5, "+1.5 брони"], ["lifesteal", 0.8, "+0.8 вампиризма"],
+				["max_hp", 20.0, "+20 макс. HP"], ["regen", 0.5, "+0.5 HP/с"], ["magnet", 60.0, "+60 радиуса подбора"],
+			]
+			var pick: Array = gifts[rng.randi_range(0, gifts.size() - 1)]
+			GameState.add_location_bonus(str(pick[0]), float(pick[1]))
+			toast("Молитва услышана: %s до конца локации" % str(pick[2]))
+			spawn_blast(fire.global_position, 120.0, Color(0.78, 0.62, 1.0), 0.55)
+			Audio.sfx("gate", -7.0, 1.3, 0.03)
+	fire.mark_used()
+
+
+## --- Обелиск: выбор из трёх даров с редкостью + дуо-синергии (Hades-стиль) ---
+func open_blessings(poi: Node) -> void:
+	if hud == null or poi == null or not is_instance_valid(poi):
+		return
+	var themes: Array = DB.BLESSING_ORDER.duplicate()
+	for i in range(themes.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var tmp = themes[i]
+		themes[i] = themes[j]
+		themes[j] = tmp
+	var options: Array = []
+	for i in 3:
+		var theme := str(themes[i])
+		var rarity := mini(DB.roll_shop_rarity(rng, GameState.location_index), 2)
+		var col: Color = DB.BLESSINGS[theme].get("color", Color(1.0, 0.8, 0.4))
+		options.append({
+			"title": "Дар: %s" % str(DB.BLESSINGS[theme].get("name", theme)),
+			"subtitle": str(DB.BLESSING_RARITY_NAMES[rarity]),
+			"desc": DB.blessing_stat_text(theme, rarity) + " до конца локации",
+			"color": col,
+			"enabled": true,
+			"footer": "Принять [%d]" % (i + 1),
+			"theme": theme,
+			"rarity": rarity,
+		})
+	hud.open_choice("ОБЕЛИСК", "Выбери один дар. Дары разных тем складываются в дуо-синергии.", options, func(idx: int): _blessing_choose(poi, options, idx))
+
+
+func _blessing_choose(poi: Node, options: Array, idx: int) -> void:
+	if poi == null or not is_instance_valid(poi) or idx < 0 or idx >= options.size():
+		return
+	var opt: Dictionary = options[idx]
+	var res := GameState.add_blessing(str(opt.get("theme", "war")), int(opt.get("rarity", 0)))
+	if res.is_empty():
+		return
+	poi.mark_used()
+	var msg := "Дар обелиска: %s — %s" % [str(res["name"]), str(res["text"])]
+	var duo: Dictionary = res.get("duo", {})
+	if not duo.is_empty():
+		msg += "  ·  ДУО «%s»: %s" % [str(duo.get("name", "")), str(duo.get("desc", ""))]
+	toast(msg)
+	spawn_blast(poi.global_position, 125.0, opt.get("color", Color(1.0, 0.8, 0.4)), 0.55)
+	Audio.sfx("levelup", -5.0, 1.1, 0.03)
+
+
+## --- Алтарь риска (Risk of Rain 2-стиль): плата, волна, награда ---
+func activate_altar(poi: Node) -> bool:
+	if poi == null or not is_instance_valid(poi) or bool(poi.get("used")) or bool(poi.get("active")):
+		return false
+	if not GameState.spend_gold(20):
+		toast("Алтарь требует 20 золота")
+		Audio.sfx("click", -12.0, 0.8)
+		return true
+	var oid: int = poi.get_instance_id()
+	poi.set("active", true)
+	spawn_blast(poi.global_position, 140.0, Color(1.0, 0.35, 0.45), 0.5)
+	shake(6.0)
+	Audio.sfx("gate", -6.0, 0.85, 0.03)
+	var count := _spawn_event_wave(poi, oid, 5, true)
+	wave_events[oid] = {"poi": poi, "remaining": count, "kind": "altar"}
+	toast("Алтарь риска: испытание началось — зачистите волну (%d врагов)" % count)
+	return true
+
+
+## --- Развилка пути (Slay the Spire-стиль): тропа битвы или тихая тропа ---
+func open_fork(poi: Node) -> void:
+	if hud == null or poi == null or not is_instance_valid(poi):
+		return
+	var options := [
+		{"title": "Тропа битвы", "subtitle": "Элитный отряд и награда", "desc": "Пробудить засаду: 4 врага (лидер с элитным модулем) и Клятвоносец. За победу — золото, предмет и лечение.", "color": Color(0.86, 0.4, 0.34), "enabled": true, "footer": "Выбрать [1]"},
+		{"title": "Тихая тропа", "subtitle": "Передышка без боя", "desc": "Восстановить 20% здоровья и забрать припасы с обочины (золото).", "color": Color(0.42, 0.8, 0.52), "enabled": true, "footer": "Выбрать [2]"},
+	]
+	hud.open_choice("РАЗВИЛКА ПУТИ", "Две тропы — две награды. Выбор один.", options, func(idx: int): _fork_choose(poi, idx))
+
+
+func _fork_choose(poi: Node, idx: int) -> void:
+	if poi == null or not is_instance_valid(poi):
+		return
+	if idx == 0:
+		var oid: int = poi.get_instance_id()
+		poi.set("active", true)
+		spawn_blast(poi.global_position, 130.0, Color(1.0, 0.45, 0.35), 0.5)
+		Audio.sfx("roar", -8.0, 1.0, 0.04)
+		var count := _spawn_event_wave(poi, oid, 3, true)
+		wave_events[oid] = {"poi": poi, "remaining": count, "kind": "fork"}
+		toast("Тропа битвы: зачистите засаду (%d врагов)" % count)
+	else:
+		poi.complete_wave()
+		if player != null and is_instance_valid(player):
+			player.heal(player.max_hp * 0.2)
+		for i in 3:
+			spawn_pickup({"type": "gold", "pos": poi.global_position + Vector2(rng.randf_range(-50, 50), rng.randf_range(10, 50)), "value": rng.randf_range(5.0, 8.0)})
+		toast("Тихая тропа: передышка и припасы")
+		spawn_blast(poi.global_position, 110.0, Color(0.45, 0.85, 0.55), 0.5)
+		Audio.sfx("pickup", -6.0, 1.2, 0.04)
+
+
+func _spawn_event_wave(poi: Node, owner_id: int, count: int, guaranteed_elite: bool) -> int:
+	var center: Vector2 = poi.global_position
+	var pool: Array = location.get("enemy_pool", [])
+	if pool.is_empty():
+		pool = [{"type": "slime", "after": 0.0, "weight": 1.0}]
+	var progress := route_progress_at(center)
+	var used := {}
+	var spawned := 0
+	for i in count:
+		var type_id := _pick_pool_enemy(pool, progress, used, i == 0)
+		used[type_id] = int(used.get(type_id, 0)) + 1
+		var ang := TAU * float(i) / float(count) + rng.randf_range(-0.25, 0.25)
+		var pos := clamp_to_level(center + Vector2.RIGHT.rotated(ang) * rng.randf_range(150.0, 215.0), 40.0)
+		var opts := {"altar_owner": owner_id}
+		if i == 0:
+			opts["elite_mod"] = str(DB.ELITE_MOD_ORDER[rng.randi_range(0, DB.ELITE_MOD_ORDER.size() - 1)])
+		spawn_enemy(type_id, pos, opts)
+		spawned += 1
+	if guaranteed_elite:
+		var ang2 := rng.randf() * TAU
+		var pos2 := clamp_to_level(center + Vector2.RIGHT.rotated(ang2) * 185.0, 44.0)
+		spawn_enemy("elite", pos2, {"altar_owner": owner_id})
+		spawned += 1
+	return spawned
+
+
+func _on_wave_enemy_killed(owner_id: int) -> void:
+	if not wave_events.has(owner_id):
+		return
+	var ev: Dictionary = wave_events[owner_id]
+	ev["remaining"] = int(ev.get("remaining", 1)) - 1
+	if int(ev["remaining"]) > 0:
+		return
+	wave_events.erase(owner_id)
+	var poi = ev.get("poi")
+	var pos: Vector2 = Vector2.ZERO
+	if poi != null and is_instance_valid(poi):
+		pos = poi.global_position
+		if poi.has_method("complete_wave"):
+			poi.complete_wave()
+	elif player != null and is_instance_valid(player):
+		pos = player.global_position
+	if str(ev.get("kind", "altar")) == "fork":
+		_reward_fork_battle(pos)
+	else:
+		_reward_altar(pos)
+
+
+func _reward_altar(pos: Vector2) -> void:
+	toast("Алтарь риска: награда зачищена!")
+	spawn_blast(pos, 150.0, Color(1.0, 0.8, 0.4), 0.55)
+	Audio.sfx("victory", -10.0, 0.9, 0.03)
+	for i in 5:
+		spawn_pickup({"type": "gold", "pos": pos + Vector2(rng.randf_range(-60, 60), rng.randf_range(-40, 50)), "value": rng.randf_range(8.0, 12.0)})
+	if GameState.character_allows_world_loot():
+		spawn_pickup({"type": "item", "pos": pos + Vector2(-18, 26), "item_id": DB.random_item_id(rng), "rarity": maxi(1, DB.roll_rarity(rng)), "source": "world"})
+		if rng.randf() < 0.5:
+			spawn_pickup({"type": "item", "pos": pos + Vector2(20, 26), "item_id": DB.random_item_id(rng), "rarity": maxi(1, DB.roll_rarity(rng)), "source": "world"})
+	else:
+		for i in 3:
+			spawn_pickup({"type": "xp", "pos": pos + Vector2(rng.randf_range(-40, 40), rng.randf_range(0, 40)), "value": 14.0})
+	spawn_pickup({"type": "heal", "pos": pos + Vector2(0, 40), "value": 20.0})
+
+
+func _reward_fork_battle(pos: Vector2) -> void:
+	toast("Тропа битвы пройдена — награда!")
+	spawn_blast(pos, 130.0, Color(1.0, 0.78, 0.4), 0.5)
+	Audio.sfx("victory", -10.0, 1.0, 0.03)
+	for i in 3:
+		spawn_pickup({"type": "gold", "pos": pos + Vector2(rng.randf_range(-50, 50), rng.randf_range(-30, 40)), "value": rng.randf_range(7.0, 10.0)})
+	if GameState.character_allows_world_loot():
+		spawn_pickup({"type": "item", "pos": pos + Vector2(0, 24), "item_id": DB.random_item_id(rng), "rarity": DB.roll_rarity(rng), "source": "world"})
+	else:
+		for i in 2:
+			spawn_pickup({"type": "xp", "pos": pos + Vector2(rng.randf_range(-30, 30), 20), "value": 12.0})
+	spawn_pickup({"type": "heal", "pos": pos + Vector2(24, 30), "value": 12.0})
+
+
+const PACK_KINDS := ["pack", "shrine", "camp_guard", "miniboss"]
 
 
 func _packs_triggered() -> int:
@@ -1078,9 +1399,9 @@ func spawn_enemy(type_id: String, pos: Vector2, opts: Dictionary = {}) -> Node2D
 	var base := DB.enemy(type_id).duplicate(true)
 	var lm: Dictionary = location.get("mods", {})
 	var power := _enemy_power()
-	base["hp"] = float(base.get("hp", 20.0)) * power * float(lm.get("enemy_hp_mult", 1.0))
-	base["damage"] = float(base.get("damage", 5.0)) * (0.8 + 0.3 * power) * float(lm.get("enemy_damage_mult", 1.0))
-	base["speed"] = float(base.get("speed", 60.0)) * float(lm.get("enemy_speed_mult", 1.0))
+	base["hp"] = float(base.get("hp", 20.0)) * power * ascension_enemy_hp_mult() * float(lm.get("enemy_hp_mult", 1.0))
+	base["damage"] = float(base.get("damage", 5.0)) * (0.8 + 0.3 * power) * ascension_enemy_damage_mult() * float(lm.get("enemy_damage_mult", 1.0))
+	base["speed"] = float(base.get("speed", 60.0)) * ascension_enemy_speed_mult() * float(lm.get("enemy_speed_mult", 1.0))
 	for key in opts.keys():
 		base[key] = opts[key]
 	var enemy := ENEMY_SCENE.instantiate()
@@ -1118,6 +1439,8 @@ func _objective_ratio() -> float:
 
 
 func _gate_unlocked() -> bool:
+	if _gatekeeper_alive():
+		return false
 	match str(location.get("goal_type", "route")):
 		"kills":
 			if kills >= int(location.get("goal_value", 20.0)):
@@ -1140,6 +1463,10 @@ func _update_gate(delta: float) -> void:
 	if gate_hint_cd > 0.0:
 		return
 	gate_hint_cd = 2.6
+	if _gatekeeper_alive():
+		if hud != null:
+			hud.toast("Стражник врат ещё жив — врата не откроются")
+		return
 	match str(location.get("goal_type", "route")):
 		"kills":
 			if hud != null:
@@ -1190,6 +1517,9 @@ func _start_boss() -> void:
 	boss.position = boss_pos
 	add_child(boss)
 	boss.setup(boss_cfg, self)
+	# Договор сложности 5: Хранитель сразу во второй фазе.
+	if _asc() >= 5:
+		boss.phase = 2
 	hud.show_boss_bar(boss_cfg.name, boss_cfg.hp, boss_cfg.subtitle)
 	Audio.sfx("roar", -3.0)
 	shake(14.0)
@@ -1244,9 +1574,10 @@ func on_boss_defeated(dead_boss: Node2D) -> void:
 	var pos := dead_boss.global_position if is_instance_valid(dead_boss) else boss_point
 	var index := GameState.location_index
 	var is_last := index >= DB.LOCATIONS.size() - 1
-	var ash_reward := 20 + index * 20 + (100 if is_last else 0)
+	var base_ash := 20 + index * 20 + (100 if is_last else 0)
+	var ash_reward := int(round(float(base_ash) * GameState.ascension_reward_mult()))
 	Meta.earn(ash_reward)
-	var raw_gold := 110 + index * 65
+	var raw_gold := int(round(float(110 + index * 65) * (1.0 + 0.08 * float(_asc()))))
 	var raw_xp := 60.0 + index * 28.0
 	var gold_before := GameState.gold
 	var xp_before := GameState.total_xp
@@ -1286,9 +1617,13 @@ func needs_sigils() -> bool:
 	return str(location.get("goal_type", "")) == "sigils" and not goal_done and sigils < int(location.get("goal_value", 3))
 
 
-func on_enemy_killed(_enemy: Node) -> void:
+func on_enemy_killed(enemy: Node) -> void:
 	kills += 1
 	GameState.total_kills += 1
+	if enemy != null and is_instance_valid(enemy):
+		var owner_id := int(enemy.get("altar_owner"))
+		if owner_id != 0:
+			_on_wave_enemy_killed(owner_id)
 
 
 func on_player_hurt() -> void:

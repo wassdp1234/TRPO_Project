@@ -353,6 +353,20 @@ func test_game_state_character_item_rules() -> void:
 	_approx(float(GameState.stats.get("damage_pct", 0.0)), base_pct + 12.0, "Бонус обелиска усиливает статы локации")
 	GameState.start_location(0)
 	_approx(float(GameState.stats.get("damage_pct", 0.0)), base_pct, "Новая локация сбрасывает временные бонусы")
+	var b1 := GameState.add_blessing("war", 0)
+	var b2 := GameState.add_blessing("swift", 0)
+	_ok(not b1.is_empty() and not b2.is_empty(), "Обелиск выдаёт благословение")
+	_eq(GameState.blessings.size(), 2, "Оба благословения записаны")
+	_ok(not (b2.get("duo", {}) as Dictionary).is_empty() and GameState.duos.has("war+swift"), "Война и Ветер складываются в дуо «Натиск»")
+	_approx(float(GameState.stats.get("damage_pct", 0.0)), base_pct + 8.0 + 10.0, "Дуо «Натиск» добавляет бонусы к статам")
+	GameState.items = [{"id": "fang", "rarity": 0}]
+	var sharp := GameState.sharpen_item()
+	_ok(not sharp.is_empty() and int(GameState.items[0]["rarity"]) == 1, "Заточка повышает ранг предмета на привале")
+	GameState.items = [{"id": "fang", "rarity": 3}]
+	_eq(GameState.sharpen_candidate(), -1, "Легендарный предмет больше не заточить")
+	GameState.set_ascension(4)
+	_ok(GameState.ascension_price_mult() > 1.0 and GameState.ascension_reroll_cost() > DB.REROLL_COST, "Договор сложности 4 удорожает лавку")
+	GameState.set_ascension(0)
 
 
 func test_game_state_save_load_roundtrip() -> void:

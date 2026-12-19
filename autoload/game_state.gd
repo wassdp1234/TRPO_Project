@@ -22,6 +22,11 @@ var items: Array[Dictionary] = []
 var bonuses := {}
 ## Временные бонусы до конца текущей локации (обе­лиски, источники и т.п.).
 var loc_bonuses := {}
+## Выбранные благословения обелисков и активные дуо-синергии (Hades-стиль).
+var blessings: Array[String] = []
+var duos: Array[String] = []
+## Уровень договора сложности (0–5, выбирается на экране локации).
+var ascension := 0
 var location_index := 0
 var run_active := false
 
@@ -58,6 +63,9 @@ func start_run(new_character_id: String) -> void:
 	items.clear()
 	bonuses.clear()
 	loc_bonuses.clear()
+	blessings.clear()
+	duos.clear()
+	ascension = 0
 	pending_levelups = 0
 	total_kills = 0
 	total_earned_gold = 0
@@ -76,6 +84,8 @@ func start_location(index: int) -> void:
 	location_index = clampi(index, 0, DB.LOCATIONS.size() - 1)
 	run_active = true
 	loc_bonuses.clear()
+	blessings.clear()
+	duos.clear()
 	recalc_stats()
 	_emit_all()
 	save_checkpoint()
@@ -90,6 +100,9 @@ func save_checkpoint() -> void:
 		"items": items.duplicate(true),
 		"bonuses": bonuses.duplicate(true),
 		"loc_bonuses": loc_bonuses.duplicate(true),
+		"blessings": blessings.duplicate(),
+		"duos": duos.duplicate(),
+		"ascension": ascension,
 		"location_index": location_index,
 		"total_kills": total_kills,
 		"total_earned_gold": total_earned_gold,
@@ -114,6 +127,13 @@ func restore_checkpoint() -> void:
 	if saved_loc is Dictionary:
 		for key in saved_loc.keys():
 			loc_bonuses[str(key)] = float(saved_loc[key])
+	blessings.clear()
+	for b in snapshot.get("blessings", []):
+		blessings.append(str(b))
+	duos.clear()
+	for d in snapshot.get("duos", []):
+		duos.append(str(d))
+	ascension = clampi(int(snapshot.get("ascension", ascension)), 0, DB.ASCENSION_MAX)
 	location_index = int(snapshot.get("location_index", location_index))
 	total_kills = int(snapshot.get("total_kills", total_kills))
 	total_earned_gold = int(snapshot.get("total_earned_gold", total_earned_gold))
@@ -142,6 +162,7 @@ func save_run(path: String = SAVE_PATH) -> bool:
 	cfg.set_value("run", "items", items.duplicate(true))
 	cfg.set_value("run", "bonuses", bonuses.duplicate(true))
 	cfg.set_value("run", "location_index", location_index)
+	cfg.set_value("run", "ascension", ascension)
 	cfg.set_value("run", "pending_levelups", pending_levelups)
 	cfg.set_value("run", "total_kills", total_kills)
 	cfg.set_value("run", "total_earned_gold", total_earned_gold)
@@ -189,12 +210,15 @@ func load_run(path: String = SAVE_PATH) -> bool:
 
 	gold = maxi(0, int(cfg.get_value("run", "gold", 0)))
 	location_index = clampi(int(cfg.get_value("run", "location_index", 0)), 0, DB.LOCATIONS.size() - 1)
+	ascension = clampi(int(cfg.get_value("run", "ascension", 0)), 0, DB.ASCENSION_MAX)
 	pending_levelups = maxi(0, int(cfg.get_value("run", "pending_levelups", 0)))
 	total_kills = maxi(0, int(cfg.get_value("run", "total_kills", 0)))
 	total_earned_gold = maxi(0, int(cfg.get_value("run", "total_earned_gold", 0)))
 	total_xp = maxi(0, int(cfg.get_value("run", "total_xp", 0)))
 	total_damage = maxf(0.0, float(cfg.get_value("run", "total_damage", 0.0)))
 	loc_bonuses.clear()
+	blessings.clear()
+	duos.clear()
 	run_active = true
 	snapshot.clear()
 	recalc_stats()
@@ -240,6 +264,9 @@ func abandon_run() -> void:
 	items.clear()
 	bonuses.clear()
 	loc_bonuses.clear()
+	blessings.clear()
+	duos.clear()
+	ascension = 0
 	pending_levelups = 0
 	total_kills = 0
 	total_earned_gold = 0
@@ -477,6 +504,94 @@ func add_location_bonus(key: String, value: float) -> void:
 	recalc_stats()
 
 
+## Дар обелиска (Hades-стиль): тема + редкость 0–2. Если с прошлыми темами
+## складывается дуо-пара, срабатывает дуо-синергия. Возвращает описание дара.
+func add_blessing(theme: String, rarity: int) -> Dictionary:
+	if not DB.BLESSINGS.has(theme):
+		return {}
+	var r := clampi(rarity, 0, DB.BLESSING_RARITY_NAMES.size() - 1)
+	var stats: Dictionary = DB.blessing_stat(theme, r)
+	for key in stats.keys():
+		add_location_bonus(str(key), float(stats[key]))
+	blessings.append(theme)
+	var out := {
+		"theme": theme,
+		"rarity": r,
+		"name": str(DB.BLESSINGS[theme].get("name", theme)),
+		"text": DB.blessing_stat_text(theme, r),
+		"duo": {},
+	}
+	for other in blessings:
+		if other == theme:
+			continue
+		var pair_id: String = DB.duo_id(other, theme)
+		if DB.DUOS.has(pair_id) and not duos.has(pair_id):
+			var duo_cfg: Dictionary = DB.DUOS[pair_id]
+			var duo_stats: Dictionary = duo_cfg.get("stats", {})
+			for key in duo_stats.keys():
+				add_location_bonus(str(key), float(duo_stats[key]))
+			duos.append(pair_id)
+			out["duo"] = {"id": pair_id, "name": str(duo_cfg.get("name", "")), "desc": str(duo_cfg.get("desc", ""))}
+			break
+	return out
+
+
+## Заточка предмета на привале: самый редкий из улучшаемых предметов получает ранг +1.
+func sharpen_candidate() -> int:
+	var best_index := -1
+	var best_rarity := -1
+	for i in items.size():
+		var rarity := int(items[i].get("rarity", 0))
+		if rarity >= DB.RARITY_NAMES.size() - 1:
+			continue
+		if rarity > best_rarity:
+			best_rarity = rarity
+			best_index = i
+	return best_index
+
+
+func sharpen_item() -> Dictionary:
+	var index := sharpen_candidate()
+	if index < 0:
+		return {}
+	var it: Dictionary = items[index]
+	var new_rarity := int(it.get("rarity", 0)) + 1
+	it["rarity"] = new_rarity
+	recalc_stats()
+	items_changed.emit()
+	return {
+		"name": DB.item_name(str(it["id"]), new_rarity),
+		"desc": DB.item_description(str(it["id"]), new_rarity),
+		"rarity": new_rarity,
+	}
+
+
+func ascension_level() -> int:
+	return clampi(ascension, 0, DB.ASCENSION_MAX)
+
+
+func ascension_price_mult() -> float:
+	return 1.25 if ascension_level() >= 4 else 1.0
+
+
+func ascension_reroll_cost() -> int:
+	return DB.REROLL_COST + (4 if ascension_level() >= 4 else 0)
+
+
+func ascension_reward_mult() -> float:
+	return 1.0 + float(ascension_level()) * 0.30
+
+
+func set_ascension(level: int) -> void:
+	ascension = clampi(level, 0, DB.ASCENSION_MAX)
+	if run_active:
+		save_run()
+
+
+func get_skill() -> Dictionary:
+	return get_character().get("skill", {})
+
+
 func _merge_stats(target: Dictionary, source: Dictionary) -> void:
 	for key in source.keys():
 		target[key] = float(target.get(key, 0.0)) + float(source[key])
@@ -542,7 +657,9 @@ func _setup_input() -> void:
 	_bind_keys("upgrade_3", [KEY_3, KEY_KP_3])
 	_bind_keys("upgrade_4", [KEY_4, KEY_KP_4])
 	_bind_mouse("attack", MOUSE_BUTTON_LEFT)
+	_bind_mouse("skill", MOUSE_BUTTON_RIGHT)
 	_bind_joy_button("dash", JOY_BUTTON_A)
+	_bind_joy_button("skill", JOY_BUTTON_RIGHT_SHOULDER)
 	_bind_joy_button("interact", JOY_BUTTON_X)
 	_bind_joy_button("inventory", JOY_BUTTON_BACK)
 	_bind_joy_button("pause", JOY_BUTTON_START)

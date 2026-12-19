@@ -76,6 +76,16 @@ var _shop_offers_box: HBoxContainer
 var _shop_gold_label: Label
 var _shop_reroll_btn: Button
 
+## Универсальное модальное окно выбора (привал, обелиск, развилка).
+var _choice_layer: Control
+var _choice_title: Label
+var _choice_sub: Label
+var _choice_cards: HBoxContainer
+var _choice_open := false
+var _choice_options: Array = []
+var _choice_callback: Callable = Callable()
+var _skill_label: Label
+
 
 func setup(game_ref: Node) -> void:
 	game = game_ref
@@ -85,6 +95,7 @@ func setup(game_ref: Node) -> void:
 	_build_levelup()
 	_build_pause()
 	_build_shop()
+	_build_choice()
 	_build_boss_intro()
 
 	GameState.xp_changed.connect(_on_xp_changed)
@@ -137,6 +148,13 @@ func _build_main() -> void:
 	_xp_bar = UIKit.bar(UIKit.XP, 8.0)
 	lv.add_child(_xp_bar)
 
+	# --- Под левым верхом: второе умение и идеальный рывок ---
+	_skill_label = UIKit.label("", 12, UIKit.GOLD)
+	_skill_label.add_theme_constant_override("outline_size", 4)
+	_skill_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	_place(_skill_label, 0, 0, 0, 0, 18, 160, 420, 182)
+	_root.add_child(_skill_label)
+
 	# --- Центр сверху: цель ---
 	var obj := UIKit.panel(UIKit.PANEL, UIKit.BORDER, 8)
 	_place(obj, 0.5, 0, 0.5, 0, -220, 16, 220, 82)
@@ -179,7 +197,7 @@ func _build_main() -> void:
 
 	# --- Подсказки снизу ---
 	var hints := UIKit.label(
-		"WASD / стик — движение   ·   ЛКМ / RT — атака   ·   SPACE / A — рывок\nE / X — взаимодействие: лавка, сундуки, обелиски, источники   ·   TAB / SELECT — инвентарь   ·   ESC / START — пауза",
+		"WASD / стик — движение   ·   ЛКМ / RT — атака   ·   ПКМ / RB — умение   ·   SPACE / A — рывок\nE / X — взаимодействие: лавка, сундуки, обелиски, источники, привалы   ·   TAB / SELECT — инвентарь   ·   ESC / START — пауза",
 		12, UIKit.MUTED)
 	hints.add_theme_constant_override("outline_size", 3)
 	hints.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
@@ -419,7 +437,9 @@ func _refresh_shop() -> void:
 		return
 	_shop_gold_label.text = "ЗОЛОТО  %d ◈" % GameState.gold
 	if _shop_reroll_btn != null:
-		_shop_reroll_btn.disabled = GameState.gold < DB.REROLL_COST
+		var rc: int = GameState.ascension_reroll_cost()
+		_shop_reroll_btn.text = "ОБНОВИТЬ — %d ◈  [R]" % rc
+		_shop_reroll_btn.disabled = GameState.gold < rc
 	_clear(_shop_offers_box)
 	for i in offers.size():
 		var offer: Dictionary = offers[i]
@@ -497,6 +517,136 @@ func _shop_reroll() -> void:
 		_refresh_shop()
 
 
+func _build_choice() -> void:
+	_choice_layer = _make_overlay(0.78)
+	_choice_layer.visible = false
+	_root.add_child(_choice_layer)
+	var center := CenterContainer.new()
+	UIKit.set_full_rect(center)
+	_choice_layer.add_child(center)
+	var panel := UIKit.panel(UIKit.PANEL, UIKit.ACCENT, 10, 2)
+	panel.custom_minimum_size = Vector2(1080, 0)
+	center.add_child(panel)
+	var v := UIKit.vbox(10)
+	panel.add_child(v)
+	_choice_title = UIKit.title("", 32, UIKit.ACCENT)
+	v.add_child(_choice_title)
+	_choice_sub = UIKit.label("", 14, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+	_choice_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(_choice_sub)
+	_choice_cards = UIKit.hbox(12)
+	_choice_cards.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_child(_choice_cards)
+	v.add_child(UIKit.label("Клавиши 1–4 или клик · ESC — уйти без выбора", 12, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+
+
+## Открыть модальное окно выбора. options: [{title, subtitle, desc, color, enabled, footer}].
+## on_choose(index) вызывается после выбора и закрытия окна.
+func open_choice(title_text: String, subtitle: String, options: Array, on_choose: Callable) -> bool:
+	if _choice_open or _levelup_open or _pause_open or _death_open or _victory_open or _intro_open or _settings_open or _shop_open:
+		return false
+	if options.is_empty():
+		return false
+	_choice_open = true
+	_choice_options = options.duplicate(true)
+	_choice_callback = on_choose
+	_choice_title.text = title_text
+	_choice_title.add_theme_color_override("font_color", UIKit.ACCENT)
+	_choice_sub.text = subtitle
+	_choice_layer.visible = true
+	get_tree().paused = true
+	_set_os_cursor(true)
+	_crosshair.visible = false
+	_rebuild_choice_cards()
+	return true
+
+
+func _rebuild_choice_cards() -> void:
+	if _choice_cards == null:
+		return
+	_clear(_choice_cards)
+	var count := _choice_options.size()
+	var card_w := 244.0 if count >= 4 else 300.0
+	for i in count:
+		var opt: Dictionary = _choice_options[i]
+		var enabled := bool(opt.get("enabled", true))
+		var color: Color = opt.get("color", UIKit.ACCENT)
+		var card := Button.new()
+		card.custom_minimum_size = Vector2(card_w, 236)
+		card.focus_mode = Control.FOCUS_ALL
+		card.disabled = not enabled
+		card.add_theme_stylebox_override("normal", UIKit.stylebox(UIKit.PANEL_2, color, 8, 2))
+		card.add_theme_stylebox_override("hover", UIKit.stylebox(UIKit.PANEL_2.lightened(0.12), color, 8, 3))
+		card.add_theme_stylebox_override("pressed", UIKit.stylebox(UIKit.PANEL, color, 8, 3))
+		card.add_theme_stylebox_override("disabled", UIKit.stylebox(Color(0.09, 0.08, 0.12, 0.95), Color(0.22, 0.2, 0.28), 8, 1))
+		card.pressed.connect(_choose_choice.bind(i))
+		_choice_cards.add_child(card)
+
+		var box := UIKit.vbox(8)
+		box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		box.set_anchors_preset(Control.PRESET_FULL_RECT)
+		box.offset_left = 14
+		box.offset_right = -14
+		box.offset_top = 12
+		box.offset_bottom = -12
+		card.add_child(box)
+		var top := UIKit.label("[%d]" % (i + 1), 12, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+		top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		box.add_child(top)
+		var title_l := UIKit.label(str(opt.get("title", "?")), 22, color if enabled else UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+		title_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		title_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		box.add_child(title_l)
+		var sub_text := str(opt.get("subtitle", ""))
+		if sub_text != "":
+			var sub_l := UIKit.label(sub_text, 12, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+			sub_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			sub_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			box.add_child(sub_l)
+		var desc_l := UIKit.label(str(opt.get("desc", "")), 14, UIKit.TEXT if enabled else UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+		desc_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		desc_l.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		desc_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		box.add_child(desc_l)
+		var footer_text := str(opt.get("footer", ""))
+		if footer_text != "":
+			var footer_l := UIKit.label(footer_text, 13, color if enabled else UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+			footer_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			footer_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			box.add_child(footer_l)
+	if not _choice_cards.get_children().is_empty() and not Input.get_connected_joypads().is_empty():
+		for child in _choice_cards.get_children():
+			if child is Button and not child.disabled:
+				child.grab_focus()
+				break
+
+
+func _choose_choice(index: int) -> void:
+	if not _choice_open or index < 0 or index >= _choice_options.size():
+		return
+	var opt: Dictionary = _choice_options[index]
+	if not bool(opt.get("enabled", true)):
+		return
+	var cb := _choice_callback
+	_choice_open = false
+	_choice_layer.visible = false
+	_choice_options = []
+	_choice_callback = Callable()
+	_resume_if_possible()
+	if cb.is_valid():
+		cb.call(index)
+
+
+func _close_choice() -> void:
+	if not _choice_open:
+		return
+	_choice_open = false
+	_choice_layer.visible = false
+	_choice_options = []
+	_choice_callback = Callable()
+	_resume_if_possible()
+
+
 func _build_boss_intro() -> void:
 	_intro_layer = _make_overlay(0.68)
 	_intro_layer.visible = false
@@ -554,10 +704,36 @@ func _on_health_changed(current: float, maximum: float) -> void:
 
 
 ## Ведёт игрока к вратам или Печати, когда цель за пределами экрана.
+func _update_skill_label() -> void:
+	if _skill_label == null:
+		return
+	var hero = null
+	if game != null and is_instance_valid(game):
+		hero = game.player
+	if hero == null or not is_instance_valid(hero) or not hero.alive:
+		_skill_label.text = ""
+		return
+	var sk: Dictionary = hero.get("skill") if hero.get("skill") != null else {}
+	if sk.is_empty():
+		_skill_label.text = ""
+		return
+	var cd := float(hero.get("skill_cd"))
+	var text := "ПКМ / RB — %s: %s" % [str(sk.get("name", "Умение")), ("ГОТОВ" if cd <= 0.0 else "%.1f с" % cd)]
+	if float(hero.get("perfect_t")) > 0.0:
+		text += "   ·   Идеальный рывок: +30% урона (%.1f с)" % float(hero.get("perfect_t"))
+		_skill_label.add_theme_color_override("font_color", UIKit.ACCENT_2)
+	elif cd <= 0.0:
+		_skill_label.add_theme_color_override("font_color", UIKit.GOLD)
+	else:
+		_skill_label.add_theme_color_override("font_color", UIKit.MUTED)
+	_skill_label.text = text
+
+
 func _process(_delta: float) -> void:
+	_update_skill_label()
 	if _guide == null:
 		return
-	if game == null or not is_instance_valid(game) or _levelup_open or _pause_open or _death_open or _victory_open or _intro_open or _settings_open or _shop_open:
+	if game == null or not is_instance_valid(game) or _levelup_open or _pause_open or _death_open or _victory_open or _intro_open or _settings_open or _shop_open or _choice_open:
 		_guide.visible = false
 		return
 	if bool(game.get("game_over")) or bool(game.get("boss_active")) or bool(game.get("goal_done")):
@@ -833,6 +1009,29 @@ func _choose_upgrade(index: int) -> void:
 func _input(event: InputEvent) -> void:
 	if _settings_open:
 		return
+	if _choice_open:
+		if event is InputEventKey:
+			if event.pressed and not event.echo:
+				var idx := -1
+				match event.physical_keycode:
+					KEY_1, KEY_KP_1:
+						idx = 0
+					KEY_2, KEY_KP_2:
+						idx = 1
+					KEY_3, KEY_KP_3:
+						idx = 2
+					KEY_4, KEY_KP_4:
+						idx = 3
+					KEY_ESCAPE, KEY_E, KEY_TAB:
+						_close_choice()
+				if idx >= 0:
+					_choose_choice(idx)
+			get_viewport().set_input_as_handled()
+		elif event is InputEventJoypadButton:
+			if event.pressed and (event.is_action_pressed("pause") or event.is_action_pressed("interact") or event.is_action_pressed("inventory")):
+				_close_choice()
+			get_viewport().set_input_as_handled()
+		return
 	if _shop_open:
 		if event is InputEventKey:
 			if event.pressed and not event.echo:
@@ -889,7 +1088,7 @@ func _input(event: InputEvent) -> void:
 ## ---------------------------------------------------------------------------
 
 func _open_pause() -> void:
-	if _levelup_open or _death_open or _victory_open or _intro_open or _shop_open:
+	if _levelup_open or _death_open or _victory_open or _intro_open or _shop_open or _choice_open:
 		return
 	_pause_open = true
 	get_tree().paused = true
@@ -969,6 +1168,7 @@ func _refresh_pause() -> void:
 	else:
 		rows.append(["Шанс лута", "%.0f%%" % (float(st.get("loot_chance", 0.0)) * 100.0)])
 	rows.append(["Радиус подбора", "%.0f" % float(st.get("magnet", 0.0))])
+	rows.append(["Умение (ПКМ / RB)", str(GameState.get_skill().get("name", "—"))])
 	_clear(_stats_grid)
 	for row in rows:
 		var k := UIKit.label(str(row[0]), 13, UIKit.MUTED)
@@ -978,6 +1178,9 @@ func _refresh_pause() -> void:
 		_stats_grid.add_child(v)
 
 	_passive_label.text = "ПАССИВНО: %s" % str(GameState.get_character().get("passive", ""))
+	var blessing_text := _blessing_summary()
+	if blessing_text != "":
+		_passive_label.text += "\nДАРЫ ОБЕЛИСКОВ: %s" % blessing_text
 
 	_clear(_items_box)
 	var views := GameState.inventory_views()
@@ -1022,6 +1225,22 @@ func _refresh_pause() -> void:
 		_restriction_label.text = "Мародёр не покупает и не подбирает найденное: его товар — груз караванов."
 	else:
 		_restriction_label.text = "Два предмета одной редкости (обычные, редкие или эпические) крафтятся в ранг выше — до легендарного."
+
+
+func _blessing_summary() -> String:
+	var parts: Array[String] = []
+	for b in GameState.blessings:
+		parts.append(str(DB.BLESSINGS.get(b, {}).get("name", b)))
+	var text := ", ".join(parts)
+	if not GameState.duos.is_empty():
+		var duo_names: Array[String] = []
+		for d in GameState.duos:
+			duo_names.append("«%s»" % str(DB.DUOS.get(d, {}).get("name", d)))
+		if text != "":
+			text += "  ·  ДУО: " + ", ".join(duo_names)
+		else:
+			text = "ДУО: " + ", ".join(duo_names)
+	return text
 
 
 func _has_craft_pair() -> bool:
@@ -1171,7 +1390,7 @@ func _set_os_cursor(visible_mode: bool) -> void:
 
 
 func _resume_if_possible() -> void:
-	if _levelup_open or _pause_open or _death_open or _victory_open or _intro_open or _settings_open or _shop_open:
+	if _levelup_open or _pause_open or _death_open or _victory_open or _intro_open or _settings_open or _shop_open or _choice_open:
 		return
 	get_tree().paused = false
 	_crosshair.visible = true

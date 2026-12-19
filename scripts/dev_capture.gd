@@ -25,6 +25,7 @@ func _ready() -> void:
 	await _capture_caravan()
 	await _capture_camp()
 	await _capture_poi()
+	await _capture_features()
 	await _capture_shop()
 	await _capture_barrel()
 	await _capture_ending()
@@ -289,6 +290,115 @@ func _capture_poi() -> void:
 		await get_tree().create_timer(0.28).timeout
 		await _shot("21_route_poi_buff.png")
 	get_tree().paused = false
+	_free_current()
+	await get_tree().process_frame
+
+
+func _clear_enemies_near(pos: Vector2, dist: float = 520.0) -> void:
+	for node in get_tree().get_nodes_in_group("enemies"):
+		if is_instance_valid(node) and not node.is_in_group("boss") and node.global_position.distance_to(pos) < dist:
+			node.queue_free()
+
+
+func _capture_features() -> void:
+	_free_current()
+	GameState.start_run("knight")
+	GameState.add_gold(180.0)
+	GameState.add_item("fang", 0, "drop")
+	GameState.add_item("heart", 1, "drop")
+	GameState.start_location(0)
+	var game: Node = load("res://scenes/game.tscn").instantiate()
+	_current = game
+	get_tree().root.add_child(game)
+	await get_tree().create_timer(1.4).timeout
+	var hud = game.hud
+	var obelisk: Node = null
+	var fork_poi: Node = null
+	var altar_poi: Node = null
+	for node in get_tree().get_nodes_in_group("pois"):
+		if not is_instance_valid(node):
+			continue
+		match str(node.get("kind")):
+			"obelisk":
+				if obelisk == null:
+					obelisk = node
+			"fork":
+				if fork_poi == null:
+					fork_poi = node
+			"altar":
+				if altar_poi == null:
+					altar_poi = node
+
+	# 1) Обелиск: выбор из трёх даров (Hades-стиль)
+	if obelisk != null and game.player != null:
+		game.player.global_position = game.clamp_to_level(obelisk.global_position + Vector2(-84, 42), 36.0)
+		game.player.hp = game.player.max_hp
+		await get_tree().create_timer(2.0).timeout
+		if obelisk.can_interact():
+			obelisk.interact()
+		await get_tree().create_timer(0.4).timeout
+		await _shot("24_blessing_choice.png")
+		if bool(hud.get("_choice_open")):
+			hud.call("_choose_choice", 0)
+		await get_tree().create_timer(0.5).timeout
+
+	# 2) Привал: отдохнуть / заточить / помолиться (Slay the Spire-стиль)
+	if game.campfire != null and is_instance_valid(game.campfire):
+		game.player.global_position = game.clamp_to_level(game.campfire.global_position + Vector2(-76, 40), 36.0)
+		game.player.hp = game.player.max_hp
+		_clear_enemies_near(game.player.global_position)
+		await get_tree().create_timer(0.4).timeout
+		if game.campfire.can_interact():
+			game.campfire.interact()
+		await get_tree().create_timer(0.4).timeout
+		await _shot("25_campfire_choice.png")
+		if bool(hud.get("_choice_open")):
+			hud.call("_choose_choice", 1)
+		await get_tree().create_timer(0.4).timeout
+
+	# 3) Развилка пути: тропа битвы или тихая тропа
+	if fork_poi != null and is_instance_valid(fork_poi):
+		game.player.global_position = game.clamp_to_level(fork_poi.global_position + Vector2(-84, 42), 36.0)
+		game.player.hp = game.player.max_hp
+		_clear_enemies_near(game.player.global_position)
+		await get_tree().create_timer(0.4).timeout
+		if fork_poi.can_interact():
+			fork_poi.interact()
+		await get_tree().create_timer(0.4).timeout
+		await _shot("26_fork_choice.png")
+		if bool(hud.get("_choice_open")):
+			hud.call("_choose_choice", 1)
+		await get_tree().create_timer(0.3).timeout
+
+	# 4) Алтарь риска: волна врагов вокруг пылающего алтаря
+	if altar_poi != null and is_instance_valid(altar_poi):
+		game.player.global_position = game.clamp_to_level(altar_poi.global_position + Vector2(-96, 48), 36.0)
+		game.player.max_hp = maxf(165.0, float(GameState.stats.get("max_hp", 165.0)))
+		game.player.hp = game.player.max_hp
+		_clear_enemies_near(game.player.global_position, 700.0)
+		await get_tree().create_timer(0.4).timeout
+		if altar_poi.can_interact():
+			altar_poi.interact()
+		await get_tree().create_timer(1.0).timeout
+		await _shot("27_altar_wave.png")
+
+	# 5) Умение Стража «Землетрясение»
+	if game.player != null and is_instance_valid(game.player) and game.player.alive:
+		var hero = game.player
+		_clear_enemies_near(hero.global_position, 900.0)
+		hero.max_hp = maxf(165.0, float(GameState.stats.get("max_hp", 165.0)))
+		hero.hp = hero.max_hp
+		game.spawn_enemy("brute", hero.global_position + Vector2(130, -40), {})
+		game.spawn_enemy("slime", hero.global_position + Vector2(-140, 30), {})
+		game.spawn_enemy("slime", hero.global_position + Vector2(40, 150), {})
+		await get_tree().create_timer(0.15).timeout
+		hero.skill_cd = 0.0
+		hero._use_skill()
+		await get_tree().create_timer(0.08).timeout
+		await _shot("28_knight_skill.png")
+	get_tree().paused = false
+	if hud != null and is_instance_valid(hud) and bool(hud.get("_choice_open")):
+		hud.call("_close_choice")
 	_free_current()
 	await get_tree().process_frame
 

@@ -1,6 +1,6 @@
 extends Node2D
 ## Лавка в духе Brotato: 4 товара, обновление ассортимента за золото (reroll)
-## и покупка через панель. Недоступна Мародёру и Аскету.
+## и покупка через панель. Недоступна Теневому убийце и Кровавому магу.
 
 const OFFER_COUNT := 4
 
@@ -101,7 +101,7 @@ func interact() -> bool:
 		return false
 	if not allowed:
 		if game != null:
-			game.toast("Мародёр и Аскет не торгуют. Мародёру товар дают караваны, Аскету — опыт.")
+			game.toast("Теневой убийца и Кровавый маг не торгуют. Теневому убийце товар дают караваны, Кровавому магу — опыт.")
 		Audio.sfx("click", -10.0)
 		return true
 	if game != null and game.has_method("open_shop"):
@@ -116,7 +116,7 @@ func buy_offer(index: int) -> int:
 	if index < 0 or index >= offers.size():
 		return 0
 	if not allowed:
-		toast("Мародёр и Аскет не торгуют")
+		toast("Теневой убийца и Кровавый маг не торгуют")
 		return 2
 	var offer: Dictionary = offers[index]
 	if bool(offer.get("bought", false)):

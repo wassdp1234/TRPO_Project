@@ -1476,7 +1476,7 @@ func _refresh_pause() -> void:
 			"scavenger":
 				empty_text = "Инвентарь пуст.\nУничтожайте караваны — их груз станет вашими предметами."
 			"ascetic":
-				empty_text = "Инвентарь недоступен.\nАскет обращает найденные предметы в опыт."
+				empty_text = "Инвентарь недоступен.\nКровавый маг обращает найденные предметы в опыт."
 		var empty := UIKit.label(empty_text, 13, UIKit.MUTED)
 		empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_items_box.add_child(empty)
@@ -1509,9 +1509,9 @@ func _refresh_pause() -> void:
 	var can_craft := GameState.character_allows_items() and _has_craft_pair()
 	_craft_button.disabled = not can_craft
 	if not GameState.character_allows_items():
-		_restriction_label.text = "Аскет не использует предметы — они обращаются в опыт."
+		_restriction_label.text = "Кровавый маг не использует предметы — они обращаются в опыт."
 	elif GameState.character_id == "scavenger":
-		_restriction_label.text = "Мародёр не покупает и не подбирает найденное: его товар — груз караванов."
+		_restriction_label.text = "Теневой убийца не покупает и не подбирает найденное: его товар — груз караванов."
 	else:
 		_restriction_label.text = "Два предмета одной редкости (обычные, редкие или эпические) крафтятся в ранг выше — до легендарного."
 

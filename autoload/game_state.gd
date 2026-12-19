@@ -17,6 +17,7 @@ const SAVE_SLOTS := 3
 const SAVE_VERSION := 1
 
 var character_id := "knight"
+var appearance: Dictionary = {}
 var level := 1
 var xp := 0
 var gold := 0
@@ -211,8 +212,9 @@ func build_summary(victory: bool) -> Dictionary:
 	}
 
 
-func start_run(new_character_id: String) -> void:
+func start_run(new_character_id: String, new_appearance: Dictionary = {}) -> void:
 	character_id = new_character_id
+	appearance = new_appearance.duplicate()
 	level = 1
 	xp = 0
 	gold = 0
@@ -377,7 +379,7 @@ func legendary_count() -> int:
 
 
 ## Условие эволюции приёма: побеждённый Стражник врат + 2 легендарных предмета
-## (для Аскета, который не носит предметы, — 3 дара обелисков за забег).
+## (для Кровавого мага, который не носит предметы, — 3 дара обелисков за забег).
 func evolution_condition_met() -> bool:
 	if stat("gatekeepers") < 1.0:
 		return false
@@ -549,6 +551,7 @@ func save_run(path: String = "") -> bool:
 	var cfg := ConfigFile.new()
 	cfg.set_value("run", "version", SAVE_VERSION)
 	cfg.set_value("run", "character_id", character_id)
+	cfg.set_value("run", "appearance", appearance)
 	cfg.set_value("run", "level", level)
 	cfg.set_value("run", "xp", xp)
 	cfg.set_value("run", "gold", gold)
@@ -600,6 +603,8 @@ func load_run(path: String = "") -> bool:
 	if not DB.CHARACTERS.has(saved_character):
 		return false
 	character_id = saved_character
+	var saved_appearance: Variant = cfg.get_value("run", "appearance", {})
+	appearance = saved_appearance if saved_appearance is Dictionary else {}
 	level = maxi(1, int(cfg.get_value("run", "level", 1)))
 	xp = maxi(0, int(cfg.get_value("run", "xp", 0)))
 
@@ -853,7 +858,7 @@ func spend_gold(amount: int) -> bool:
 func add_item(item_id: String, rarity: int, source: String) -> int:
 	if character_id == "ascetic":
 		add_xp(8.0 + rarity * 10.0)
-		message.emit("Аскет обращает предмет в опыт")
+		message.emit("Кровавый маг обращает предмет в опыт")
 		return 2
 	if character_id == "scavenger" and (source == "world" or source == "shop" or source == "drop"):
 		return 0
@@ -932,7 +937,7 @@ func character_allows_world_loot() -> bool:
 	return character_id != "ascetic" and character_id != "scavenger"
 
 
-## Мародёр не выбивает предметы из обычных врагов: его добыча — караваны.
+## Теневой убийца не выбивает предметы из обычных врагов: его добыча — караваны.
 func character_allows_enemy_drops() -> bool:
 	return character_id != "scavenger"
 

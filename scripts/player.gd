@@ -49,6 +49,11 @@ var second_wind_ready := true
 var vacuum_cd := 6.0
 
 var sprite: Sprite2D
+var rig := preload("res://scripts/paper_rig.gd").new()
+var step_phase := 0.0
+var gait := 0.0
+var turn := 1.0
+var facing_left := false
 var camera: Camera2D
 
 
@@ -69,9 +74,12 @@ func setup(game_ref: Node) -> void:
 	shield = 0.0
 	second_wind_ready = true
 	vacuum_cd = 6.0
-	var char_cfg := GameState.get_character()
-	sprite.texture = load(char_cfg.get("sprite", "res://art/char_knight.svg"))
-	sprite.scale = Vector2(1.18, 1.18)
+	if not rig.get_parent():
+		add_child(rig)
+	rig.build(GameState.character_id,GameState.appearance,sprite)
+	sprite.texture = rig.get_texture()
+	sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	sprite.scale = Vector2.ONE * 0.26
 	max_hp = float(GameState.stats.get("max_hp", 100.0))
 	stats = GameState.stats.duplicate(true)
 	hp = max_hp
@@ -140,7 +148,7 @@ func _physics_process(delta: float) -> void:
 	if dash_time > 0.0:
 		velocity = dash_dir * speed * (3.5 if GameState.has_legendary("boots") else 3.1)
 	else:
-		velocity = input * speed
+		velocity = input * speed * (0.44 if Input.is_key_pressed(KEY_CTRL) else 1.0)
 	move_and_slide()
 
 	if game != null:
@@ -562,16 +570,17 @@ func _targets_in_arc(radius: float, arc_deg: float) -> Array:
 func _update_visual(delta: float) -> void:
 	bob_t += delta * (10.0 if moving else 4.0)
 	attack_anim = maxf(0.0, attack_anim - delta)
-	var amp := 2.4 if moving else 1.1
-	var base_scale := 1.18
-	var off := Vector2(0.0, -2.0 + sin(bob_t) * amp)
-	var sx := base_scale
-	var sy := base_scale
-	var target_rot := clampf(velocity.x / maxf(1.0, float(stats.get("speed", 230.0))) * 0.07, -0.08, 0.08)
-	# Дыхание в покое.
-	if not moving:
-		sy *= 1.0 + sin(bob_t) * 0.016
-		sx *= 1.0 - sin(bob_t) * 0.01
+	var distance := get_position_delta().length()
+	var pace := clampf(distance / maxf(0.001,delta * float(stats.get("speed",230.0))),0,1)
+	gait = move_toward(gait,pace,delta*10)
+	var off := Vector2(0,-2)
+	var sx := 0.26
+	var sy := sx
+	var target_rot := 0.0
+	if gait > .01:
+		var stride := lerpf(52,88,smoothstep(.45,1,gait))
+		step_phase = fposmod(step_phase + minf(distance,delta*320)/stride,1.0)
+	rig.pose(step_phase*TAU,gait,attack_anim/.18,clampf(flash*10,0,1),clampf(dash_time/.16,0,1))
 	# Анимация атаки: выпад/отдача/замах в зависимости от приёма.
 	if attack_anim > 0.0:
 		var ak := 1.0 - clampf(attack_anim / 0.18, 0.0, 1.0)
@@ -601,10 +610,14 @@ func _update_visual(delta: float) -> void:
 		off -= dash_dir * (6.0 * dk)
 		sx *= 1.0 + 0.14 * dk
 		sy *= 1.0 - 0.10 * dk
-		if absf(dash_dir.x) > 0.15:
-			sprite.flip_h = dash_dir.x < 0.0
-	elif absf(aim_dir.x) > 0.12:
-		sprite.flip_h = aim_dir.x < 0.0
+	var facing := dash_dir.x if dash_time > 0 else move_input.x
+	if attack_anim > 0 or not moving:
+		facing = aim_dir.x
+	if absf(facing) > 0.15:
+		facing_left = facing < 0
+	turn = move_toward(turn,-1.0 if facing_left else 1.0,delta*17)
+	sprite.flip_h = turn < 0
+	sx *= maxf(0.12,absf(turn))
 	sprite.position = off
 	sprite.scale = Vector2(sx, sy)
 	sprite.rotation = lerpf(sprite.rotation, target_rot, 12.0 * delta)

@@ -33,6 +33,7 @@ var regen_emit := 0.0
 ## для Следопыта — усиленный залп каждый N-й выстрел.
 var attack_combo := 0
 var salvo_counter := 0
+var bell_counter := 0
 ## Отладочный/тестовый флаг: позволяет выполнить атаку без зажатой кнопки.
 var force_attack := false
 ## Второе умение персонажа (ПКМ / RB) и окно идеального рывка.
@@ -217,6 +218,18 @@ func _ranged_attack(cfg: Dictionary) -> void:
 			bonus_pierce += 1
 		_fire_fan(shots, spread, bonus_pierce, is_salvo, rage_crit, rage_mult)
 		return
+	if kind == "bell":
+		bell_counter += 1
+		var ring_every := int(cfg.get("ring_every", 3))
+		# «Погребальный набат» (эволюция Звонаря): кольцо звучит каждый 2-й удар.
+		if evolved and ring_every > 2:
+			ring_every -= 1
+		if ring_every > 0 and bell_counter % ring_every == 0:
+			_fire_bell_ring(int(cfg.get("ring_shots", 8)), float(cfg.get("ring_damage_mult", 0.62)), rage_crit, rage_mult)
+		else:
+			var bell_spread := 0.075 * float(maxi(0, extra))
+			_fire_fan(1 + extra, bell_spread, 0, false, rage_crit, rage_mult)
+		return
 	var shots := 1 + extra
 	var total_spread := 0.075 * float(maxi(0, shots - 1))
 	_fire_fan(shots, total_spread, 0, false, rage_crit, rage_mult)
@@ -243,6 +256,25 @@ func _fire_fan(count: int, spread_total: float, bonus_pierce: int, empowered: bo
 	if force_crit:
 		Audio.sfx("crit", -9.0, 1.05, 0.03)
 	game.spawn_muzzle(global_position + aim_dir * 26.0, cfg.get("color", Color.WHITE))
+
+
+## Кольцевой звон Звонаря: N разрядов по кругу с пониженным уроном.
+func _fire_bell_ring(count: int, mult: float, force_crit: bool = false, rage_mult: float = 1.0) -> void:
+	var cfg: Dictionary = weapon
+	var damage := _shot_damage(cfg) * mult * rage_mult
+	var n := maxi(4, count)
+	for i in n:
+		var dir := Vector2.RIGHT.rotated(TAU * float(i) / float(n) + aim_dir.angle())
+		_spawn_shot(cfg, dir, damage, 0, false, force_crit)
+	attack_cd = maxf(0.08, float(cfg.get("cooldown", 0.5)) / maxf(0.2, float(stats.get("attack_speed", 1.0))))
+	muzzle_t = 0.08
+	attack_anim = 0.18
+	var col: Color = cfg.get("color", Color.WHITE)
+	Audio.sfx("shoot", -12.0, float(cfg.get("sfx_pitch", 1.0)) * 0.9, 0.05)
+	if force_crit:
+		Audio.sfx("crit", -9.0, 1.05, 0.03)
+	game.spawn_muzzle(global_position, col)
+	game.spawn_blast(global_position, 64.0, col, 0.26)
 
 
 func _spawn_shot(cfg: Dictionary, dir: Vector2, damage: float, bonus_pierce: int = 0, empowered: bool = false, force_crit: bool = false) -> void:
@@ -291,8 +323,16 @@ func _spawn_shot(cfg: Dictionary, dir: Vector2, damage: float, bonus_pierce: int
 		out["splash_radius"] = float(cfg.get("splash_radius", 0.0)) * (1.35 if evolved else 1.0)
 		out["splash_mult"] = splash_mult
 		out["splash_damage"] = total * splash_mult
-		if evolved:
-			out["chain"] = 2
+		# Встроенная цепь (Звонарь): каждый разряд перескакивает на соседей;
+		# эволюция «Погребальный набат» добавляет +2 прыжка и расширяет взрыв.
+		var chain_count := int(cfg.get("chain", 0))
+		if chain_count > 0:
+			if evolved:
+				chain_count += 2
+				out["splash_radius"] = float(out["splash_radius"]) * 1.2
+			out["chain"] = chain_count
+		if evolved and str(cfg.get("attack_kind", "")) == "orb":
+			out["chain"] = maxi(chain_count, 2)
 	game.spawn_projectile(out)
 
 
@@ -435,6 +475,21 @@ func _use_skill() -> bool:
 				game.hitstop(0.05)
 			heal(float(skill.get("heal", 14.0)))
 			Audio.sfx("gate", -6.0, 1.2, 0.04)
+		"bell":
+			var radius3 := float(skill.get("radius", 250.0))
+			var dmg3 := eff * float(skill.get("damage", 2.7))
+			if game != null:
+				game.spawn_cast_sigil(global_position, radius3 * 0.9, color, 0.45, "ring", 12)
+				game.spawn_blast(global_position, radius3, color, 0.55)
+				game.spawn_blast(global_position, radius3 * 0.6, Color(1.0, 0.96, 0.85), 0.36)
+				game.spawn_burst(global_position, color, 26, 320.0, 1.15, 0.55, Vector2.ZERO)
+				game.damage_enemies_in_radius(global_position, radius3, dmg3, 0)
+				game.chain_lightning(global_position, 0, dmg3 * 0.55, int(skill.get("chain", 4)), radius3 * 1.5)
+				game.shake(9.0)
+				game.camera_kick(0.035)
+				game.hitstop(0.05)
+			heal(float(skill.get("heal", 12.0)))
+			Audio.sfx("gate", -6.0, 1.0, 0.04)
 	if game != null and game.has_method("on_skill_used"):
 		game.on_skill_used(kind)
 	return true

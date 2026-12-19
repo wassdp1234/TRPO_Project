@@ -47,7 +47,7 @@ func _build() -> void:
 	else:
 		v.add_child(UIKit.label("Каждый идёт своим путём: модификаторы меняют и бой, и доступ к предметам.", 13, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 
-	var row := UIKit.hbox(14)
+	var row := UIKit.hbox(12)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	v.add_child(row)
@@ -64,7 +64,7 @@ func _build() -> void:
 func _make_card(cfg: Dictionary) -> Control:
 	var accent: Color = cfg.get("color", UIKit.ACCENT)
 	var card := Button.new()
-	card.custom_minimum_size = Vector2(276, 456)
+	card.custom_minimum_size = Vector2(232, 456)
 	card.focus_mode = Control.FOCUS_NONE
 	card.add_theme_stylebox_override("normal", UIKit.stylebox(Color(0.09, 0.075, 0.12, 0.95), Color(0.26, 0.22, 0.34), 8, 1))
 	card.add_theme_stylebox_override("hover", UIKit.stylebox(Color(0.13, 0.10, 0.17, 0.98), accent, 8, 2))
@@ -73,7 +73,7 @@ func _make_card(cfg: Dictionary) -> Control:
 	card.pressed.connect(_choose.bind(str(cfg["id"])))
 	card.mouse_entered.connect(func(): Audio.sfx("click", -22.0, 1.6, 0.02))
 
-	var content := UIKit.vbox(7)
+	var content := UIKit.vbox(6)
 	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	content.set_anchors_preset(Control.PRESET_FULL_RECT)
 	content.offset_left = 14
@@ -89,7 +89,7 @@ func _make_card(cfg: Dictionary) -> Control:
 
 	var portrait := TextureRect.new()
 	portrait.texture = load(str(cfg.get("sprite", "")))
-	portrait.custom_minimum_size = Vector2(0, 118)
+	portrait.custom_minimum_size = Vector2(0, 94)
 	portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -125,7 +125,7 @@ func _make_card(cfg: Dictionary) -> Control:
 
 func _mods_text(mods: Dictionary) -> String:
 	var parts: Array[String] = []
-	var order := ["max_hp", "damage_pct", "speed_pct", "attack_speed_pct", "crit", "loot_bonus", "gold_pct", "xp_pct", "upgrade_mult"]
+	var order := ["max_hp", "damage_pct", "speed_pct", "attack_speed_pct", "crit", "regen", "magnet", "loot_bonus", "gold_pct", "xp_pct", "upgrade_mult"]
 	for key in order:
 		if not mods.has(key):
 			continue
@@ -149,6 +149,10 @@ func _mods_text(mods: Dictionary) -> String:
 				parts.append("%+.0f%% скорости" % value)
 			"attack_speed_pct":
 				parts.append("%+.0f%% скорости атаки" % value)
+			"regen":
+				parts.append("%+.1f HP/с" % value)
+			"magnet":
+				parts.append("%+.0f подбор" % value)
 	return " · ".join(parts)
 
 

@@ -34,6 +34,7 @@ func _ready() -> void:
 	await _capture_poi()
 	await _capture_features()
 	await _capture_new_systems()
+	await _capture_bellringer()
 	await _capture_tower()
 	await _capture_shop()
 	await _capture_barrel()
@@ -711,6 +712,52 @@ func _capture_barrel() -> void:
 		await _shot("23_barrel_explosion.png")
 	get_tree().paused = false
 	_free_current()
+	await get_tree().process_frame
+
+
+## Пятый герой — Звонарь: кольцо звона каждым 3-м ударом и умение «Погребальный набат».
+func _capture_bellringer() -> void:
+	_free_current()
+	GameState.start_run("bellringer")
+	GameState.start_location(0)
+	if not GameState.relic_choices.is_empty():
+		GameState.select_relic(GameState.relic_choices[0])
+	var game: Node = load("res://scenes/game.tscn").instantiate()
+	_current = game
+	get_tree().root.add_child(game)
+	await get_tree().create_timer(1.3).timeout
+	if not is_instance_valid(game) or game.player == null:
+		return
+	var hero = game.player
+	_clear_enemies_near(hero.global_position, 720.0)
+	hero.hp = hero.max_hp
+	for off in [Vector2(124, 0), Vector2(68, -92), Vector2(68, 92), Vector2(-116, 44), Vector2(-98, -74)]:
+		game.spawn_enemy("brute", hero.global_position + off, {})
+	await get_tree().create_timer(0.15).timeout
+	hero.aim_dir = Vector2.RIGHT
+	hero.force_attack = true
+	for i in 3:
+		hero.attack_cd = 0.0
+		hero._attack()
+	hero.force_attack = false
+	await get_tree().create_timer(0.14).timeout
+	await _shot("45_bellringer_ring.png")
+	for node in get_tree().get_nodes_in_group("enemies"):
+		if is_instance_valid(node):
+			node.queue_free()
+	await get_tree().create_timer(0.1).timeout
+	for off2 in [Vector2(150, -30), Vector2(-140, 50), Vector2(40, 150), Vector2(-40, -150)]:
+		game.spawn_enemy("brute", hero.global_position + off2, {})
+	hero.hp = hero.max_hp * 0.55
+	hero.aim_dir = Vector2.RIGHT
+	await get_tree().create_timer(0.15).timeout
+	hero.skill_cd = 0.0
+	hero._use_skill()
+	await get_tree().create_timer(0.09).timeout
+	await _shot("45b_bellringer_nabat.png")
+	_free_current()
+	await get_tree().process_frame
+	GameState.abandon_run()
 	await get_tree().process_frame
 
 

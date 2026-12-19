@@ -507,6 +507,13 @@ func test_build_depth_content() -> void:
 	_ok(covered.size() == DB.ITEMS.size(), "Все %d предметов входят хотя бы в один сет" % DB.ITEMS.size())
 	_ok(DB.item_set_ids("charm").size() == 2, "Оберег входит в два сета (Удача и Стойкость)")
 	_eq(DB.EVOLUTIONS.size(), DB.CHARACTER_ORDER.size(), "У каждого героя есть эволюция приёма")
+	_eq(DB.CHARACTER_ORDER.size(), 5, "Определено 5 героев")
+	var bell_cfg: Dictionary = DB.character("bellringer")
+	var bell_weapon: Dictionary = bell_cfg.get("weapon", {})
+	var bell_skill: Dictionary = bell_cfg.get("skill", {})
+	_ok(str(bell_weapon.get("attack_kind", "")) == "bell" and int(bell_weapon.get("chain", 0)) >= 1, "Звонарь бьёт цепным звоном со взрывом")
+	_ok(str(bell_skill.get("kind", "")) == "bell" and float(bell_skill.get("heal", 0.0)) > 0.0, "Умение Звонаря «Погребальный набат» бьёт по площади и лечит")
+	_ok(DB.EVOLUTIONS.has("bellringer") and str(DB.EVOLUTIONS["bellringer"].get("name", "")) == "Погребальный набат", "У Звонаря есть эволюция приёма «Погребальный набат»")
 	_eq(DB.WEATHER_ORDER.size(), 5, "Определено 5 погодных модификаторов")
 	for wid in DB.WEATHER_ORDER:
 		_ok(DB.WEATHERS.has(wid) and not str(DB.WEATHERS[wid].get("desc", "")).is_empty(), "Погода %s описана" % wid)

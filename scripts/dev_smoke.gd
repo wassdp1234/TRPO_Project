@@ -260,7 +260,39 @@ func _test_attacks() -> void:
 	GameState.abandon_run()
 	await get_tree().process_frame
 
-	# 5. Идеальный рывок: рывок сквозь вражеский снаряд даёт +30% урона.
+	# 5. Звонарь: цепной звон, каждый 3-й удар — кольцо из 8 разрядов, умение лечит.
+	GameState.start_run("bellringer")
+	GameState.start_location(0)
+	game = load("res://scenes/game.tscn").instantiate()
+	add_child(game)
+	await get_tree().create_timer(0.8).timeout
+	hero = game.player
+	_check(str(hero.weapon.get("attack_kind", "")) == "bell", "Звонарь бьёт пепельным звоном")
+	hero.aim_dir = Vector2.RIGHT
+	hero.force_attack = true
+	var before_bell := _count_projectiles(game, "player")
+	for i in 3:
+		hero.attack_cd = 0.0
+		hero._attack()
+	hero.force_attack = false
+	await get_tree().process_frame
+	_check(_count_projectiles(game, "player") - before_bell == 10, "Третий удар Звонаря выпускает кольцо из 8 разрядов (всего +1+1+8)")
+	var bell_proj: Node = null
+	if game.projectiles_root.get_child_count() > 0:
+		bell_proj = game.projectiles_root.get_child(game.projectiles_root.get_child_count() - 1)
+	_check(bell_proj != null and int(bell_proj.get("chain")) >= 1 and float(bell_proj.get("splash_radius")) > 0.0, "Разряд Звонаря взрывается и цепляет соседа")
+	var bell_target: Node = game.spawn_enemy("brute", hero.global_position + Vector2(165, 0), {})
+	hero.hp = hero.max_hp * 0.5
+	var hp_before_bell: float = float(hero.hp)
+	hero.skill_cd = 0.0
+	hero._use_skill()
+	_check(float(bell_target.hp) < float(bell_target.max_hp) or not bool(bell_target.alive), "Умение Звонаря «Погребальный набат» бьёт по площади")
+	_check(float(hero.hp) > hp_before_bell, "«Погребальный набат» лечит Звонаря")
+	game.queue_free()
+	GameState.abandon_run()
+	await get_tree().process_frame
+
+	# 6. Идеальный рывок: рывок сквозь вражеский снаряд даёт +30% урона.
 	GameState.start_run("knight")
 	GameState.start_location(0)
 	game = load("res://scenes/game.tscn").instantiate()
@@ -969,6 +1001,35 @@ func _test_evolutions() -> void:
 	await get_tree().create_timer(0.65).timeout
 	_check(float(orb_target.hp) < float(orb_target.max_hp) or not bool(orb_target.alive), "Искра Аскета попадает в цель")
 	_check(float(chain_target.hp) < float(chain_target.max_hp) or not bool(chain_target.alive), "«Цепная молния»: разряд бьёт врага за пределами радиуса взрыва")
+	game.queue_free()
+	GameState.abandon_run()
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	# --- Звонарь: «Погребальный набат» (кольцо каждый 2-й удар, +2 прыжка цепи) ---
+	GameState.start_run("bellringer")
+	GameState.start_location(0)
+	GameState.items = [{"id": "fang", "rarity": 3}, {"id": "heart", "rarity": 3}]
+	GameState.note_stat("gatekeepers", 1.0)
+	GameState.recalc_stats()
+	game = load("res://scenes/game.tscn").instantiate()
+	add_child(game)
+	await get_tree().create_timer(0.8).timeout
+	hero = game.player
+	_check(GameState.has_evolution(), "Звонарь открывает эволюцию 2 легендарными и Стражником врат")
+	var bells_before := _count_projectiles(game, "player")
+	hero.aim_dir = Vector2.RIGHT
+	hero.force_attack = true
+	for i in 2:
+		hero.attack_cd = 0.0
+		hero._attack()
+	hero.force_attack = false
+	await get_tree().process_frame
+	_check(_count_projectiles(game, "player") - bells_before == 9, "«Погребальный набат»: кольцо звона звучит каждый 2-й удар (+1+8)")
+	var bell_evo: Node = null
+	if game.projectiles_root.get_child_count() > 0:
+		bell_evo = game.projectiles_root.get_child(game.projectiles_root.get_child_count() - 1)
+	_check(bell_evo != null and int(bell_evo.get("chain")) >= 3, "«Погребальный набат»: разряд цепляет на 2 врага больше (цепь %d)" % (int(bell_evo.get("chain")) if bell_evo != null else 0))
 	game.queue_free()
 	GameState.abandon_run()
 	await get_tree().process_frame

@@ -111,7 +111,9 @@ func test_db_content_fallbacks() -> void:
 func test_db_location_clamp() -> void:
 	_eq(DB.location(-3).get("id"), "ashen_wastes", "Отрицательный индекс даёт первую локацию")
 	_eq(DB.location(1).get("id"), "rust_mines", "Индекс 1 даёт вторую локацию")
-	_eq(DB.location(99).get("id"), "vow_waste", "Слишком большой индекс даёт последнюю локацию")
+	_eq(DB.location(2).get("id"), "vow_waste", "Индекс 2 даёт третью локацию")
+	_eq(DB.location(3).get("id"), "oath_tower", "Индекс 3 даёт Башню Обета")
+	_eq(DB.location(99).get("id"), "oath_tower", "Слишком большой индекс даёт последнюю локацию — Башню Обета")
 
 
 func test_db_item_stats_scaling() -> void:
@@ -505,6 +507,25 @@ func test_build_depth_content() -> void:
 		var ccfg: Dictionary = DB.CONTRACTS.get(cid, {})
 		_ok(int(ccfg.get("gold", 0)) > 0 and int(ccfg.get("ash", 0)) > 0, "Контракт %s даёт золото и пепел" % cid)
 	_eq(DB.RELIC_ORDER.size(), 6, "Определено 6 стартовых реликвий")
+	_eq(DB.LOCATIONS.size(), 4, "В игре четыре локации")
+	var loc4: Dictionary = DB.location(3)
+	_eq(str(loc4.get("id", "")), "oath_tower", "Четвёртая локация — Башня Обета")
+	_eq(str(loc4.get("boss", "")), "architect", "Финальный босс Башни Обета — Архитектор")
+	_ok(str(loc4.get("goal_type", "")) == "kills" and int(loc4.get("goal_value", 0)) == 36, "Цель врат Башни Обета — 36 убийств")
+	var architect: Dictionary = DB.boss("architect")
+	_ok((architect.get("attacks", []) as Array).has("pillars") and float(architect.get("hp", 0.0)) > 3500.0, "Архитектор — самый крепкий босс с атакой «Столбы обета»")
+	_ok(ResourceLoader.exists(str(architect.get("sprite", ""))), "Спрайт Архитектора импортирован")
+	var mb_names := {}
+	for loc in DB.LOCATIONS:
+		var mb: Dictionary = DB.miniboss(str(loc.get("id", "")))
+		mb_names[str(mb.get("name", ""))] = true
+		_ok(bool(mb.get("gatekeeper", false)) and ResourceLoader.exists(str(mb.get("sprite", ""))), "У локации %s свой мини-босс с импортированным спрайтом" % str(loc.get("id", "")))
+	_eq(mb_names.size(), 4, "У четырёх локаций четыре разных мини-босса")
+	_eq(DB.miniboss("rust_mines").get("name", ""), "Мастер шестерён", "Мини-босс Шахт — Мастер шестерён")
+	_eq(DB.miniboss("vow_waste").get("name", ""), "Палач обетов", "Мини-босс Пустоши Обетов — Палач обетов")
+	_eq(DB.miniboss("oath_tower").get("name", ""), "Хранитель порога", "Мини-босс Башни — Хранитель порога")
+	_ok(Audio.MUSIC.has("tower") and Audio.AMBIENT.has("tower"), "У Башни Обета есть музыка и эмбиент")
+	_ok(ResourceLoader.exists("res://audio/music_tower.wav") and ResourceLoader.exists("res://audio/amb_tower.wav"), "Аудио Башни Обета импортировано")
 	_eq(DB.EVENT_ORDER.size(), 4, "Определено 4 события-выбора")
 	for eid in DB.EVENT_ORDER:
 		var ev: Dictionary = DB.EVENTS.get(eid, {})

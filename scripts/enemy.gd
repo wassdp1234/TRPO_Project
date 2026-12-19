@@ -75,6 +75,17 @@ var mortar_radius := 78.0
 var mortar_damage := 16.0
 var mortar_range := 540.0
 var mortar_cd := 0.0
+## Гибридный мини-босс: веер снарядов на дистанции, не прерывая ближний бой.
+var hybrid_every := 0.0
+var hybrid_cd := 0.0
+var hybrid_count := 3
+## Кольцевой залп мини-босса Башни («Хранитель порога»).
+var burst_every := 0.0
+var burst_cd := 0.0
+var burst_count := 8
+var burst_damage := 10.0
+var burst_speed := 205.0
+var burst_color := Color(1.0, 0.76, 0.4)
 var bleed_t := 0.0
 var bleed_dps := 0.0
 var marked_t := 0.0
@@ -147,6 +158,13 @@ func setup(cfg: Dictionary, game_ref: Node) -> void:
 	mortar_radius = float(config.get("mortar_radius", 78.0))
 	mortar_damage = float(config.get("mortar_damage", 16.0))
 	mortar_range = float(config.get("mortar_range", 540.0))
+	hybrid_every = float(config.get("hybrid_every", 0.0))
+	hybrid_count = int(config.get("hybrid_count", 3))
+	burst_every = float(config.get("burst_every", 0.0))
+	burst_count = int(config.get("burst_count", 8))
+	burst_damage = float(config.get("burst_damage", 10.0))
+	burst_speed = float(config.get("burst_speed", 205.0))
+	burst_color = config.get("burst_color", Color(1.0, 0.76, 0.4))
 
 	# Элитные модификаторы (встречаются у лидеров отрядов).
 	if elite_mod != "" and DB.ELITE_MODS.has(elite_mod):
@@ -179,6 +197,8 @@ func setup(cfg: Dictionary, game_ref: Node) -> void:
 	slam_cd = slam_every * randf_range(0.3, 0.75) if slam_every > 0.0 else 0.0
 	heal_cd = heal_every * randf_range(0.5, 0.9) if heal_every > 0.0 else 0.0
 	mortar_cd = mortar_every * randf_range(0.4, 0.8) if mortar else 0.0
+	hybrid_cd = hybrid_every * randf_range(0.35, 0.7) if hybrid_every > 0.0 else 0.0
+	burst_cd = burst_every * randf_range(0.45, 0.85) if burst_every > 0.0 else 0.0
 
 	var tex_path := str(config.get("sprite", "res://art/enemy_slime.svg"))
 	if ResourceLoader.exists(tex_path):
@@ -274,6 +294,13 @@ func _physics_process(delta: float) -> void:
 	hit_squash_t = maxf(0.0, hit_squash_t - delta)
 	bob_t += delta * 5.0
 
+	# Кольцевой залп мини-босса (Хранитель порога).
+	if burst_every > 0.0 and dash_windup <= 0.0 and dash_time <= 0.0 and slam_windup <= 0.0:
+		burst_cd -= delta
+		if burst_cd <= 0.0:
+			burst_cd = burst_every
+			_fire_burst()
+
 	# Шаман лечит раненых союзников рядом.
 	if heal_every > 0.0:
 		heal_cd -= delta
@@ -356,6 +383,12 @@ func _physics_process(delta: float) -> void:
 			if shot_cd <= 0.0 and dist < 520.0:
 				_shoot(player, dir)
 	else:
+		# Гибридный мини-босс (Палач обетов): веер снарядов на дистанции.
+		if hybrid_every > 0.0:
+			hybrid_cd -= delta
+			if hybrid_cd <= 0.0 and dist < 540.0 and dist > 45.0:
+				hybrid_cd = hybrid_every
+				_fire_hybrid_fan(dir)
 		if dist < radius + 30.0:
 			move_dir = dir.rotated(PI * 0.5) * strafe_sign * 0.4
 			if touch_cd <= 0.0:
@@ -486,6 +519,37 @@ func _heal_allies() -> bool:
 		Audio.sfx("heal", -10.0, 1.05, 0.04)
 		_play_attack_anim(Vector2.ZERO, 0.0, 0.0, 0.07, 0.26)
 	return healed_any
+
+
+## Веер энергетических клинков гибридного мини-босса (Палач обетов).
+func _fire_hybrid_fan(dir: Vector2) -> void:
+	if game == null:
+		return
+	_play_attack_anim(-dir, 4.0, 0.0, 0.04, 0.16)
+	for i in hybrid_count:
+		var off := (float(i) - float(hybrid_count - 1) * 0.5) * fan_spread
+		_spawn_arrow(dir.rotated(off), shot_damage, 1.05)
+	Audio.sfx("shoot", -14.0, 0.72, 0.08)
+
+
+## Кольцевой залп мини-босса Башни: рунная печать и веер снарядов по кругу.
+func _fire_burst() -> void:
+	if game == null:
+		return
+	_play_attack_anim(Vector2.ZERO, 0.0, 0.0, 0.08, 0.24)
+	if game.has_method("spawn_cast_sigil"):
+		game.spawn_cast_sigil(global_position, radius * 2.3, burst_color, 0.32, "ring", 8)
+	var offset := randf() * TAU
+	for i in burst_count:
+		var ang := offset + TAU * float(i) / float(maxi(1, burst_count))
+		var d := Vector2.RIGHT.rotated(ang)
+		game.spawn_projectile({
+			"pos": global_position + d * (radius + 8.0),
+			"dir": d, "team": "enemy", "damage": burst_damage, "crit": false,
+			"speed": burst_speed, "radius": 9.0, "pierce": 0,
+			"texture": "res://art/proj_orb.svg", "color": burst_color, "ttl": 3.2,
+		})
+	Audio.sfx("boss_shot", -11.0, 1.35, 0.04)
 
 
 func _play_attack_anim(dir: Vector2, push: float, spin: float = 0.0, squash: float = 0.0, duration: float = 0.16) -> void:

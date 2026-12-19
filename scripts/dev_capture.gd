@@ -30,6 +30,7 @@ func _ready() -> void:
 	await _capture_poi()
 	await _capture_features()
 	await _capture_new_systems()
+	await _capture_tower()
 	await _capture_shop()
 	await _capture_barrel()
 	await _capture_ending()
@@ -523,6 +524,59 @@ func _capture_new_systems() -> void:
 		await _shot("35_pause_sets_evolution.png")
 		game.hud.call("_close_pause")
 	get_tree().paused = false
+	_free_current()
+	await get_tree().process_frame
+
+
+func _capture_tower() -> void:
+	# Четвёртая локация «Башня Обета», уникальный мини-босс врат и финальный Архитектор.
+	_free_current()
+	get_tree().paused = false
+	GameState.start_run("knight")
+	GameState.location_index = 3
+	GameState.start_location(3)
+	GameState.select_relic(GameState.relic_choices[0])
+	var game: Node = load("res://scenes/game.tscn").instantiate()
+	_current = game
+	get_tree().root.add_child(game)
+	await get_tree().create_timer(3.2).timeout
+	await _shot("38_tower_location.png")
+	if is_instance_valid(game) and game.player != null:
+		var hero = game.player
+		hero.hp = hero.max_hp
+		_clear_enemies_near(hero.global_position, 760.0)
+		# Мини-босс врат Башни — Хранитель порога; запускаем кольцевой залп для наглядности.
+		game._spawn_miniboss({"pos": hero.global_position + Vector2(185, -8)})
+		var warden: Node = null
+		for node in get_tree().get_nodes_in_group("enemies"):
+			if is_instance_valid(node) and bool(node.get("gatekeeper")) and str((node.get("config") as Dictionary).get("name", "")) == "Хранитель порога":
+				warden = node
+				break
+		await get_tree().create_timer(0.28).timeout
+		if warden != null and is_instance_valid(warden):
+			warden.set("burst_cd", 0.0)
+		await get_tree().create_timer(0.22).timeout
+		await _shot("40_tower_warden.png")
+		# Финал: Архитектор Обета на арене Башни и его «Столбы обета».
+		get_tree().paused = false
+		_clear_enemies_near(hero.global_position, 1600.0)
+		hero.global_position = game.boss_point + Vector2(-230, 0)
+		hero.invuln = 0.0
+		hero.hp = hero.max_hp
+		game._start_boss()
+		await get_tree().create_timer(3.6).timeout
+		await _shot("39_architect_boss.png")
+		if is_instance_valid(game) and game.boss != null and is_instance_valid(game.boss):
+			game.boss.set("intro_t", 0.0)
+			game.boss.set("attack_cd", 999.0)
+			game.boss.global_position = game.boss_point + Vector2(170, 0)
+			await get_tree().create_timer(0.12).timeout
+			game.boss._attack_pillars()
+			await get_tree().create_timer(0.52).timeout
+			await _shot("39b_architect_pillars.png")
+	get_tree().paused = false
+	if is_instance_valid(game) and game.hud != null and bool(game.hud.get("_intro_open")):
+		game.hud.call("_finish_intro")
 	_free_current()
 	await get_tree().process_frame
 

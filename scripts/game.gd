@@ -1017,6 +1017,9 @@ func _spawn_ash() -> void:
 	elif idx == 2:
 		# Пустошь Обетов: парящие фиолетовые огоньки.
 		extra = _make_weather(30, 5.5, Vector2(0.0, -1.0), 180.0, Vector2(3.0, -6.0), 10.0, 30.0, 1.4, 3.2, Color(0.85, 0.65, 1.0, 0.5), extents)
+	elif idx == 3:
+		# Башня Обета: золотые искры-огоньки, поднимающиеся вверх.
+		extra = _make_weather(30, 5.0, Vector2(0.0, -1.0), 160.0, Vector2(2.0, -9.0), 10.0, 28.0, 1.2, 2.8, Color(1.0, 0.78, 0.4, 0.55), extents)
 	else:
 		# Пепельная пустошь: редкие тлеющие угольки, взлетающие вверх.
 		extra = _make_weather(20, 4.2, Vector2(0.15, -1.0), 28.0, Vector2(4.0, -14.0), 12.0, 34.0, 1.0, 2.4, Color(1.0, 0.62, 0.3, 0.55), extents)
@@ -1233,7 +1236,8 @@ func ascension_elite_bonus() -> float:
 
 func _spawn_miniboss(entry: Dictionary) -> void:
 	var center: Vector2 = entry.get("pos", Vector2.ZERO)
-	var base: Dictionary = DB.GATEKEEPER.duplicate(true)
+	# У каждой локации свой мини-босс врат (Стражник, Мастер шестерён, Палач, Хранитель порога).
+	var base: Dictionary = DB.miniboss(str(location.get("id", ""))).duplicate(true)
 	var lm: Dictionary = location.get("mods", {})
 	var power := _enemy_power()
 	base["hp"] = float(base.get("hp", 520.0)) * power * ascension_enemy_hp_mult() * _endless_hp_mult() * float(lm.get("enemy_hp_mult", 1.0))
@@ -1248,11 +1252,14 @@ func _spawn_miniboss(entry: Dictionary) -> void:
 		var ang := rng.randf() * TAU
 		var pos := clamp_to_level(center + Vector2.RIGHT.rotated(ang) * rng.randf_range(110.0, 170.0), 40.0)
 		spawn_enemy(_pick_pool_enemy(pool, 0.9, {}, false), pos, {})
-	spawn_blast(center, 140.0, Color(1.0, 0.7, 0.4), 0.55)
+	var mb_color: Color = base.get("color", Color(1.0, 0.7, 0.4))
+	spawn_blast(center, 140.0, mb_color, 0.55)
+	if fx_root != null:
+		spawn_cast_sigil(center, 150.0, mb_color, 0.5, "ring", 10)
 	shake(8.0)
 	Audio.sfx("roar", -6.0, 0.9, 0.04)
 	if hud != null:
-		hud.toast("Стражник врат преграждает путь — одолейте его, чтобы открыть врата")
+		hud.toast("%s преграждает путь — одолейте его, чтобы открыть врата" % str(base.get("name", "Мини-босс врат")))
 
 
 func _gatekeeper_alive() -> bool:
@@ -2205,8 +2212,10 @@ func on_enemy_killed(enemy: Node) -> void:
 	if enemy != null and is_instance_valid(enemy):
 		if bool(enemy.get("gatekeeper")):
 			GameState.note_stat("gatekeepers", 1.0)
+			var mb_cfg: Variant = enemy.get("config")
+			var mb_name := str((mb_cfg as Dictionary).get("name", "Мини-босс врат")) if mb_cfg is Dictionary else "Мини-босс врат"
 			if hud != null:
-				hud.toast("Стражник врат повержен! Врата открыты")
+				hud.toast("%s повержен! Врата открыты" % mb_name)
 		var owner_id := int(enemy.get("altar_owner"))
 		if owner_id != 0:
 			_on_wave_enemy_killed(owner_id)

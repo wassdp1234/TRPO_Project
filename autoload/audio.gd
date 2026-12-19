@@ -13,6 +13,7 @@ const MUSIC := {
 	"wastes": "res://audio/music_wastes.wav",
 	"mines": "res://audio/music_mines.wav",
 	"vow": "res://audio/music_vow.wav",
+	"tower": "res://audio/music_tower.wav",
 	"boss": "res://audio/music_boss.wav",
 	"boss_rage": "res://audio/music_boss_rage.wav",
 }
@@ -22,6 +23,7 @@ const AMBIENT := {
 	"wastes": "res://audio/amb_wastes.wav",
 	"mines": "res://audio/amb_mines.wav",
 	"vow": "res://audio/amb_vow.wav",
+	"tower": "res://audio/amb_tower.wav",
 }
 
 const SFX_PATHS := {

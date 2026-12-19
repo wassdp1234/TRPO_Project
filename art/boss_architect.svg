@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="robeA" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4c3879"/>
+      <stop offset="0.55" stop-color="#2a1d49"/>
+      <stop offset="1" stop-color="#120c22"/>
+    </linearGradient>
+    <linearGradient id="goldA" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffe9ae"/>
+      <stop offset="0.5" stop-color="#e8b04c"/>
+      <stop offset="1" stop-color="#9a5f1e"/>
+    </linearGradient>
+    <radialGradient id="coreA" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#fff7d6"/>
+      <stop offset="0.35" stop-color="#ffc75a"/>
+      <stop offset="1" stop-color="#c06a1e" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <!-- парящие рунные плиты вокруг Архитектора -->
+  <circle cx="64" cy="64" r="57" fill="none" stroke="#f0b85a" stroke-width="1.2" opacity="0.32" stroke-dasharray="3 7"/>
+  <circle cx="64" cy="64" r="49" fill="none" stroke="#a678ff" stroke-width="1" opacity="0.24" stroke-dasharray="1 6"/>
+  <path d="M14 42 L25 36 L29 48 L18 54 Z" fill="#e8b04c" opacity="0.85"/>
+  <path d="M100 38 L111 45 L105 56 L94 49 Z" fill="#b184ff" opacity="0.8"/>
+  <path d="M20 88 L30 82 L34 94 L24 100 Z" fill="#8d65d9" opacity="0.75"/>
+  <path d="M98 90 L108 84 L113 95 L103 101 Z" fill="#e8b04c" opacity="0.8"/>
+  <!-- мантия -->
+  <path d="M64 22 L88 34 L97 70 L85 118 L64 126 L43 118 L31 70 L40 34 Z" fill="url(#robeA)" stroke="#0a0614" stroke-width="3"/>
+  <path d="M64 34 L50 44 L44 86 L54 112 L64 118 Z" fill="#3a2a61" opacity="0.8"/>
+  <path d="M64 34 L78 44 L84 86 L74 112 L64 118 Z" fill="#1a1230" opacity="0.85"/>
+  <!-- золотая накидка и нагрудник -->
+  <path d="M46 38 L64 52 L82 38 L76 34 L64 43 L52 34 Z" fill="url(#goldA)" stroke="#3c230a" stroke-width="1.5"/>
+  <path d="M52 70 L64 62 L76 70 L74 92 L64 100 L54 92 Z" fill="#e8b04c" stroke="#3c230a" stroke-width="1.8" opacity="0.95"/>
+  <path d="M64 70 L70 78 L64 90 L58 78 Z" fill="#2a1d49"/>
+  <!-- маска и взгляд -->
+  <path d="M50 30 Q64 15 78 30 L75 44 Q64 54 53 44 Z" fill="#efe6d6" stroke="#0a0614" stroke-width="2.2"/>
+  <path d="M53 32 L64 40 L75 32 L73 27 L64 33 L55 27 Z" fill="url(#goldA)" stroke="#3c230a" stroke-width="1.2"/>
+  <circle cx="58" cy="38" r="2.6" fill="#8b5cff"/>
+  <circle cx="70" cy="38" r="2.6" fill="#8b5cff"/>
+  <!-- корона-компас -->
+  <path d="M46 22 L64 6 L82 22 L76 28 L64 16 L52 28 Z" fill="url(#goldA)" stroke="#3c230a" stroke-width="1.8"/>
+  <circle cx="64" cy="10" r="4" fill="#fff1c4" stroke="#9a5f1e" stroke-width="1.2"/>
+  <!-- светящееся ядро обета -->
+  <circle cx="64" cy="80" r="25" fill="url(#coreA)"/>
+  <path d="M64 67 L73 80 L64 93 L55 80 Z" fill="#fff3cc"/>
+  <path d="M64 72 L68 80 L64 88 L60 80 Z" fill="#c6862e"/>
+  <!-- руки, циркуль и печать -->
+  <path d="M40 52 L18 66 L24 76 L44 66" fill="none" stroke="#2a1d49" stroke-width="7" stroke-linecap="round"/>
+  <path d="M88 52 L110 66 L104 76 L84 66" fill="none" stroke="#2a1d49" stroke-width="7" stroke-linecap="round"/>
+  <circle cx="20" cy="84" r="6" fill="url(#goldA)" stroke="#3c230a" stroke-width="1.5"/>
+  <path d="M20 90 L20 123" stroke="#e8b04c" stroke-width="3" stroke-linecap="round"/>
+  <path d="M14 102 L26 102" stroke="#ffe6a3" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M108 84 L108 121" stroke="#c9a1ff" stroke-width="3" stroke-linecap="round"/>
+  <circle cx="108" cy="82" r="5" fill="#d9b8ff" stroke="#3a2158" stroke-width="1.5"/>
+  <!-- нижняя кромка -->
+  <path d="M43 118 L64 126 L85 118 L80 110 L64 117 L48 110 Z" fill="url(#goldA)" opacity="0.85"/>
+  <circle cx="64" cy="118" r="2.2" fill="#fff1c4"/>
+</svg>

@@ -70,7 +70,7 @@ func _build() -> void:
 	top.add_child(meta)
 
 	v.add_child(UIKit.title("ПУТЬ К БАШНЕ", 32, UIKit.ACCENT))
-	v.add_child(UIKit.label("Три локации, три хранителя. Каждая следующая — злее предыдущей.", 12, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	v.add_child(UIKit.label("Четыре локации, четыре хранителя. Каждая следующая — злее предыдущей.", 12, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 
 	# Договор сложности (в духе Pact of Punishment из Hades).
 	var pact_panel := UIKit.panel(Color(0.07, 0.06, 0.1, 0.9), Color(0.3, 0.26, 0.38), 6, 1)
@@ -106,12 +106,14 @@ func _build() -> void:
 	_cond_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(_cond_label)
 
-	var row := UIKit.hbox(16)
+	var loc_count := DB.LOCATIONS.size()
+	var row := UIKit.hbox(12 if loc_count > 3 else 16)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	v.add_child(row)
-	for i in DB.LOCATIONS.size():
-		row.add_child(_make_card(i))
+	var card_w := 286.0 if loc_count > 3 else 360.0
+	for i in loc_count:
+		row.add_child(_make_card(i, card_w))
 
 	# Стартовая реликвия локации: выбор 1 из 3 (Hades-стиль).
 	var relic_panel := _compact_panel(Color(0.07, 0.06, 0.1, 0.92), Color(0.3, 0.26, 0.38), 12, 5)
@@ -177,7 +179,8 @@ func _refresh_relics() -> void:
 		_relic_row.add_child(btn)
 
 
-func _make_card(index: int) -> Control:
+func _make_card(index: int, card_w: float = 360.0) -> Control:
+	var compact := card_w < 330.0
 	var loc := DB.location(index)
 	var current_index := GameState.location_index
 	var state := "current"
@@ -198,10 +201,10 @@ func _make_card(index: int) -> Control:
 	csb.content_margin_top = 8
 	csb.content_margin_bottom = 8
 	card.add_theme_stylebox_override("panel", csb)
-	card.custom_minimum_size = Vector2(360, 318)
+	card.custom_minimum_size = Vector2(card_w, 318)
 	card.size_flags_vertical = Control.SIZE_EXPAND_FILL
 
-	var content := UIKit.vbox(5)
+	var content := UIKit.vbox(4 if compact else 5)
 	card.add_child(content)
 
 	var strip := ColorRect.new()
@@ -216,18 +219,18 @@ func _make_card(index: int) -> Control:
 		tag_text += "  ·  ЗАКРЫТО"
 	elif state == "current":
 		tag_text += "  ·  ТЕКУЩАЯ"
-	content.add_child(UIKit.label(tag_text, 11, accent, HORIZONTAL_ALIGNMENT_CENTER))
-	content.add_child(UIKit.label(str(loc.get("name", "")), 24, accent, HORIZONTAL_ALIGNMENT_CENTER))
+	content.add_child(UIKit.label(tag_text, 10 if compact else 11, accent, HORIZONTAL_ALIGNMENT_CENTER))
+	content.add_child(UIKit.label(str(loc.get("name", "")), 20 if compact else 24, accent, HORIZONTAL_ALIGNMENT_CENTER))
 
-	var mini := _make_location_preview(loc, state != "locked")
+	var mini := _make_location_preview(loc, state != "locked", 60.0 if compact else 68.0)
 	content.add_child(mini)
 
-	var story := UIKit.label(str(loc.get("story", "")), 11, UIKit.TEXT)
+	var story := UIKit.label(str(loc.get("story", "")), 10 if compact else 11, UIKit.TEXT)
 	story.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	content.add_child(story)
 
-	var mod_text := "МОДИФИКАТОР: %s" % str(loc.get("modifier_text", ""))
-	var mod_label := UIKit.label(mod_text, 11, UIKit.ACCENT if state != "locked" else UIKit.MUTED)
+	var mod_text := "%s%s" % ["МОД.: " if compact else "МОДИФИКАТОР: ", str(loc.get("modifier_text", ""))]
+	var mod_label := UIKit.label(mod_text, 10 if compact else 11, UIKit.ACCENT if state != "locked" else UIKit.MUTED)
 	mod_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	content.add_child(mod_label)
 
@@ -236,39 +239,41 @@ func _make_card(index: int) -> Control:
 	content.add_child(spacer)
 
 	var boss_cfg := DB.boss(str(loc.get("boss", "colossus")))
-	var boss_row := UIKit.hbox(8)
+	var boss_row := UIKit.hbox(6 if compact else 8)
 	content.add_child(boss_row)
 	var boss_tex := TextureRect.new()
 	if ResourceLoader.exists(str(boss_cfg.get("sprite", ""))):
 		boss_tex.texture = load(str(boss_cfg.get("sprite", "")))
-	boss_tex.custom_minimum_size = Vector2(46, 46)
+	boss_tex.custom_minimum_size = Vector2(40, 40) if compact else Vector2(46, 46)
 	boss_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	boss_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	boss_tex.modulate = Color(1, 1, 1, 1) if state != "locked" else Color(0.4, 0.4, 0.45, 0.8)
 	boss_row.add_child(boss_tex)
-	var boss_v := UIKit.vbox(1)
+	var boss_v := UIKit.vbox(0 if compact else 1)
 	boss_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	boss_row.add_child(boss_v)
-	boss_v.add_child(UIKit.label("ХРАНИТЕЛЬ", 10, UIKit.MUTED))
-	boss_v.add_child(UIKit.label(str(boss_cfg.get("name", "")), 13, boss_cfg.get("color", UIKit.ACCENT)))
+	boss_v.add_child(UIKit.label("ХРАНИТЕЛЬ", 9 if compact else 10, UIKit.MUTED))
+	var boss_l := UIKit.label(str(boss_cfg.get("name", "")), 11 if compact else 13, boss_cfg.get("color", UIKit.ACCENT))
+	boss_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	boss_v.add_child(boss_l)
 
 	var goal_panel := UIKit.panel(Color(0.05, 0.045, 0.07, 0.8), Color(0.24, 0.21, 0.3), 5)
 	var gsb := UIKit.stylebox(Color(0.05, 0.045, 0.07, 0.8), Color(0.24, 0.21, 0.3), 5, 1)
-	gsb.content_margin_left = 10
-	gsb.content_margin_right = 10
-	gsb.content_margin_top = 5
-	gsb.content_margin_bottom = 5
+	gsb.content_margin_left = 8 if compact else 10
+	gsb.content_margin_right = 8 if compact else 10
+	gsb.content_margin_top = 4 if compact else 5
+	gsb.content_margin_bottom = 4 if compact else 5
 	goal_panel.add_theme_stylebox_override("panel", gsb)
 	content.add_child(goal_panel)
-	var goal_text := UIKit.label("ЦЕЛЬ: %s" % str(loc.get("goal_text", "")), 10, UIKit.MUTED)
+	var goal_text := UIKit.label("ЦЕЛЬ: %s" % str(loc.get("goal_text", "")), 9 if compact else 10, UIKit.MUTED)
 	goal_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	goal_panel.add_child(goal_text)
 	return card
 
 
-func _make_location_preview(loc: Dictionary, active: bool) -> Control:
+func _make_location_preview(loc: Dictionary, active: bool, height: float = 68.0) -> Control:
 	var rect := Control.new()
-	rect.custom_minimum_size = Vector2(0, 68)
+	rect.custom_minimum_size = Vector2(0, height)
 	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var painter := Control.new()
 	painter.set_script(load("res://scripts/location_preview.gd"))

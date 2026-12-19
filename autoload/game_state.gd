@@ -305,7 +305,7 @@ func evolution_progress_text() -> String:
 	var name_text := str(evo.get("name", ""))
 	if evolution_condition_met():
 		return "%s — АКТИВНА: %s" % [name_text, str(evo.get("desc", ""))]
-	var gate := "Стражник врат побеждён" if stat("gatekeepers") >= 1.0 else "Стражник врат ещё не побеждён"
+	var gate := "мини-босс врат побеждён" if stat("gatekeepers") >= 1.0 else "мини-босс врат ещё не побеждён"
 	if character_id == "ascetic":
 		return "%s — не открыта (%s, дары обелисков %d/3)" % [name_text, gate, mini(3, int(stat("gifts")))]
 	return "%s — не открыта (%s, легендарных предметов %d/2)" % [name_text, gate, mini(2, legendary_count())]

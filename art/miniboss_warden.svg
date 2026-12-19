@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="wardArmor" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff0c4"/>
+      <stop offset="0.5" stop-color="#e0ac52"/>
+      <stop offset="1" stop-color="#80501c"/>
+    </linearGradient>
+    <linearGradient id="wardRobe" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3e2b6c"/>
+      <stop offset="1" stop-color="#17102b"/>
+    </linearGradient>
+    <radialGradient id="wardEye" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#fffbe8"/>
+      <stop offset="0.45" stop-color="#ffd166"/>
+      <stop offset="1" stop-color="#b0691c" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <ellipse cx="32" cy="58" rx="20" ry="4" fill="#000" opacity="0.32"/>
+  <circle cx="32" cy="31" r="28" fill="none" stroke="#ffd166" stroke-width="1.2" opacity="0.35" stroke-dasharray="3 6"/>
+  <!-- мантия -->
+  <path d="M17 36 L47 36 L52 59 Q32 64 12 59 Z" fill="url(#wardRobe)" stroke="#0b0714" stroke-width="2.2"/>
+  <!-- наплечники и броня -->
+  <path d="M14 34 Q20 24 28 30 L26 43 L16 44 Z" fill="url(#wardArmor)" stroke="#3c240a" stroke-width="1.6"/>
+  <path d="M50 34 Q44 24 36 30 L38 43 L48 44 Z" fill="url(#wardArmor)" stroke="#3c240a" stroke-width="1.6"/>
+  <path d="M25 32 L32 38 L39 32 L41 52 L32 58 L23 52 Z" fill="url(#wardArmor)" stroke="#3c240a" stroke-width="1.8"/>
+  <path d="M32 42 L37 48 L32 55 L27 48 Z" fill="#2a1b4a"/>
+  <!-- шлем-башня -->
+  <path d="M22 25 L22 16 L26 16 L26 20 L29.5 20 L29.5 14 L34.5 14 L34.5 20 L38 20 L38 16 L42 16 L42 25 Q42 34 32 36 Q22 34 22 25 Z" fill="url(#wardArmor)" stroke="#3c240a" stroke-width="1.8"/>
+  <path d="M27 26 L37 26 L35 32 L29 32 Z" fill="#120c22"/>
+  <circle cx="32" cy="29" r="5" fill="url(#wardEye)"/>
+  <circle cx="32" cy="29" r="1.8" fill="#fff8db"/>
+  <!-- копьё и щит -->
+  <path d="M52 6 L56 14 L52 22 L48 14 Z" fill="#f0d488" stroke="#3c240a" stroke-width="1.4"/>
+  <path d="M52 20 L52 60" stroke="#c99a4c" stroke-width="2.6" stroke-linecap="round"/>
+  <path d="M10 36 Q16 34 17 42 L17 54 Q13 58 9 54 Z" fill="#7d5bd0" stroke="#1a102e" stroke-width="1.6"/>
+  <path d="M13 39 L13 52" stroke="#e8c15a" stroke-width="1.6"/>
+</svg>

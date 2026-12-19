@@ -18,6 +18,7 @@ const ATTACK_NAMES := {
 	"charge": "Таран-рывок",
 	"spiral": "Спиральный обстрел",
 	"cross": "Крестовой залп",
+	"pillars": "Столбы обета",
 }
 
 var _tab := "characters"
@@ -241,15 +242,18 @@ func _build_enemies() -> void:
 		box.add_child(UIKit.label(str(mod_cfg.get("name", mod_id)), 14, Color(mod_cfg.get("tint", UIKit.ACCENT))))
 		box.add_child(_text_label(str(mod_desc.get(mod_id, "")), 12, UIKit.MUTED))
 
-	var gk: Dictionary = DB.GATEKEEPER
-	var gk_parts := _row_panel()
-	var gk_h: HBoxContainer = gk_parts[1]
-	gk_h.add_child(_icon(str(gk.get("sprite", "")), 64, gk.get("tint", Color.WHITE)))
-	var gk_box := UIKit.vbox(2)
-	gk_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	gk_h.add_child(gk_box)
-	gk_box.add_child(UIKit.label(str(gk.get("name", "Стражник врат")), 16, Color(1.0, 0.72, 0.45)))
-	gk_box.add_child(_text_label("Мини-босс перед ареной Хранителя: рывки и площадной слэм. Пока он жив, врата не открываются. Даёт много опыта и золота.", 12, UIKit.MUTED))
+	_section_title("МИНИ-БОССЫ ВРАТ · У КАЖДОЙ ЛОКАЦИИ СВОЙ")
+	for loc in DB.LOCATIONS:
+		var gk: Dictionary = DB.miniboss(str(loc.get("id", "")))
+		var gk_parts := _row_panel()
+		var gk_h: HBoxContainer = gk_parts[1]
+		gk_h.add_child(_icon(str(gk.get("sprite", "")), 64, gk.get("tint", Color.WHITE)))
+		var gk_box := UIKit.vbox(2)
+		gk_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		gk_h.add_child(gk_box)
+		gk_box.add_child(UIKit.label("%s  ·  %s" % [str(gk.get("name", "Мини-босс")), str(loc.get("name", ""))], 16, gk.get("color", Color(1.0, 0.72, 0.45))))
+		gk_box.add_child(_text_label(str(gk.get("desc", "Мини-босс перед ареной Хранителя: пока он жив, врата не открываются. Даёт много опыта, золота и предмет.")), 12, UIKit.MUTED))
+		gk_box.add_child(_text_label("HP %d · урон %d · опыт %d · золото %d" % [int(gk.get("hp", 0)), int(gk.get("damage", 0)), int(gk.get("xp", 0)), int(gk.get("gold", 0))], 11, UIKit.MUTED))
 
 
 func _build_bosses() -> void:
@@ -272,6 +276,19 @@ func _build_bosses() -> void:
 
 
 func _build_places() -> void:
+	_section_title("ЛОКАЦИИ ПУТИ И ИХ ХРАНИТЕЛИ")
+	for loc in DB.LOCATIONS:
+		var loc_cfg: Dictionary = loc
+		var boss_cfg: Dictionary = DB.boss(str(loc_cfg.get("boss", "colossus")))
+		var loc_parts := _row_panel()
+		var loc_box := UIKit.vbox(2)
+		loc_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		loc_parts[1].add_child(loc_box)
+		var loc_col: Color = loc_cfg.get("palette", {}).get("accent", UIKit.ACCENT)
+		loc_box.add_child(UIKit.label("%s  ·  %s" % [str(loc_cfg.get("tag", "")), str(loc_cfg.get("name", ""))], 16, loc_col))
+		loc_box.add_child(_text_label(str(loc_cfg.get("story", "")), 12, UIKit.TEXT))
+		loc_box.add_child(_text_label("Модификатор: %s  ·  Цель врат: %s  ·  Хранитель: %s." % [str(loc_cfg.get("modifier_text", "")), str(loc_cfg.get("goal_text", "")), str(boss_cfg.get("name", ""))], 11, UIKit.MUTED))
+
 	_section_title("СОБЫТИЯ-ВЫБОРЫ НА МАРШРУТЕ")
 	for event_id in DB.EVENT_ORDER:
 		var ev: Dictionary = DB.EVENTS[event_id]
@@ -327,7 +344,7 @@ func _build_places() -> void:
 		["Источник", "Одноразово восстанавливает 40% здоровья."],
 		["Ящики и бочки", "Ящики разбиваются и роняют золото, лечение, иногда предмет или опыт. Взрывные бочки детонируют по площади 155 px (48 урона врагам, 16 герою вблизи) и цепляют соседние бочки."],
 		["Караван Мародёра", "Патрулирует дорогу туда-обратно и стреляет веером. Уничтожение даёт 2 предмета, золото, опыт и шанс лечения. Доступен только Мародёру."],
-		["Стражник врат и врата", "Перед ареной Хранителя стоит мини-босс: пока он жив, врата закрыты. Условия врат: Пустошь — дойти, Шахты — убить 28 врагов, Пустошь Обетов — снять 3 Печати с Клятвоносцев."],
+		["Мини-боссы врат", "Перед ареной Хранителя стоит уникальный мини-босс локации: Стражник врат, Мастер шестерён, Палач обетов или Хранитель порога. Пока он жив, врата закрыты. Условия врат: Пустошь — дойти, Шахты — убить 28 врагов, Пустошь Обетов — снять 3 Печати с Клятвоносцев, Башня Обета — убить 36 служителей."],
 		["Ежедневный забег и бесконечность", "Ежедневный забег использует сид от даты: враги, лавка и награды одинаковы для всех. После финала можно уйти в Бесконечную пустошь — локации идут по кругу, враги и награды растут."],
 	]
 	for entry in entries:

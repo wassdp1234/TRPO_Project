@@ -474,7 +474,46 @@ const GATEKEEPER := {
 	"radius": 30.0, "scale": 1.85, "ranged": false, "elite": true, "gatekeeper": true,
 	"dash_every": 4.2, "dash_range": 460.0, "dash_speed_mult": 3.4,
 	"slam_every": 2.9, "slam_radius": 148.0, "slam_damage": 22.0,
-	"tint": Color(1.0, 0.82, 0.7),
+	"tint": Color(1.0, 0.82, 0.7), "color": Color(1.0, 0.7, 0.42),
+	"desc": "Мини-босс Пепельной пустоши: рывок-таран с телеграфом-дорожкой и площадной слэм. Пока он жив, врата закрыты.",
+}
+
+## Уникальные мини-боссы врат для остальных локаций (первая — GATEKEEPER).
+const MINIBOSSES := {
+	"rust_mines": {
+		"type": "gatekeeper", "name": "Мастер шестерён",
+		"sprite": "res://art/miniboss_gear.svg",
+		"hp": 560.0, "speed": 56.0, "damage": 17.0, "xp": 76.0, "gold": 32,
+		"radius": 30.0, "scale": 1.85, "ranged": true, "elite": true, "gatekeeper": true,
+		"keep_distance": 250.0, "mortar": true, "mortar_every": 2.3, "mortar_radius": 86.0,
+		"mortar_damage": 17.0, "mortar_range": 580.0,
+		"dash_every": 4.8, "dash_range": 430.0, "dash_speed_mult": 3.2,
+		"tint": Color(0.74, 0.95, 1.0), "color": Color(0.42, 0.9, 0.95),
+		"desc": "Мини-босс Ржавых шахт: держит дистанцию, забрасывает героя минами с вращающимся прицелом-крестом, а при сближении идёт на таран.",
+	},
+	"vow_waste": {
+		"type": "gatekeeper", "name": "Палач обетов",
+		"sprite": "res://art/miniboss_executioner.svg",
+		"hp": 620.0, "speed": 62.0, "damage": 20.0, "xp": 82.0, "gold": 34,
+		"radius": 27.0, "scale": 1.75, "ranged": false, "elite": true, "gatekeeper": true,
+		"slam_every": 3.6, "slam_radius": 132.0, "slam_damage": 22.0,
+		"hybrid_every": 2.9, "hybrid_count": 3, "fan_spread": 0.24,
+		"shot_damage": 12.0, "shot_speed": 265.0, "shot_color": Color(0.86, 0.66, 1.0),
+		"tint": Color(0.9, 0.76, 1.0), "color": Color(0.82, 0.56, 1.0),
+		"desc": "Мини-босс Пустоши Обетов: площадной удар вблизи и веер из трёх энергетических клинков на дистанции.",
+	},
+	"oath_tower": {
+		"type": "gatekeeper", "name": "Хранитель порога",
+		"sprite": "res://art/miniboss_warden.svg",
+		"hp": 620.0, "speed": 58.0, "damage": 18.0, "xp": 90.0, "gold": 38,
+		"radius": 31.0, "scale": 1.9, "ranged": false, "elite": true, "gatekeeper": true,
+		"burst_every": 3.4, "burst_count": 8, "burst_damage": 10.0, "burst_speed": 205.0,
+		"burst_color": Color(1.0, 0.76, 0.4),
+		"dash_every": 4.8, "dash_range": 440.0, "dash_speed_mult": 3.3,
+		"slam_every": 5.0, "slam_radius": 120.0, "slam_damage": 18.0,
+		"tint": Color(1.0, 0.88, 0.66), "color": Color(1.0, 0.74, 0.36),
+		"desc": "Мини-босс Башни Обета: кольцевые залпы из восьми снарядов с рунной печатью, таран и тяжёлый слэм у самого порога.",
+	},
 }
 
 ## ---------------------------------------------------------------------------
@@ -776,6 +815,38 @@ const BOSSES := {
 		"spiral_damage": 11.0,
 		"cross_speed": 330.0,
 	},
+	"architect": {
+		"name": "АРХИТЕКТОР ОБЕТА",
+		"subtitle": "Последняя печать Башни",
+		"lore": "Он не строил Башню — он вписал в неё имена. Каждая клятва стала кирпичом, каждый обет — засовом. Теперь он ждёт, когда ты добавишь своё.",
+		"hp": 3900.0,
+		"speed": 54.0,
+		"radius": 50.0,
+		"scale": 2.15,
+		"sprite": "res://art/boss_architect.svg",
+		"tint": Color(1.0, 0.9, 0.78),
+		"color": Color(1.0, 0.7, 0.35),
+		"cycle": 2.35,
+		"attacks": ["radial", "pillars", "spiral", "slam", "cross", "charge", "summon"],
+		"radial_count": 18,
+		"radial_speed": 235.0,
+		"radial_damage": 12.0,
+		"slam_damage": 30.0,
+		"slam_radius": 112.0,
+		"slam_count": 3,
+		"pillar_count": 6,
+		"pillar_radius": 96.0,
+		"pillar_damage": 26.0,
+		"summon_count": 3,
+		"summon_types": ["bulwark", "shaman", "bomber"],
+		"charge_damage": 32.0,
+		"charge_speed": 680.0,
+		"spiral_rings": 4,
+		"spiral_count": 10,
+		"spiral_speed": 230.0,
+		"spiral_damage": 11.0,
+		"cross_speed": 340.0,
+	},
 }
 
 ## ---------------------------------------------------------------------------
@@ -952,6 +1023,64 @@ const LOCATIONS := [
 		},
 		"props": ["ruin", "crystal", "bones", "ruin", "crystal", "rock", "bones"],
 	},
+	{
+		"id": "oath_tower",
+		"name": "БАШНЯ ОБЕТА",
+		"tag": "ЛОКАЦИЯ IV",
+		"story": "Последняя печать — сама Башня. Её Архитектор помнит каждую клятву, что ты дал по дороге.",
+		"modifier_text": "+45% опыта · враги крепче на 30%",
+		"goal_type": "kills",
+		"goal_value": 36.0,
+		"goal_text": "Пробейся к подножию Башни: убитые служители питают врата",
+		"boss": "architect",
+		"music": "tower",
+		"world": Vector2(10800, 4000),
+		"corridor": 600.0,
+		"arena_radius": 560.0,
+		"route": [
+			Vector2(640, 2800), Vector2(1420, 3150), Vector2(2320, 2900),
+			Vector2(3180, 2350), Vector2(3920, 1700), Vector2(4750, 1300),
+			Vector2(5600, 1550), Vector2(6380, 2150), Vector2(7150, 2750),
+			Vector2(8020, 2900), Vector2(8850, 2400), Vector2(9700, 1600),
+		],
+		"pois": [
+			{"kind": "obelisk", "at": 0.11, "side": 1},
+			{"kind": "fork", "at": 0.18, "side": -1},
+			{"kind": "event", "at": 0.26, "side": 1},
+			{"kind": "chest", "at": 0.33, "side": -1},
+			{"kind": "camp", "at": 0.40, "side": 1},
+			{"kind": "altar", "at": 0.52, "side": -1},
+			{"kind": "spring", "at": 0.60, "side": 1},
+			{"kind": "obelisk", "at": 0.69, "side": -1},
+			{"kind": "camp", "at": 0.80, "side": 1},
+			{"kind": "chest", "at": 0.90, "side": -1},
+		],
+		"enemy_pool": [
+			{"type": "runner", "after": 0.0, "weight": 4.0},
+			{"type": "skeleton", "after": 0.0, "weight": 4.0},
+			{"type": "shaman", "after": 4.0, "weight": 2.2},
+			{"type": "bomber", "after": 8.0, "weight": 3.0},
+			{"type": "bulwark", "after": 12.0, "weight": 2.8},
+			{"type": "brute", "after": 12.0, "weight": 3.2},
+			{"type": "mortar", "after": 16.0, "weight": 2.4},
+			{"type": "slime", "after": 0.0, "weight": 1.6},
+			{"type": "elite", "after": 30.0, "weight": 0.8},
+		],
+		"mods": {
+			"xp_mult": 1.45,
+			"enemy_hp_mult": 1.3,
+		},
+		"palette": {
+			"sky_top": Color(0.045, 0.045, 0.11),
+			"sky_bottom": Color(0.20, 0.16, 0.31),
+			"floor": Color(0.12, 0.11, 0.19),
+			"floor_alt": Color(0.18, 0.145, 0.25),
+			"accent": Color(1.0, 0.76, 0.42),
+			"grid": Color(0.6, 0.5, 0.35, 0.10),
+			"ambient": Color(0.76, 0.73, 0.86),
+		},
+		"props": ["ruin", "crystal", "bones", "ruin", "crystal", "rock", "bones"],
+	},
 ]
 
 ## ---------------------------------------------------------------------------
@@ -966,6 +1095,12 @@ func location(index: int) -> Dictionary:
 
 func boss(id: String) -> Dictionary:
 	return BOSSES.get(id, BOSSES["colossus"])
+
+## Мини-босс врат для локации (у каждой локации свой).
+func miniboss(location_id: String) -> Dictionary:
+	if location_id == "ashen_wastes":
+		return GATEKEEPER
+	return MINIBOSSES.get(location_id, GATEKEEPER)
 
 func enemy(type_id: String) -> Dictionary:
 	return ENEMIES.get(type_id, ENEMIES["slime"])

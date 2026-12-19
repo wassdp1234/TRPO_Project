@@ -27,6 +27,7 @@ func _ready() -> void:
 	await _test_modes_codex_summary()
 	await _test_new_systems()
 	await _test_polish()
+	await _test_tower_and_minibosses()
 	for index in DB.LOCATIONS.size():
 		await _test_location(index)
 	await _test_ui()
@@ -1185,6 +1186,101 @@ func _test_polish() -> void:
 	_check(boss._aura_color() != boss.color, "Вторая фаза включает багровую ауру Хранителя")
 	boss._update_visual(Vector2.RIGHT)
 	_check(bool(boss.alive) and float(boss.get("cast_anim_t")) > 0.0, "Переход во вторую фазу запускает анимацию «чтения» и ауру")
+	game.queue_free()
+	GameState.abandon_run()
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+
+func _count_fx_with_style(game: Node, style: String) -> int:
+	var count := 0
+	for child in game.fx_root.get_children():
+		if is_instance_valid(child) and child.get("style") != null and str(child.get("style")) == style:
+			count += 1
+	return count
+
+
+func _test_tower_and_minibosses() -> void:
+	print("-- Четвёртая локация, уникальные мини-боссы и Архитектор --")
+	_check(DB.LOCATIONS.size() == 4, "В игре четыре локации")
+	var loc4: Dictionary = DB.location(3)
+	_check(str(loc4.get("id", "")) == "oath_tower" and str(loc4.get("boss", "")) == "architect", "Четвёртая локация — Башня Обета с боссом Архитектором")
+	_check(str(loc4.get("goal_type", "")) == "kills" and int(loc4.get("goal_value", 0)) == 36, "Цель врат Башни Обета — убить 36 служителей")
+	_check(Audio.MUSIC.has("tower") and Audio.AMBIENT.has("tower") and ResourceLoader.exists("res://audio/music_tower.wav") and ResourceLoader.exists("res://audio/amb_tower.wav"), "У Башни Обета своя музыка и эмбиент")
+	_check(ResourceLoader.exists(DB.boss("architect").get("sprite", "")), "Спрайт Архитектора существует")
+	var mb_names := {}
+	for loc in DB.LOCATIONS:
+		var mb: Dictionary = DB.miniboss(str(loc.get("id", "")))
+		mb_names[str(mb.get("name", ""))] = true
+		_check(bool(mb.get("gatekeeper", false)) and ResourceLoader.exists(str(mb.get("sprite", ""))), "Мини-босс «%s» назначен локации %s" % [str(mb.get("name", "")), str(loc.get("name", ""))])
+	_check(mb_names.size() == 4, "У четырёх локаций четыре разных мини-босса")
+
+	GameState.start_run("knight")
+	GameState.start_location(0)
+	var game: Node = load("res://scenes/game.tscn").instantiate()
+	add_child(game)
+	await get_tree().create_timer(0.8).timeout
+	var hero = game.player
+	hero.max_hp = 9999.0
+	hero.hp = 9999.0
+	hero.invuln = 0.0
+
+	# --- Мастер шестерён (Шахты): дистанционный мини-босс с минами ---
+	var gear: Node = game.spawn_enemy("slime", hero.global_position + Vector2(330, 0), DB.miniboss("rust_mines").duplicate(true))
+	_check(bool(gear.get("ranged")) and bool(gear.get("mortar")) and bool(gear.get("gatekeeper")), "Мастер шестерён — дистанционный мини-босс с минами")
+	gear.set("mortar_cd", 0.0)
+	await get_tree().create_timer(0.22).timeout
+	_check(_count_fx_with_style(game, "mine") >= 1, "Мастер шестерён создаёт мину со стилем «прицел-крест»")
+	gear.queue_free()
+	await get_tree().process_frame
+
+	# --- Палач обетов (Пустошь Обетов): гибридный ближний бой + веер ---
+	var exec_enemy: Node = game.spawn_enemy("slime", hero.global_position + Vector2(300, 0), DB.miniboss("vow_waste").duplicate(true))
+	_check(float(exec_enemy.get("hybrid_every")) > 0.0 and float(exec_enemy.get("slam_every")) > 0.0, "Палач обетов сочетает слэм и дистанционный веер")
+	var proj_before := _count_projectiles(game, "enemy")
+	exec_enemy.set("hybrid_cd", 0.0)
+	await get_tree().create_timer(0.2).timeout
+	_check(_count_projectiles(game, "enemy") >= proj_before + 3, "Палач обетов выпускает веер из трёх клинков на дистанции")
+	exec_enemy.queue_free()
+	await get_tree().process_frame
+
+	# --- Хранитель порога (Башня Обета): кольцевой залп ---
+	for node in get_tree().get_nodes_in_group("enemy_projectiles"):
+		if is_instance_valid(node):
+			node.queue_free()
+	await get_tree().process_frame
+	var warden: Node = game.spawn_enemy("slime", hero.global_position + Vector2(310, 0), DB.miniboss("oath_tower").duplicate(true))
+	_check(int(warden.get("burst_count")) >= 8 and float(warden.get("burst_every")) > 0.0, "Хранитель порога вооружён кольцевым залпом")
+	var proj_before_burst := _count_projectiles(game, "enemy")
+	warden.set("burst_cd", 0.0)
+	await get_tree().create_timer(0.2).timeout
+	_check(_count_projectiles(game, "enemy") >= proj_before_burst + 8, "Хранитель порога даёт кольцевой залп из 8 снарядов")
+	warden.queue_free()
+	for node in get_tree().get_nodes_in_group("enemy_projectiles"):
+		if is_instance_valid(node):
+			node.queue_free()
+	await get_tree().process_frame
+
+	# --- Архитектор Обета: «Столбы обета» в первой и второй фазе ---
+	var boss: Node = load("res://scenes/boss.tscn").instantiate()
+	game.add_child(boss)
+	boss.setup(DB.boss("architect").duplicate(true), game)
+	boss.intro_t = 999.0
+	boss.attack_cd = 999.0
+	boss.global_position = hero.global_position + Vector2(170, 0)
+	_check((boss._attack_list() as Array).has("pillars"), "В списке атак Архитектора есть «Столбы обета»")
+	var boss_tel_before := _count_fx_with_style(game, "boss")
+	boss._attack_pillars()
+	await get_tree().create_timer(0.1).timeout
+	var phase1_tel := _count_fx_with_style(game, "boss") - boss_tel_before
+	_check(phase1_tel >= 6, "Архитектор создаёт 6 рунных столбов-телеграфов в первой фазе (создано: %d)" % phase1_tel)
+	_check(get_tree().get_nodes_in_group("cast_sigils").size() >= 1, "Атака Архитектора сопровождается рунной печатью призыва")
+	boss.phase = 2
+	var before_phase2 := _count_fx_with_style(game, "boss")
+	boss._attack_pillars()
+	await get_tree().create_timer(0.1).timeout
+	var phase2_tel := _count_fx_with_style(game, "boss") - before_phase2
+	_check(phase2_tel >= 8, "Во второй фазе Архитектор создаёт 8 столбов обета (создано: %d)" % phase2_tel)
 	game.queue_free()
 	GameState.abandon_run()
 	await get_tree().process_frame

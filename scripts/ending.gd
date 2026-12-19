@@ -1,5 +1,5 @@
 extends Control
-## Финал: три печати сняты, итоги забега.
+## Финал: четыре печати сняты, итоги забега.
 
 func _ready() -> void:
 	Audio.play_music("menu", 1.2)
@@ -25,10 +25,10 @@ func _build() -> void:
 
 	var v := UIKit.vbox(8)
 	panel.add_child(v)
-	v.add_child(UIKit.label("ТРИ ПЕЧАТИ · ОДИН ОБЕТ", 12, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	v.add_child(UIKit.label("ЧЕТЫРЕ ПЕЧАТИ · ОДИН ОБЕТ", 12, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 	v.add_child(UIKit.title("БАШНЯ ОТВЕЧАЕТ", 50, UIKit.ACCENT))
 	v.add_child(UIKit.label(
-		"Ты собрал три печати и снял три клятвы. Башня открылась — но за дверью нет ни трона, ни награды.\n" +
+		"Ты собрал четыре печати и снял четыре клятвы. Архитектор Обета повержен, и Башня открылась — но за дверью нет ни трона, ни награды.\n" +
 		"Только пепел, который снова начинает шевелиться.\n\n" +
 		"Путь окончен. Следующий начнётся с другого имени.",
 		14, UIKit.TEXT, HORIZONTAL_ALIGNMENT_CENTER))

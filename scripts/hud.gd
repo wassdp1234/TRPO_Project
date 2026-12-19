@@ -1755,7 +1755,7 @@ func show_victory(location: Dictionary, boss_cfg: Dictionary, gold: int, xp: int
 		var next_endless := DB.location((GameState.location_index + 1) % DB.LOCATIONS.size())
 		v.add_child(UIKit.label("Дальше: %s" % str(next_endless.get("name", "")), 14, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 	elif is_last:
-		v.add_child(UIKit.label("Три печати сняты. Башня Обета ждёт ответа.", 15, UIKit.TEXT, HORIZONTAL_ALIGNMENT_CENTER))
+		v.add_child(UIKit.label("Четыре печати сняты. Башня Обета ждёт ответа.", 15, UIKit.TEXT, HORIZONTAL_ALIGNMENT_CENTER))
 	else:
 		var next_loc := DB.location(GameState.location_index + 1)
 		v.add_child(UIKit.label("Дальше: %s — %s" % [str(next_loc.get("name", "")), str(next_loc.get("modifier_text", ""))], 14, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER))

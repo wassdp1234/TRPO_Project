@@ -275,6 +275,8 @@ func _perform_attack(index: int) -> void:
 			_attack_spiral()
 		"cross":
 			_attack_cross()
+		"pillars":
+			_attack_pillars()
 		_:
 			_attack_radial()
 
@@ -436,6 +438,37 @@ func _attack_cross() -> void:
 		Audio.sfx("boss_shot", -9.0, 1.1, 0.04)
 		if w < waves - 1:
 			await get_tree().create_timer(0.28).timeout
+
+
+## «Столбы обета» (финальный Архитектор): рунные круги вокруг героя, у босса и по арене.
+func _attack_pillars() -> void:
+	if game == null:
+		return
+	_play_cast(Vector2.ZERO, 0.24)
+	var count := int(config.get("pillar_count", 6)) + (2 if phase == 2 else 0)
+	var r := float(config.get("pillar_radius", 96.0))
+	var dmg := float(config.get("pillar_damage", 26.0))
+	if game.has_method("spawn_cast_sigil"):
+		game.spawn_cast_sigil(global_position, radius * 2.9, _vis_color(), 0.55, "summon", 6)
+	var player = game.player
+	var center: Vector2 = player.global_position if player != null and is_instance_valid(player) else global_position
+	for i in count:
+		var pos: Vector2
+		if i < 3:
+			# Тройка кругов вокруг героя — нужно двигаться, не останавливаясь.
+			var ang := TAU * float(i) / 3.0 + randf() * 0.3
+			pos = center + Vector2.RIGHT.rotated(ang) * (118.0 + 34.0 * float(i))
+		elif i < 5:
+			# Круги у самого Архитектора, чтобы не дать стоять вплотную.
+			pos = global_position + Vector2.RIGHT.rotated(randf() * TAU) * (radius * 2.4 + 42.0 * float(i - 3))
+		else:
+			pos = center + Vector2.RIGHT.rotated(randf() * TAU) * randf_range(220.0, 340.0)
+		if game.has_method("clamp_to_level"):
+			pos = game.clamp_to_level(pos, 46.0)
+		game.spawn_telegraph(pos, r, dmg, 1.0 + 0.12 * float(i % 3), _vis_color(), "boss")
+	flash = 0.15
+	game.shake(5.0)
+	Audio.sfx("roar", -11.0, 1.15, 0.04)
 
 
 func _play_squash(strength: float) -> void:

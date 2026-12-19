@@ -188,6 +188,7 @@ class Program
         MakeWastes(Path.Combine(outDir, "music_wastes.wav"));
         MakeMines(Path.Combine(outDir, "music_mines.wav"));
         MakeVow(Path.Combine(outDir, "music_vow.wav"));
+        MakeTower(Path.Combine(outDir, "music_tower.wav"));
         MakeBoss(Path.Combine(outDir, "music_boss.wav"));
         MakeBossRage(Path.Combine(outDir, "music_boss_rage.wav"));
         MakeAmbients(outDir);
@@ -227,7 +228,7 @@ class Program
                     s.Note(t0 + e * beat * 0.5, beat * 0.42, note, Wave.Saw, amp, 0.004, 0.03);
                 }
             }
-            else if (style == "menu" || style == "vow")
+            else if (style == "menu" || style == "vow" || style == "tower")
             {
                 s.Note(t0, bar * 0.72, chord.Root - 24, Wave.Sine, 0.18, 0.03, 0.35);
                 s.Note(t0 + bar * 0.5, bar * 0.38, chord.Root - 19, Wave.Sine, 0.09, 0.03, 0.28);
@@ -261,6 +262,17 @@ class Program
                            note, Wave.Sine, 0.055, 0.01, 1.2);
                 }
             }
+            else if (style == "tower")
+            {
+                // Башня Обета: торжественное арпеджио-колокольчик и высокий гонг.
+                int[] seqT = { 0, 2, 1, 2, 0, 2, 1, 2 };
+                for (int e = 0; e < 8; e++)
+                {
+                    int note = tones[seqT[e]] + (e >= 4 ? 24 : 12);
+                    s.Note(t0 + e * beat * 0.5 + 0.01, beat * 0.95, note, Wave.Triangle, 0.05, 0.012, 0.7);
+                }
+                s.Note(t0 + beat * 3.5, beat * 0.9, tones[2] + 24, Wave.Sine, 0.045, 0.02, 0.9);
+            }
             else
             {
                 int[] seq = { 0, 1, 2, 1, 0, 2, 1, 2, 0, 1, 2, 1, 2, 1, 0, 2 };
@@ -285,6 +297,11 @@ class Program
             {
                 s.Note(t0 + beat * 2.5, beat * 0.8, tones[2] + 24, Wave.Square, 0.058, 0.005, 0.12);
                 s.Note(t0 + beat * 3.5, beat * 0.35, tones[1] + 24, Wave.Square, 0.045, 0.005, 0.1);
+            }
+            if (style == "tower" && melodyIndex % 2 == 0)
+            {
+                s.Note(t0 + beat * 2, beat * 1.2, tones[1] + 12, Wave.Sine, 0.07, 0.02, 0.8);
+                s.Note(t0 + beat * 3, beat * 0.5, tones[2] + 24, Wave.Sine, 0.04, 0.01, 0.4);
             }
             if (isBoss)
             {
@@ -317,6 +334,13 @@ class Program
                     s.Kick(t0, 0.22);
                     if (b % 2 == 1) s.Kick(t0 + beat * 2, 0.16);
                     s.Noise(t0 + beat * 3.5, 0.12, 0.055, 1.2, true);
+                    break;
+                case "tower":
+                    s.Kick(t0, 0.26);
+                    s.Kick(t0 + beat * 2, 0.18);
+                    s.Noise(t0 + beat * 3, 0.35, 0.045, 0.9, false);
+                    for (int h = 0; h < 8; h++)
+                        s.Hat(t0 + h * beat * 0.5, h % 2 == 0 ? 0.045 : 0.022);
                     break;
                 case "boss":
                     for (int k = 0; k < 4; k++) s.Kick(t0 + k * beat, k == 0 ? 0.42 : 0.34);
@@ -369,6 +393,13 @@ class Program
         MusicLoop(path, 88, 8, prog, "vow", 3);
     }
 
+    static void MakeTower(string path)
+    {
+        // Башня Обета: 108 BPM, Dm — A — C — G, торжественный колокольный мотив.
+        var prog = new[] { new Chord(50, true), new Chord(45, false), new Chord(48, false), new Chord(43, false) };
+        MusicLoop(path, 108, 8, prog, "tower", 4);
+    }
+
     static void MakeBoss(string path)
     {
         var prog = new[] { new Chord(53, true), new Chord(49, false), new Chord(46, false), new Chord(48, false) };
@@ -386,6 +417,7 @@ class Program
         MakeAmbient(Path.Combine(dir, "amb_wastes.wav"), "wastes");
         MakeAmbient(Path.Combine(dir, "amb_mines.wav"), "mines");
         MakeAmbient(Path.Combine(dir, "amb_vow.wav"), "vow");
+        MakeAmbient(Path.Combine(dir, "amb_tower.wav"), "tower");
     }
 
     static void MakeAmbient(string path, string kind)
@@ -405,11 +437,19 @@ class Program
                 if (i % 16 == 3) s.Note(t0, 1.8, 45, Wave.Sine, 0.045, 0.5, 1.0);
                 if (i % 16 == 11) s.Note(t0, 0.5, 74, Wave.Triangle, 0.02, 0.005, 0.4);
             }
-            else
+            else if (kind == "vow")
             {
                 s.Noise(t0, 0.8, 0.035, 0.5, false);
                 if (i % 8 == 4) s.Note(t0, 2.0, 50, Wave.Sine, 0.04, 0.6, 1.2, 0.0, 0.005);
                 if (i % 8 == 0) s.Note(t0, 1.5, 62, Wave.Triangle, 0.022, 0.5, 1.0);
+            }
+            else
+            {
+                // Башня Обета: гул залов, редкие удары колокола и шорох знамён.
+                if (i % 16 == 0) s.Note(t0, 3.2, 38, Wave.Sine, 0.06, 0.7, 1.6, 0.0, 0.004);
+                if (i % 8 == 2) s.Note(t0, 2.4, 62, Wave.Sine, 0.03, 0.5, 1.4, 0.0, 0.004);
+                if (i % 16 == 6) s.Note(t0, 1.2, 69, Wave.Triangle, 0.022, 0.02, 0.8);
+                if (i % 8 == 5) s.Noise(t0, 0.9, 0.03, 0.45, false);
             }
         }
         s.Finish(0.35, true);

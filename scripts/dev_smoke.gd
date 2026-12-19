@@ -11,8 +11,10 @@ func _ready() -> void:
 	Meta.persist_enabled = false
 	Records.persist_enabled = false
 	Records.reset_memory()
-	Meta.ash = 0
-	Meta.ranks = {}
+	Achievements.persist_enabled = false
+	Achievements.reset_memory()
+	Meta.reset_memory()
+	GameState.set_active_slot(1)
 	GameState.recalc_stats()
 	_test_characters()
 	_test_upgrades()
@@ -25,6 +27,7 @@ func _ready() -> void:
 	_test_persistence()
 	_test_settings_and_controls()
 	await _test_modes_codex_summary()
+	await _test_meta_progression()
 	await _test_new_systems()
 	await _test_polish()
 	await _test_tower_and_minibosses()
@@ -650,7 +653,7 @@ func _test_modes_codex_summary() -> void:
 	add_child(codex)
 	await get_tree().process_frame
 	_check(codex.get_child_count() > 0, "Кодекс строится")
-	for tab in ["characters", "items", "enemies", "bosses", "places", "records"]:
+	for tab in ["characters", "items", "enemies", "bosses", "places", "records", "achievements"]:
 		codex.call("_select_tab", tab)
 		await get_tree().process_frame
 	_check(codex.get_child_count() > 1, "Вкладки кодекса переключаются без ошибок")
@@ -660,7 +663,7 @@ func _test_modes_codex_summary() -> void:
 	var menu: Node = load("res://scenes/main_menu.tscn").instantiate()
 	add_child(menu)
 	await get_tree().process_frame
-	_check(menu.has_method("_on_daily") and menu.has_method("_on_codex"), "В главном меню есть ежедневный забег и кодекс")
+	_check(menu.has_method("_on_daily") and menu.has_method("_on_codex") and menu.has_method("_on_weekly") and menu.has_method("_on_profile") and menu.has_method("_on_slots"), "В главном меню есть ежедневный и недельный режимы, кодекс, профиль и слоты")
 	menu.queue_free()
 	await get_tree().process_frame
 	# Экран итогов забега и рекорды.
@@ -679,6 +682,137 @@ func _test_modes_codex_summary() -> void:
 	_check(not bool(game.hud.get("_summary_open")), "Экран итогов закрывается")
 	game.queue_free()
 	Records.reset_memory()
+	GameState.abandon_run()
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+
+func _test_meta_progression() -> void:
+	print("-- Мета-прогрессия: наследия, слоты, неделя, достижения, профиль --")
+	# --- Еженедельный челлендж ---
+	_check(GameState.iso_week_key({"year": 2026, "month": 1, "day": 1}) == "2026-W01", "ISO-неделя 1 января 2026 — 2026-W01")
+	_check(GameState.iso_week_key({"year": 2025, "month": 12, "day": 29}) == "2026-W01", "29 декабря 2025 относится к 2026-W01")
+	GameState.next_run_mode = "weekly"
+	GameState.start_run(GameState.weekly_character_id())
+	_check(GameState.weekly_run and GameState.run_seed == GameState.weekly_seed() and GameState.weekly_key == GameState.current_weekly_key(), "Челлендж недели стартует с сидом ISO-недели")
+	_check(GameState.character_id == GameState.weekly_character_id() and GameState.ascension == 0, "В челлендже недели фиксированный герой и договор 0")
+	_check(GameState.weekly_rules_text().contains("НЕДЕЛЯ") and GameState.weekly_rules_text().contains("ГЕРОЙ"), "Правила недели показывают неделю, сид и героя")
+	GameState.start_location(0)
+	var base_only := true
+	for rid in GameState.relic_choices:
+		if not DB.RELIC_ORDER.has(rid):
+			base_only = false
+	_check(GameState.relic_choices.size() == 3 and base_only, "В челлендже недели предлагаются 3 базовые реликвии")
+	var loc_scene: Node = load("res://scenes/location_select.tscn").instantiate()
+	add_child(loc_scene)
+	await get_tree().process_frame
+	var pact_label: Label = loc_scene.get("_pact_label")
+	_check(pact_label != null and pact_label.text.contains("ЕЖЕНЕДЕЛЬНЫЙ ЧЕЛЛЕНДЖ") and pact_label.text.contains("ГЕРОЙ"), "Экран пути показывает правила челленджа недели")
+	loc_scene.queue_free()
+	await get_tree().process_frame
+	var wsummary := GameState.build_summary(true)
+	_check(bool(wsummary.get("weekly", false)) and str(wsummary.get("weekly_key", "")) == GameState.weekly_key, "Сводка забега помечает недельный режим")
+	var wrec_flags := Records.submit_run({"gold": 55, "kills": 10, "time": 80.0, "weekly": true, "weekly_key": GameState.weekly_key, "ascension": 0}, true)
+	_check(wrec_flags.size() >= 2 and int(Records.data.get("weekly_wins", 0)) == 1 and int(Records.data.get("weekly_best_gold", 0)) == 55, "Рекорды недели записываются отдельно")
+	Records.reset_memory()
+	GameState.next_run_mode = "normal"
+	GameState.abandon_run()
+
+	# --- Главное меню: наследия, слоты, кнопки ---
+	Meta.ash = 100
+	var menu: Node = load("res://scenes/main_menu.tscn").instantiate()
+	add_child(menu)
+	await get_tree().process_frame
+	var slots_btn: Button = menu.get("_slots_button")
+	_check(slots_btn != null and slots_btn.text == "СЛОТ 1", "Главное меню показывает активный слот сохранения")
+	menu.call("_on_meta")
+	await get_tree().process_frame
+	menu.call("_switch_meta_tab", "unlocks")
+	await get_tree().process_frame
+	var meta_rows: VBoxContainer = menu.get("_meta_rows")
+	_check(meta_rows != null and meta_rows.get_child_count() == Meta.UNLOCKS.size(), "Во вкладке «Наследие пепла» показаны все разблокировки")
+	menu.call("_buy_unlock", "relic_ember")
+	await get_tree().process_frame
+	_check(Meta.has_unlock("relic_ember") and Meta.ash == 40, "Наследие «Тлеющая искра» покупается за 60 пепла")
+	menu.call("_close_meta")
+	menu.call("_on_slots")
+	await get_tree().process_frame
+	var slots_rows: VBoxContainer = menu.get("_slots_rows")
+	var slots_layer: Control = menu.get("_slots_layer")
+	_check(slots_layer != null and bool(slots_layer.visible) and slots_rows != null and slots_rows.get_child_count() == GameState.SAVE_SLOTS, "Окно сохранений показывает три слота")
+	menu.call("_close_slots")
+	_check(not bool(slots_layer.visible), "Окно сохранений закрывается")
+	menu.queue_free()
+	await get_tree().process_frame
+	Meta.active_slot = 2
+	GameState.set_active_slot(1)
+	var menu2: Node = load("res://scenes/main_menu.tscn").instantiate()
+	add_child(menu2)
+	await get_tree().process_frame
+	_check(GameState.active_slot == 2 and (menu2.get("_slots_button") as Button).text == "СЛОТ 2", "При входе в меню выбирается сохранённый активный слот")
+	menu2.queue_free()
+	await get_tree().process_frame
+	Meta.active_slot = 1
+	GameState.set_active_slot(1)
+	Meta.ash = 0
+	Meta.unlocks = {}
+	_check(GameState.slot_path(1) != GameState.slot_path(2) and GameState.slot_path(2) != GameState.slot_path(3), "Три слота сохранений используют разные файлы")
+	GameState.start_run("knight")
+	_check(GameState.relic_pool().has("ember") == false, "Закрытая наследием реликвия не попадает в пул")
+	Meta.ash = 100
+	_check(Meta.buy_unlock("relic_ember") and Meta.ash == 40, "Наследие открывается за пепел")
+	GameState.start_run("knight")
+	var pool := GameState.relic_pool()
+	_check(pool.has("ember") and pool.size() == DB.RELIC_ORDER.size() + 1, "Открытая реликвия добавляется в пул обычных забегов")
+	GameState.abandon_run()
+	Meta.reset_memory()
+	GameState.set_active_slot(1)
+
+	# --- Достижения: награды, профиль, кодекс ---
+	Achievements.reset_memory()
+	Meta.ash = 0
+	for i in 100:
+		Achievements.event_kill(i % 5 == 0)
+	_check(Achievements.is_unlocked("kills_100") and Achievements.is_unlocked("elites_15"), "Убийства и элиты открывают первые достижения")
+	_check(Achievements.unclaimed_count() >= 2 and Meta.ash == 0, "Награды не начисляются автоматически — их нужно забрать")
+	var profile: Node = load("res://scenes/profile.tscn").instantiate()
+	add_child(profile)
+	await get_tree().process_frame
+	_check(profile.get_child_count() > 0, "Экран профиля охотника строится")
+	for tab in ["profile", "achievements", "records"]:
+		profile.call("_select_tab", tab)
+		await get_tree().process_frame
+	_check(profile.get_child_count() > 1, "Вкладки профиля переключаются без ошибок")
+	profile.call("_claim", "kills_100")
+	await get_tree().process_frame
+	_check(Achievements.is_claimed("kills_100") and Meta.ash == 30, "Награда достижения забирается в профиле и приносит пепел")
+	profile.call("_claim_all")
+	await get_tree().process_frame
+	_check(Achievements.unclaimed_count() == 0 and Meta.ash == 65, "Кнопка «Забрать всё» начисляет пепел за все открытые достижения")
+	profile.queue_free()
+	await get_tree().process_frame
+	# Кодекс: вкладка достижений и кнопка получения награды.
+	Achievements.reset_memory()
+	Achievements.event_story()
+	for i in 4:
+		Achievements.event_story()
+	Meta.ash = 0
+	var codex: Node = load("res://scenes/codex.tscn").instantiate()
+	add_child(codex)
+	await get_tree().process_frame
+	codex.call("_select_tab", "achievements")
+	await get_tree().process_frame
+	_check(Achievements.is_unlocked("events_5"), "Пять событий открывают достижение «Странник дорог»")
+	codex.call("_claim_achievement", "events_5")
+	await get_tree().process_frame
+	_check(Achievements.is_claimed("events_5") and Meta.ash == 25, "Награду достижения можно забрать и во вкладке кодекса")
+	codex.queue_free()
+	await get_tree().process_frame
+	Meta.reset_memory()
+	Achievements.reset_memory()
+	Records.reset_memory()
+	GameState.set_active_slot(1)
+	GameState.next_run_mode = "normal"
 	GameState.abandon_run()
 	await get_tree().process_frame
 	await get_tree().process_frame

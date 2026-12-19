@@ -11,7 +11,9 @@ signal message(text: String)
 
 const MAX_ITEMS := 10
 const BASE_SPEED := 230.0
+## Слот 1 использует прежний путь (совместимость со старыми сохранениями).
 const SAVE_PATH := "user://run_save.cfg"
+const SAVE_SLOTS := 3
 const SAVE_VERSION := 1
 
 var character_id := "knight"
@@ -27,14 +29,20 @@ var blessings: Array[String] = []
 var duos: Array[String] = []
 ## Уровень договора сложности (0–5, выбирается на экране локации).
 var ascension := 0
-## Режимы забега: обычный, ежедневный (сид от даты) и бесконечный (циклы локаций).
+## Режимы забега: обычный, ежедневный (сид от даты), еженедельный челлендж и
+## бесконечный (циклы локаций).
 var run_seed := 0
 var daily_run := false
 var daily_date := ""
+## Еженедельный челлендж: фиксированный герой, сид ISO-недели, договор 0, свои рекорды.
+var weekly_run := false
+var weekly_key := ""
 var endless_mode := false
 var endless_cycle := 0
 var endless_depth := 0
-## Следующий режим для start_run ("normal" / "daily"), выставляется из меню.
+## Активный слот сохранения (1–3); путь слота — slot_path(active_slot).
+var active_slot := 1
+## Следующий режим для start_run ("normal" / "daily" / "weekly"), выставляется из меню.
 var next_run_mode := "normal"
 ## Модификаторы текущей локации: погода, контракт, событие и стартовая реликвия.
 var event_id := ""
@@ -85,6 +93,81 @@ func daily_seed() -> int:
 	return int(daily_date_string().replace("-", ""))
 
 
+## ISO-неделя даты в формате "ГГГГ-Www" (неделя начинается с понедельника).
+func iso_week_key(date: Dictionary) -> String:
+	var year := int(date.get("year", 2026))
+	var month := int(date.get("month", 1))
+	var day := int(date.get("day", 1))
+	var unix := int(Time.get_unix_time_from_datetime_dict({"year": year, "month": month, "day": day, "hour": 12, "minute": 0, "second": 0}))
+	var days := int(floor(float(unix) / 86400.0))
+	var dow := posmod(days + 3, 7)
+	var thu_days := days + (3 - dow)
+	var thu_date := Time.get_date_dict_from_unix_time(thu_days * 86400 + 43200)
+	var iso_year := int(thu_date.get("year", year))
+	var jan1 := int(Time.get_unix_time_from_datetime_dict({"year": iso_year, "month": 1, "day": 1, "hour": 12, "minute": 0, "second": 0}))
+	var jan1_days := int(floor(float(jan1) / 86400.0))
+	var jan1_dow := posmod(jan1_days + 3, 7)
+	var first_thu := jan1_days + posmod(3 - jan1_dow, 7)
+	var week := int((thu_days - first_thu) / 7) + 1
+	return "%d-W%02d" % [iso_year, week]
+
+
+func current_weekly_key() -> String:
+	return iso_week_key(Time.get_date_dict_from_system())
+
+
+func weekly_seed() -> int:
+	return int(current_weekly_key().replace("-W", ""))
+
+
+## Фиксированный герой недели (одинаков для всех игроков).
+func weekly_character_id() -> String:
+	return str(DB.CHARACTER_ORDER[posmod(weekly_seed(), DB.CHARACTER_ORDER.size())])
+
+
+## Короткое описание правил еженедельного челленджа для экранов.
+func weekly_rules_text() -> String:
+	var hero: Dictionary = DB.character(weekly_character_id())
+	return "НЕДЕЛЯ %s  ·  СИД %d  ·  ГЕРОЙ: %s  ·  договор 0" % [
+		current_weekly_key(), weekly_seed(), str(hero.get("name", ""))]
+
+
+## Путь файла сохранения для слота 1–3 (слот 1 — прежний user://run_save.cfg).
+func slot_path(slot: int) -> String:
+	var s := clampi(slot, 1, SAVE_SLOTS)
+	if s <= 1:
+		return SAVE_PATH
+	return "user://run_save_%d.cfg" % s
+
+
+func _is_slot_path(path: String) -> bool:
+	for i in range(1, SAVE_SLOTS + 1):
+		if path == slot_path(i):
+			return true
+	return false
+
+
+func run_save_path() -> String:
+	return slot_path(active_slot)
+
+
+func set_active_slot(slot: int) -> int:
+	active_slot = clampi(slot, 1, SAVE_SLOTS)
+	return active_slot
+
+
+## Доступные стартовые реликвии: 6 базовых + открытые наследия (в daily/weekly — только базовые).
+func relic_pool() -> Array[String]:
+	var pool: Array[String] = []
+	for relic_id in DB.RELIC_ORDER:
+		pool.append(str(relic_id))
+	if not daily_run and not weekly_run:
+		for relic_id2 in Meta.unlocked_relic_ids():
+			if not pool.has(relic_id2) and DB.RELICS.has(relic_id2):
+				pool.append(relic_id2)
+	return pool
+
+
 func default_run_stats() -> Dictionary:
 	return {
 		"time": 0.0, "kills": 0.0, "gold": 0.0, "damage_taken": 0.0, "items_bought": 0.0,
@@ -113,6 +196,8 @@ func build_summary(victory: bool) -> Dictionary:
 		"ascension": ascension_level(),
 		"daily": daily_run,
 		"daily_date": daily_date,
+		"weekly": weekly_run,
+		"weekly_key": weekly_key,
 		"endless": endless_mode,
 		"endless_depth": endless_depth,
 		"endless_cycle": endless_cycle,
@@ -145,12 +230,19 @@ func start_run(new_character_id: String) -> void:
 	location_index = 0
 	run_active = true
 	snapshot.clear()
-	# Режим забега: обычный или ежедневный (фиксированный сид от даты).
+	# Режим забега: обычный, ежедневный (сид от даты) или еженедельный челлендж.
 	var mode := next_run_mode
 	next_run_mode = "normal"
 	daily_run = mode == "daily"
 	daily_date = daily_date_string() if daily_run else ""
-	run_seed = daily_seed() if daily_run else 0
+	weekly_run = mode == "weekly"
+	weekly_key = current_weekly_key() if weekly_run else ""
+	if weekly_run:
+		run_seed = weekly_seed()
+	elif daily_run:
+		run_seed = daily_seed()
+	else:
+		run_seed = 0
 	endless_mode = false
 	endless_cycle = 0
 	endless_depth = 0
@@ -164,7 +256,7 @@ func start_run(new_character_id: String) -> void:
 	relic_id = ""
 	location_prepared = false
 	run_stats = default_run_stats()
-	if daily_run:
+	if daily_run or weekly_run:
 		ascension = 0
 	if run_seed != 0:
 		rng.seed = run_seed
@@ -200,7 +292,7 @@ func _roll_location_modifiers() -> void:
 	weather_id = str(DB.WEATHER_ORDER[rng.randi_range(0, DB.WEATHER_ORDER.size() - 1)])
 	contract_id = str(DB.CONTRACT_ORDER[rng.randi_range(0, DB.CONTRACT_ORDER.size() - 1)])
 	event_id = str(DB.EVENT_ORDER[rng.randi_range(0, DB.EVENT_ORDER.size() - 1)])
-	var pool: Array = DB.RELIC_ORDER.duplicate()
+	var pool: Array = relic_pool()
 	relic_choices.clear()
 	for i in 3:
 		if pool.is_empty():
@@ -358,6 +450,8 @@ func save_checkpoint() -> void:
 		"run_seed": run_seed,
 		"daily_run": daily_run,
 		"daily_date": daily_date,
+		"weekly_run": weekly_run,
+		"weekly_key": weekly_key,
 		"endless_mode": endless_mode,
 		"endless_cycle": endless_cycle,
 		"endless_depth": endless_depth,
@@ -405,6 +499,8 @@ func restore_checkpoint() -> void:
 	run_seed = int(snapshot.get("run_seed", 0))
 	daily_run = bool(snapshot.get("daily_run", false))
 	daily_date = str(snapshot.get("daily_date", ""))
+	weekly_run = bool(snapshot.get("weekly_run", false))
+	weekly_key = str(snapshot.get("weekly_key", ""))
 	endless_mode = bool(snapshot.get("endless_mode", false))
 	endless_cycle = int(snapshot.get("endless_cycle", 0))
 	endless_depth = int(snapshot.get("endless_depth", 0))
@@ -444,10 +540,11 @@ func restore_checkpoint() -> void:
 ## СОХРАНЕНИЕ ЗАБЕГА МЕЖДУ ЗАПУСКАМИ
 ## ---------------------------------------------------------------------------
 
-func save_run(path: String = SAVE_PATH) -> bool:
+func save_run(path: String = "") -> bool:
+	var target := path if path != "" else run_save_path()
 	if not run_active:
 		return false
-	if path == SAVE_PATH and not persist_enabled:
+	if _is_slot_path(target) and not persist_enabled:
 		return false
 	var cfg := ConfigFile.new()
 	cfg.set_value("run", "version", SAVE_VERSION)
@@ -462,6 +559,8 @@ func save_run(path: String = SAVE_PATH) -> bool:
 	cfg.set_value("run", "run_seed", run_seed)
 	cfg.set_value("run", "daily_run", daily_run)
 	cfg.set_value("run", "daily_date", daily_date)
+	cfg.set_value("run", "weekly_run", weekly_run)
+	cfg.set_value("run", "weekly_key", weekly_key)
 	cfg.set_value("run", "endless_mode", endless_mode)
 	cfg.set_value("run", "endless_cycle", endless_cycle)
 	cfg.set_value("run", "endless_depth", endless_depth)
@@ -481,16 +580,19 @@ func save_run(path: String = SAVE_PATH) -> bool:
 	cfg.set_value("run", "total_xp", total_xp)
 	cfg.set_value("run", "total_damage", total_damage)
 	cfg.set_value("run", "saved_at", int(Time.get_unix_time_from_system()))
-	var err := cfg.save(path)
+	var err := cfg.save(target)
 	if err != OK:
 		push_warning("Не удалось сохранить забег: %s" % error_string(err))
 		return false
 	return true
 
 
-func load_run(path: String = SAVE_PATH) -> bool:
+func load_run(path: String = "") -> bool:
+	var target := path if path != "" else run_save_path()
+	if _is_slot_path(target) and not persist_enabled:
+		return false
 	var cfg := ConfigFile.new()
-	if cfg.load(path) != OK:
+	if cfg.load(target) != OK:
 		return false
 	if int(cfg.get_value("run", "version", 0)) > SAVE_VERSION:
 		return false
@@ -526,6 +628,8 @@ func load_run(path: String = SAVE_PATH) -> bool:
 	run_seed = maxi(0, int(cfg.get_value("run", "run_seed", 0)))
 	daily_run = bool(cfg.get_value("run", "daily_run", false))
 	daily_date = str(cfg.get_value("run", "daily_date", ""))
+	weekly_run = bool(cfg.get_value("run", "weekly_run", false))
+	weekly_key = str(cfg.get_value("run", "weekly_key", ""))
 	endless_mode = bool(cfg.get_value("run", "endless_mode", false))
 	endless_cycle = maxi(0, int(cfg.get_value("run", "endless_cycle", 0)))
 	endless_depth = maxi(0, int(cfg.get_value("run", "endless_depth", 0)))
@@ -577,10 +681,13 @@ func load_run(path: String = SAVE_PATH) -> bool:
 	return true
 
 
-## Краткая информация о сохранении для главного меню.
-func peek_run(path: String = SAVE_PATH) -> Dictionary:
+## Краткая информация о сохранении для главного меню и экрана слотов.
+func peek_run(path: String = "") -> Dictionary:
+	var target := path if path != "" else run_save_path()
+	if _is_slot_path(target) and not persist_enabled:
+		return {}
 	var cfg := ConfigFile.new()
-	if cfg.load(path) != OK:
+	if cfg.load(target) != OK:
 		return {}
 	var saved_character := str(cfg.get_value("run", "character_id", ""))
 	if not DB.CHARACTERS.has(saved_character):
@@ -591,19 +698,23 @@ func peek_run(path: String = SAVE_PATH) -> Dictionary:
 		"gold": maxi(0, int(cfg.get_value("run", "gold", 0))),
 		"location_index": clampi(int(cfg.get_value("run", "location_index", 0)), 0, DB.LOCATIONS.size() - 1),
 		"saved_at": int(cfg.get_value("run", "saved_at", 0)),
+		"daily_run": bool(cfg.get_value("run", "daily_run", false)),
+		"weekly_run": bool(cfg.get_value("run", "weekly_run", false)),
+		"endless_mode": bool(cfg.get_value("run", "endless_mode", false)),
 	}
 
 
-func has_saved_run(path: String = SAVE_PATH) -> bool:
+func has_saved_run(path: String = "") -> bool:
 	return not peek_run(path).is_empty()
 
 
-func clear_saved_run(path: String = SAVE_PATH) -> void:
-	if path == SAVE_PATH and not persist_enabled:
+func clear_saved_run(path: String = "") -> void:
+	var target := path if path != "" else run_save_path()
+	if _is_slot_path(target) and not persist_enabled:
 		return
-	if not FileAccess.file_exists(path):
+	if not FileAccess.file_exists(target):
 		return
-	var err := DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	var err := DirAccess.remove_absolute(ProjectSettings.globalize_path(target))
 	if err != OK:
 		push_warning("Не удалось удалить сохранение: %s" % error_string(err))
 
@@ -621,6 +732,8 @@ func abandon_run() -> void:
 	run_seed = 0
 	daily_run = false
 	daily_date = ""
+	weekly_run = false
+	weekly_key = ""
 	endless_mode = false
 	endless_cycle = 0
 	endless_depth = 0

@@ -13,13 +13,17 @@ func _ready() -> void:
 	Meta.persist_enabled = false
 	Records.persist_enabled = false
 	Records.reset_memory()
-	Meta.ash = 0
-	Meta.ranks = {}
+	Achievements.persist_enabled = false
+	Achievements.reset_memory()
+	Meta.reset_memory()
+	GameState.set_active_slot(1)
 	DirAccess.make_dir_recursive_absolute(OUT_DIR)
 	await get_tree().process_frame
 	await _capture_scene("res://scenes/main_menu.tscn", "01_main_menu.png", 0.8)
 	await _capture_ui_panels()
 	await _capture_codex()
+	await _capture_profile()
+	await _capture_weekly()
 	_prepare_run()
 	await _capture_scene("res://scenes/character_select.tscn", "02_character_select.png", 0.6)
 	await _capture_scene("res://scenes/location_select.tscn", "03_location_select.png", 0.6)
@@ -60,12 +64,83 @@ func _capture_ui_panels() -> void:
 	var settings_panel: Node = menu.get("_settings_panel")
 	if settings_panel != null:
 		settings_panel.call("close_panel")
+	# Демонстрационные достижения и наследие для экранов мета-прогрессии.
+	_demo_achievements()
 	Meta.ash = 120
 	menu.call("_on_meta")
 	await get_tree().create_timer(0.25).timeout
 	await _shot("14_ash_memory.png")
+	menu.call("_switch_meta_tab", "unlocks")
+	await get_tree().create_timer(0.25).timeout
+	await _shot("42_meta_legacy.png")
 	menu.call("_close_meta")
+	menu.call("_on_slots")
+	await get_tree().create_timer(0.25).timeout
+	await _shot("43_save_slots.png")
+	menu.call("_close_slots")
 	_free_current()
+	await get_tree().process_frame
+
+
+## Демо-прогресс для скриншотов профиля, достижений и наследия (в памяти, без записи на диск).
+func _demo_achievements() -> void:
+	Achievements.reset_memory()
+	for i in 100:
+		Achievements.event_kill(i % 5 == 0)
+	for i in 10:
+		Achievements.event_perfect_dodge()
+	for i in 10:
+		Achievements.event_altar()
+	for i in 5:
+		Achievements.event_story()
+	for i in 5:
+		Achievements.event_contract()
+	Achievements.event_evolution()
+	Achievements.event_evolution()
+	Achievements.event_endless(4)
+	Records.reset_memory()
+	var demo_daily := GameState.daily_date_string()
+	var demo_week := GameState.current_weekly_key()
+	Records.submit_run({"gold": 180, "kills": 60, "time": 195.0, "ascension": 2, "stats": {"items_bought": 0.0}, "daily": false, "weekly": false, "endless": false}, true)
+	Records.submit_run({"gold": 70, "kills": 20, "time": 130.0, "stats": {"items_bought": 1.0}, "daily": true, "daily_date": demo_daily, "weekly": false, "endless": false}, true)
+	Records.submit_run({"gold": 60, "kills": 15, "time": 150.0, "ascension": 0, "stats": {}, "weekly": true, "weekly_key": demo_week, "daily": false, "endless": false}, true)
+	Records.submit_run({"gold": 30, "kills": 10, "time": 100.0, "ascension": 0, "stats": {}, "daily": false, "weekly": false, "endless": false}, false)
+	Achievements.event_run({"character": "knight", "gold": 180, "ascension": 2, "stats": {"items_bought": 0.0}, "daily": false, "weekly": false, "endless": false}, true)
+	Achievements.event_run({"character": "ranger", "gold": 70, "stats": {"items_bought": 1.0}, "daily": true, "daily_date": demo_daily, "endless": false}, true)
+	Achievements.event_run({"character": "ascetic", "gold": 60, "weekly": true, "weekly_key": demo_week, "endless": false, "stats": {}}, true)
+	Achievements.event_run({"character": "scavenger", "gold": 30, "stats": {}, "endless": false}, false)
+	Achievements.claim("events_5")
+	Achievements.claim("daily_win")
+	Meta.unlocks = {"relic_ember": true}
+	Meta.active_slot = 1
+	Meta.ash = 120
+
+
+func _capture_profile() -> void:
+	_free_current()
+	var profile: Node = load("res://scenes/profile.tscn").instantiate()
+	_current = profile
+	get_tree().root.add_child(profile)
+	await get_tree().create_timer(0.5).timeout
+	await _shot("41_profile_hunter.png")
+	profile.call("_select_tab", "achievements")
+	await get_tree().create_timer(0.3).timeout
+	await _shot("41b_profile_achievements.png")
+	profile.call("_select_tab", "records")
+	await get_tree().create_timer(0.3).timeout
+	await _shot("41c_profile_records.png")
+	_free_current()
+	await get_tree().process_frame
+
+
+func _capture_weekly() -> void:
+	_free_current()
+	GameState.next_run_mode = "weekly"
+	GameState.start_run(GameState.weekly_character_id())
+	await _capture_scene("res://scenes/location_select.tscn", "44_weekly_challenge.png", 0.7)
+	_free_current()
+	GameState.next_run_mode = "normal"
+	GameState.abandon_run()
 	await get_tree().process_frame
 
 
@@ -82,6 +157,9 @@ func _capture_codex() -> void:
 	codex.call("_select_tab", "enemies")
 	await get_tree().create_timer(0.3).timeout
 	await _shot("29c_codex_enemies.png")
+	codex.call("_select_tab", "achievements")
+	await get_tree().create_timer(0.3).timeout
+	await _shot("29d_codex_achievements.png")
 	_free_current()
 	await get_tree().process_frame
 

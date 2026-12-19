@@ -36,8 +36,20 @@ const UPGRADES := [
 	},
 ]
 
+## Наследие пепла: открываемые навсегда стартовые реликвии (добавляются в пул обычных забегов).
+const SLOT_COUNT := 3
+const UNLOCKS := [
+	{"id": "relic_ember", "name": "Тлеющая искра", "relic_id": "ember", "cost": 60, "desc": "Новая стартовая реликвия: +25% опыта, +30 радиуса подбора."},
+	{"id": "relic_aegis", "name": "Каменный панцирь", "relic_id": "aegis", "cost": 80, "desc": "Новая стартовая реликвия: +30 макс. HP, +2 брони."},
+	{"id": "relic_fury", "name": "Ярость берсерка", "relic_id": "fury", "cost": 100, "desc": "Новая стартовая реликвия: +18% урона, +12% скорости атаки."},
+	{"id": "relic_fate", "name": "Кости судьбы", "relic_id": "fate", "cost": 90, "desc": "Новая стартовая реликвия: +30% золота, +8% крита."},
+]
+
 var ash := 0
 var ranks := {}
+## Купленные навсегда наследия (id -> true) и выбранный слот сохранения (1–3).
+var unlocks := {}
+var active_slot := 1
 ## Выключается тестами, чтобы не трогать реальный прогресс игрока.
 var persist_enabled := true
 
@@ -87,6 +99,67 @@ func bonuses() -> Dictionary:
 	return out
 
 
+func get_unlock(id: String) -> Dictionary:
+	for entry in UNLOCKS:
+		if str(entry.get("id", "")) == id:
+			return entry
+	return {}
+
+
+func has_unlock(id: String) -> bool:
+	return bool(unlocks.get(id, false))
+
+
+func unlock_cost(id: String) -> int:
+	var entry := get_unlock(id)
+	if entry.is_empty() or has_unlock(id):
+		return -1
+	return int(entry.get("cost", 0))
+
+
+func buy_unlock(id: String) -> bool:
+	var cost := unlock_cost(id)
+	if cost < 0 or ash < cost:
+		return false
+	ash -= cost
+	unlocks[id] = true
+	save_data()
+	changed.emit()
+	return true
+
+
+## Открытые стартовые реликвии из наследия (в порядке DB.RELIC_UNLOCK_ORDER).
+func unlocked_relic_ids() -> Array[String]:
+	var out: Array[String] = []
+	for relic_id in DB.RELIC_UNLOCK_ORDER:
+		if is_relic_unlocked(relic_id):
+			out.append(relic_id)
+	return out
+
+
+func is_relic_unlocked(relic_id: String) -> bool:
+	if not DB.RELIC_UNLOCK_ORDER.has(relic_id):
+		return true
+	for entry in UNLOCKS:
+		if str(entry.get("relic_id", "")) == relic_id:
+			return has_unlock(str(entry.get("id", "")))
+	return false
+
+
+func select_slot(slot: int) -> int:
+	active_slot = clampi(slot, 1, SLOT_COUNT)
+	save_data()
+	changed.emit()
+	return active_slot
+
+
+func reset_memory() -> void:
+	ash = 0
+	ranks = {}
+	unlocks = {}
+	active_slot = 1
+
+
 func earn(amount: int, path: String = CONFIG_PATH) -> void:
 	if amount <= 0:
 		return
@@ -112,6 +185,8 @@ func save_data(path: String = CONFIG_PATH) -> bool:
 	var cfg := ConfigFile.new()
 	cfg.set_value("meta", "ash", ash)
 	cfg.set_value("meta", "ranks", ranks.duplicate(true))
+	cfg.set_value("meta", "unlocks", unlocks.duplicate(true))
+	cfg.set_value("meta", "active_slot", active_slot)
 	var err := cfg.save(path)
 	if err != OK:
 		push_warning("Не удалось сохранить пепел памяти: %s" % error_string(err))
@@ -132,6 +207,16 @@ func load_data(path: String = CONFIG_PATH) -> bool:
 			if get_upgrade(id).is_empty():
 				continue
 			ranks[id] = clampi(int(raw[key]), 0, max_rank(id))
+	unlocks = {}
+	var raw_unlocks: Variant = cfg.get_value("meta", "unlocks", {})
+	if raw_unlocks is Dictionary:
+		for key2 in raw_unlocks.keys():
+			var uid := str(key2)
+			if get_unlock(uid).is_empty():
+				continue
+			if bool(raw_unlocks[key2]):
+				unlocks[uid] = true
+	active_slot = clampi(int(cfg.get_value("meta", "active_slot", 1)), 1, SLOT_COUNT)
 	changed.emit()
 	return true
 

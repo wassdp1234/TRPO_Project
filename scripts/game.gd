@@ -1271,6 +1271,7 @@ func _gatekeeper_alive() -> bool:
 
 func on_perfect_dodge(pos: Vector2) -> void:
 	GameState.note_stat("perfect_dodges", 1.0)
+	_notify_achievements(Achievements.event_perfect_dodge())
 	toast("Идеальный рывок! +30% урона на 3 секунды")
 	spawn_blast(pos, 96.0, Color(1.0, 0.88, 0.45), 0.4)
 	spawn_burst(pos, Color(1.0, 0.88, 0.45), 14, 230.0, 0.8, 0.4, Vector2.ZERO)
@@ -1491,6 +1492,7 @@ func _on_wave_enemy_killed(owner_id: int) -> void:
 
 func _reward_altar(pos: Vector2) -> void:
 	GameState.note_stat("altars", 1.0)
+	_notify_achievements(Achievements.event_altar())
 	toast("Алтарь риска: награда зачищена!")
 	spawn_blast(pos, 150.0, Color(1.0, 0.8, 0.4), 0.55)
 	Audio.sfx("victory", -10.0, 0.9, 0.03)
@@ -1605,6 +1607,7 @@ func _event_choose(poi: Node, options: Array, idx: int) -> void:
 	var pos: Vector2 = poi.global_position
 	var resolved := true
 	GameState.note_stat("events", 1.0)
+	_notify_achievements(Achievements.event_story())
 	match action:
 		"traveler_help":
 			if player == null or not is_instance_valid(player) or float(player.hp) <= 25.0:
@@ -1902,6 +1905,7 @@ func _complete_contract_now() -> void:
 		return
 	if cfg.is_empty():
 		return
+	_notify_achievements(Achievements.event_contract())
 	if hud != null:
 		hud.toast("Контракт выполнен: «%s»! Награда: +%d золота, +%d пепла" % [
 			str(cfg.get("name", "")), int(cfg.get("gold", 0)), int(cfg.get("ash", 0))])
@@ -1926,6 +1930,7 @@ func _check_evolution() -> void:
 	if active and not evolution_was_active and not evolution_announced_here:
 		evolution_announced_here = true
 		GameState.note_stat("evolutions", 1.0)
+		_notify_achievements(Achievements.event_evolution())
 		var evo: Dictionary = DB.evolution(GameState.character_id)
 		var col: Color = evo.get("color", UIKit.ACCENT)
 		if hud != null:
@@ -2188,9 +2193,13 @@ func on_boss_defeated(dead_boss: Node2D) -> void:
 	# Рекорды: финал обычного забега или глубина бесконечной пустоши.
 	last_record_flags = []
 	if GameState.endless_mode:
-		last_record_flags = Records.submit_endless(GameState.endless_depth + 1)
+		var depth := GameState.endless_depth + 1
+		last_record_flags = Records.submit_endless(depth)
+		_notify_achievements(Achievements.event_endless(depth))
 	elif is_last:
-		last_record_flags = Records.submit_run(GameState.build_summary(true), true)
+		var final_summary := GameState.build_summary(true)
+		last_record_flags = Records.submit_run(final_summary, true)
+		_notify_achievements(Achievements.event_run(final_summary, true))
 	await get_tree().create_timer(1.2).timeout
 	if not is_inside_tree():
 		return
@@ -2209,7 +2218,9 @@ func needs_sigils() -> bool:
 func on_enemy_killed(enemy: Node) -> void:
 	kills += 1
 	GameState.total_kills += 1
+	var was_elite := false
 	if enemy != null and is_instance_valid(enemy):
+		was_elite = bool(enemy.get("elite")) or bool(enemy.get("gatekeeper"))
 		if bool(enemy.get("gatekeeper")):
 			GameState.note_stat("gatekeepers", 1.0)
 			var mb_cfg: Variant = enemy.get("config")
@@ -2219,6 +2230,7 @@ func on_enemy_killed(enemy: Node) -> void:
 		var owner_id := int(enemy.get("altar_owner"))
 		if owner_id != 0:
 			_on_wave_enemy_killed(owner_id)
+	_notify_achievements(Achievements.event_kill(was_elite))
 	# «Жажда охоты» (легендарный «Клык хищника»): убийство лечит и ускоряет умение.
 	if GameState.has_legendary("fang2") and player != null and is_instance_valid(player) and player.alive:
 		player.heal(player.max_hp * 0.04)
@@ -2277,7 +2289,9 @@ func player_died() -> void:
 		GameState.fail_contract()
 	Audio.sfx("death", -3.0)
 	Audio.stop_music(1.4)
-	last_record_flags = Records.submit_run(GameState.build_summary(false), false)
+	var dead_summary := GameState.build_summary(false)
+	last_record_flags = Records.submit_run(dead_summary, false)
+	_notify_achievements(Achievements.event_run(dead_summary, false))
 	get_tree().paused = true
 	if hud != null:
 		hud.show_death(location)
@@ -2539,6 +2553,28 @@ func spawn_ghost(texture: Texture2D, pos: Vector2, scale_value: Vector2, modulat
 func toast(text: String) -> void:
 	if hud != null:
 		hud.toast(text)
+
+
+## Оповестить об открытых достижениях (награды пеплом забираются в профиле/кодексе).
+func _notify_achievements(ids: Array) -> void:
+	if ids.is_empty():
+		return
+	var names: Array[String] = []
+	var reward_sum := 0
+	for raw_id in ids:
+		var def: Dictionary = Achievements.get_def(str(raw_id))
+		if def.is_empty():
+			continue
+		names.append("«%s»" % str(def.get("name", "")))
+		reward_sum += int(def.get("reward", 0))
+	if names.is_empty():
+		return
+	Audio.sfx("legendary", -8.0, 1.18, 0.03)
+	if hud != null:
+		if names.size() == 1:
+			hud.toast("Достижение %s! Награда %d пепла ждёт в профиле" % [names[0], reward_sum])
+		else:
+			hud.toast("Достижения: %s! Награды в профиле (+%d пепла)" % [", ".join(names), reward_sum])
 
 
 ## ---------------------------------------------------------------------------

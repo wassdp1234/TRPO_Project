@@ -158,6 +158,8 @@ func setup(game_ref: Node) -> void:
 	var loc_text := str(game.location.get("name", ""))
 	if GameState.daily_run:
 		loc_text += "  ·  ЕЖЕДНЕВНЫЙ ЗАБЕГ"
+	elif GameState.weekly_run:
+		loc_text += "  ·  ЧЕЛЛЕНДЖ НЕДЕЛИ"
 	elif GameState.endless_mode:
 		loc_text += "  ·  БЕСКОНЕЧНОСТЬ · ГЛУБИНА %d" % (GameState.endless_depth + 1)
 	_location_label.text = loc_text
@@ -1604,6 +1606,8 @@ func show_run_summary(summary: Dictionary, record_flags: Array = []) -> void:
 	var mode_text := "ОБЫЧНЫЙ ЗАБЕГ"
 	if bool(summary.get("daily", false)):
 		mode_text = "ЕЖЕДНЕВНЫЙ ЗАБЕГ  ·  %s" % str(summary.get("daily_date", ""))
+	elif bool(summary.get("weekly", false)):
+		mode_text = "ЕЖЕНЕДЕЛЬНЫЙ ЧЕЛЛЕНДЖ  ·  %s" % str(summary.get("weekly_key", ""))
 	elif bool(summary.get("endless", false)):
 		mode_text = "БЕСКОНЕЧНАЯ ПУСТОШЬ  ·  ГЛУБИНА %d  ·  КРУГ %d" % [int(summary.get("endless_depth", 0)) + 1, int(summary.get("endless_cycle", 0))]
 	var result_text := "ПОБЕДА" if bool(summary.get("victory", false)) else "ПОРАЖЕНИЕ"

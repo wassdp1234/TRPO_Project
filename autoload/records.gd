@@ -18,6 +18,7 @@ func default_data() -> Dictionary:
 		"runs": 0, "wins": 0, "best_gold": 0, "best_kills": 0, "fastest_win": 0.0,
 		"highest_ascension_win": -1, "best_endless": 0,
 		"daily_date": "", "daily_best_gold": 0, "daily_fastest": 0.0, "daily_wins": 0,
+		"weekly_key": "", "weekly_best_gold": 0, "weekly_fastest": 0.0, "weekly_wins": 0,
 	}
 
 
@@ -33,9 +34,9 @@ func load_records(path: String = PATH) -> bool:
 		return false
 	var defaults := default_data()
 	for key in defaults.keys():
-		if key == "daily_date":
+		if key in ["daily_date", "weekly_key"]:
 			data[key] = str(cfg.get_value("records", key, ""))
-		elif key in ["fastest_win", "daily_fastest"]:
+		elif key in ["fastest_win", "daily_fastest", "weekly_fastest"]:
 			data[key] = maxf(0.0, float(cfg.get_value("records", key, 0.0)))
 		else:
 			data[key] = int(cfg.get_value("records", key, defaults[key]))
@@ -73,6 +74,7 @@ func submit_run(summary: Dictionary, victory: bool) -> Array[String]:
 	var time_s := float(summary.get("time", 0.0))
 	var asc := int(summary.get("ascension", 0))
 	var daily := bool(summary.get("daily", false))
+	var weekly := bool(summary.get("weekly", false))
 	var is_endless := bool(summary.get("endless", false))
 	data["runs"] = int(data.get("runs", 0)) + 1
 	if gold > int(data.get("best_gold", 0)):
@@ -81,7 +83,7 @@ func submit_run(summary: Dictionary, victory: bool) -> Array[String]:
 	if kills > int(data.get("best_kills", 0)):
 		data["best_kills"] = kills
 		flags.append("Больше всех убийств: %d" % kills)
-	if victory and not daily and not is_endless:
+	if victory and not daily and not weekly and not is_endless:
 		data["wins"] = int(data.get("wins", 0)) + 1
 		if time_s > 0.0 and (float(data.get("fastest_win", 0.0)) <= 0.0 or time_s < float(data.get("fastest_win", 0.0))):
 			data["fastest_win"] = time_s
@@ -104,6 +106,21 @@ func submit_run(summary: Dictionary, victory: bool) -> Array[String]:
 			flags.append("Лучшее время дня: %s" % format_time(time_s))
 		if victory:
 			data["daily_wins"] = int(data.get("daily_wins", 0)) + 1
+	if weekly:
+		var wkey := str(summary.get("weekly_key", ""))
+		if str(data.get("weekly_key", "")) != wkey:
+			data["weekly_key"] = wkey
+			data["weekly_best_gold"] = 0
+			data["weekly_fastest"] = 0.0
+			data["weekly_wins"] = 0
+		if gold > int(data.get("weekly_best_gold", 0)):
+			data["weekly_best_gold"] = gold
+			flags.append("Лучшее золото недели: %d" % gold)
+		if victory and time_s > 0.0 and (float(data.get("weekly_fastest", 0.0)) <= 0.0 or time_s < float(data.get("weekly_fastest", 0.0))):
+			data["weekly_fastest"] = time_s
+			flags.append("Лучшее время недели: %s" % format_time(time_s))
+		if victory:
+			data["weekly_wins"] = int(data.get("weekly_wins", 0)) + 1
 	save_records()
 	return flags
 

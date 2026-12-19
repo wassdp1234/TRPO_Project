@@ -287,7 +287,7 @@ func _make_location_preview(loc: Dictionary, active: bool, height: float = 68.0)
 
 
 func _change_ascension(delta: int) -> void:
-	if GameState.daily_run:
+	if GameState.daily_run or GameState.weekly_run:
 		return
 	Audio.click()
 	GameState.set_ascension(GameState.ascension_level() + delta)
@@ -300,6 +300,10 @@ func _refresh_pact() -> void:
 	if GameState.daily_run:
 		_pact_label.text = "ЕЖЕДНЕВНЫЙ ЗАБЕГ  ·  СИД %d  ·  договор 0  ·  одинаковые враги, лавка и награды для всех" % GameState.run_seed
 		_pact_label.add_theme_color_override("font_color", UIKit.ACCENT_2)
+		return
+	if GameState.weekly_run:
+		_pact_label.text = "ЕЖЕНЕДЕЛЬНЫЙ ЧЕЛЛЕНДЖ  ·  %s  ·  одинаковые враги, лавка и награды для всех" % GameState.weekly_rules_text()
+		_pact_label.add_theme_color_override("font_color", UIKit.GOLD)
 		return
 	var lvl := GameState.ascension_level()
 	var info: Dictionary = DB.ASCENSION_INFO[lvl]

@@ -9,6 +9,7 @@ const TABS := [
 	{"id": "bosses", "name": "Боссы"},
 	{"id": "places", "name": "Места и события"},
 	{"id": "records", "name": "Рекорды"},
+	{"id": "achievements", "name": "Достижения"},
 ]
 
 const ATTACK_NAMES := {
@@ -78,7 +79,7 @@ func _build() -> void:
 	tabs_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_child(tabs_row)
 	for tab in TABS:
-		var btn := UIKit.button(str(tab["name"]), 13, UIKit.MUTED, Vector2(170, 38))
+		var btn := UIKit.button(str(tab["name"]), 12, UIKit.MUTED, Vector2(148, 38))
 		btn.pressed.connect(_select_tab.bind(str(tab["id"])))
 		tabs_row.add_child(btn)
 		_tab_buttons[str(tab["id"])] = btn
@@ -119,6 +120,8 @@ func _select_tab(tab_id: String) -> void:
 			_build_places()
 		"records":
 			_build_records()
+		"achievements":
+			_build_achievements()
 	_scroll.scroll_vertical = 0
 
 
@@ -324,13 +327,18 @@ func _build_places() -> void:
 		cbox.add_child(_text_label(str(ccfg.get("desc", "")), 12, UIKit.MUTED))
 
 	_section_title("СТАРТОВЫЕ РЕЛИКВИИ · ВЫБОР 1 ИЗ 3 ПЕРЕД ЛОКАЦИЕЙ")
-	for relic_id in DB.RELIC_ORDER:
+	for relic_id_v in DB.RELIC_ORDER + DB.RELIC_UNLOCK_ORDER:
+		var relic_id := str(relic_id_v)
 		var rcfg: Dictionary = DB.RELICS[relic_id]
 		var rparts := _row_panel()
 		var rbox := UIKit.vbox(2)
 		rbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		rparts[1].add_child(rbox)
-		rbox.add_child(UIKit.label("%s — %s" % [str(rcfg.get("name", relic_id)), str(rcfg.get("desc", ""))], 13, rcfg.get("color", UIKit.ACCENT)))
+		var unlocked_relic := Meta.is_relic_unlocked(relic_id)
+		var lock_note := ""
+		if DB.RELIC_UNLOCK_ORDER.has(relic_id):
+			lock_note = "  ·  открыто" if unlocked_relic else "  ·  открывается за пепел в «Наследии пепла» (в ежедневных и недельных забегах недоступно)"
+		rbox.add_child(UIKit.label("%s — %s%s" % [str(rcfg.get("name", relic_id)), str(rcfg.get("desc", "")), lock_note], 13, rcfg.get("color", UIKit.ACCENT) if unlocked_relic else UIKit.MUTED))
 	_section_title("МЕСТА ИНТЕРЕСА И МЕХАНИКИ")
 
 	var entries := [
@@ -409,7 +417,81 @@ func _build_records() -> void:
 		val.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		dgrid.add_child(k)
 		dgrid.add_child(val)
-	_content.add_child(_text_label("Рекорды сохраняются в user://records.cfg и не сбрасываются при смерти. Экран итогов текущего забега доступен с экранов победы и поражения.", 12, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+
+	_section_title("ЕЖЕНЕДЕЛЬНЫЙ ЧЕЛЛЕНДЖ")
+	var weekly_fast := float(d.get("weekly_fastest", 0.0))
+	var weekly_key := str(d.get("weekly_key", ""))
+	var weekly_rows := [
+		["Неделя рекорда", (weekly_key if weekly_key != "" else "—")],
+		["Рекорд недели по золоту", str(int(d.get("weekly_best_gold", 0)))],
+		["Лучшее время недели", (Records.format_time(weekly_fast) if weekly_fast > 0.0 else "—")],
+		["Побед в челлендже недели", str(int(d.get("weekly_wins", 0)))],
+	]
+	var wparts := _row_panel()
+	var wgrid := GridContainer.new()
+	wgrid.columns = 4
+	wgrid.add_theme_constant_override("h_separation", 26)
+	wgrid.add_theme_constant_override("v_separation", 8)
+	wgrid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	wparts[1].add_child(wgrid)
+	for row_data in weekly_rows:
+		var wk := UIKit.label(str(row_data[0]), 13, UIKit.MUTED)
+		wk.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var wval := UIKit.label(str(row_data[1]), 14, UIKit.GOLD, HORIZONTAL_ALIGNMENT_RIGHT)
+		wval.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		wgrid.add_child(wk)
+		wgrid.add_child(wval)
+	_content.add_child(_text_label("Сейчас идёт %s. Рекорды сохраняются в user://records.cfg и не сбрасываются при смерти; экран итогов доступен с экранов победы и поражения." % GameState.weekly_rules_text(), 12, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+
+
+func _build_achievements() -> void:
+	_section_title("ДОСТИЖЕНИЯ ОХОТНИКА  ·  ОТКРЫТО %d / %d  ·  НЕЗАБРАННЫХ НАГРАД: %d" % [
+		Achievements.unlocked_count(), Achievements.LIST.size(), Achievements.unclaimed_count()])
+	var head_parts := _row_panel()
+	var head_box := UIKit.vbox(2)
+	head_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head_parts[1].add_child(head_box)
+	head_box.add_child(_text_label("Награды пеплом за достижения можно забрать здесь или в «Профиле охотника». Пепел тратится на вечные улучшения и наследия в «Пепле памяти».", 12, UIKit.MUTED))
+	for def in Achievements.LIST:
+		var id := str(def.get("id", ""))
+		var unlocked_a := Achievements.is_unlocked(id)
+		var claimed_a := Achievements.is_claimed(id)
+		var parts := _row_panel()
+		var row: HBoxContainer = parts[1]
+		var box := UIKit.vbox(2)
+		box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(box)
+		var name_col := UIKit.MUTED
+		if unlocked_a and not claimed_a:
+			name_col = UIKit.GOLD
+		elif unlocked_a and claimed_a:
+			name_col = Color(0.62, 0.92, 0.64)
+		box.add_child(UIKit.label("%s  ·  награда %d пепла" % [str(def.get("name", "")), int(def.get("reward", 0))], 15, name_col))
+		box.add_child(_text_label(str(def.get("desc", "")), 12, UIKit.TEXT if unlocked_a else UIKit.MUTED))
+		var cur := mini(Achievements.get_stat(str(def.get("stat", ""))), int(def.get("target", 1)))
+		box.add_child(UIKit.label(("Выполнено" if unlocked_a else "Прогресс: %d / %d" % [cur, int(def.get("target", 1))]), 11, UIKit.GOLD if unlocked_a else UIKit.MUTED))
+		if unlocked_a and not claimed_a:
+			var btn := UIKit.button("ЗАБРАТЬ +%d" % int(def.get("reward", 0)), 13, UIKit.GOLD, Vector2(150, 36))
+			btn.pressed.connect(_claim_achievement.bind(id))
+			row.add_child(btn)
+		elif unlocked_a and claimed_a:
+			var got := UIKit.button("ПОЛУЧЕНО", 12, Color(0.55, 0.8, 0.58), Vector2(150, 36))
+			got.disabled = true
+			row.add_child(got)
+		else:
+			var wait := UIKit.button("В ПРОЦЕССЕ", 12, UIKit.MUTED, Vector2(150, 36))
+			wait.disabled = true
+			row.add_child(wait)
+	_content.add_child(_text_label("Достижения и статистика профиля хранятся в user://achievements.cfg.", 11, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+
+
+func _claim_achievement(id: String) -> void:
+	var reward := Achievements.claim(id)
+	if reward > 0:
+		Audio.sfx("legendary", -8.0, 1.15, 0.03)
+	_clear(_content)
+	_build_achievements()
+	_scroll.scroll_vertical = 0
 
 
 func _back() -> void:

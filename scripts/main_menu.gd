@@ -10,17 +10,28 @@ var _meta_ash_label: Label
 var _meta_rows: VBoxContainer
 var _meta_button: Button
 var _meta_close_button: Button
+var _meta_tab := "upgrades"
+var _meta_tab_buttons := {}
+var _meta_about_label: Label
 var _confirm_cancel: Button
 var _howto_close: Button
+## Модальное окно слотов сохранений и кнопка текущего слота.
+var _slots_layer: Control
+var _slots_rows: VBoxContainer
+var _slots_active_label: Label
+var _slots_close_button: Button
+var _slots_button: Button
 
 
 func _ready() -> void:
 	Audio.play_music("menu", 1.0)
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	GameState.set_active_slot(Meta.active_slot)
 	_build()
 	_build_howto()
 	_build_confirm()
 	_build_meta()
+	_build_slots()
 	_settings_panel = preload("res://scripts/settings_panel.gd").new()
 	add_child(_settings_panel)
 	_settings_panel.connect("closed", _restore_focus)
@@ -82,15 +93,28 @@ func _build() -> void:
 	if _first_button == null:
 		_first_button = start
 
-	var mode_row := UIKit.hbox(8)
+	var mode_row := UIKit.hbox(6)
 	mode_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	buttons.add_child(mode_row)
-	var daily := UIKit.button("ЕЖЕДНЕВНЫЙ ЗАБЕГ", 13, UIKit.ACCENT_2, Vector2(176, 40))
+	var daily := UIKit.button("ЕЖЕДНЕВНЫЙ ЗАБЕГ", 11, UIKit.ACCENT_2, Vector2(154, 38))
+	daily.tooltip_text = "Ежедневный забег: сид от даты, договор 0, рекорды дня"
 	daily.pressed.connect(_on_daily)
 	mode_row.add_child(daily)
-	var codex := UIKit.button("КОДЕКС", 13, UIKit.MUTED, Vector2(156, 40))
+	var weekly := UIKit.button("ЧЕЛЛЕНДЖ НЕДЕЛИ", 11, UIKit.GOLD, Vector2(154, 38))
+	weekly.tooltip_text = "Еженедельный челлендж: фиксированный герой, сид недели, договор 0"
+	weekly.pressed.connect(_on_weekly)
+	mode_row.add_child(weekly)
+	var codex := UIKit.button("КОДЕКС", 11, UIKit.MUTED, Vector2(106, 38))
 	codex.pressed.connect(_on_codex)
 	mode_row.add_child(codex)
+	var profile := UIKit.button("ПРОФИЛЬ", 11, UIKit.MUTED, Vector2(110, 38))
+	profile.tooltip_text = "Профиль охотника: статистика, достижения, награды"
+	profile.pressed.connect(_on_profile)
+	mode_row.add_child(profile)
+	_slots_button = UIKit.button("СЛОТ %d" % GameState.active_slot, 11, UIKit.MUTED, Vector2(96, 38))
+	_slots_button.tooltip_text = "Слоты сохранений (1–3)"
+	_slots_button.pressed.connect(_on_slots)
+	mode_row.add_child(_slots_button)
 
 	var settings := UIKit.button("НАСТРОЙКИ", 16, UIKit.MUTED, Vector2(340, 44))
 	settings.pressed.connect(_on_settings)
@@ -109,7 +133,7 @@ func _build() -> void:
 	buttons.add_child(quit)
 
 	v.add_child(UIKit.spacer(6))
-	v.add_child(UIKit.label("4 персонажа · 4 локации · 4 босса · сохранение забега", 12, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	v.add_child(UIKit.label("4 персонажа · 4 локации · 4 босса · 3 слота сохранений", 12, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 
 
 func _save_caption(saved: Dictionary) -> String:
@@ -167,9 +191,134 @@ func _on_daily() -> void:
 	get_tree().change_scene_to_file("res://scenes/character_select.tscn")
 
 
+## Еженедельный челлендж: фиксированный герой и сид ISO-недели, договор 0.
+func _on_weekly() -> void:
+	Audio.click()
+	GameState.abandon_run()
+	GameState.next_run_mode = "weekly"
+	GameState.start_run(GameState.weekly_character_id())
+	Audio.play_music("menu", 0.4)
+	get_tree().change_scene_to_file("res://scenes/location_select.tscn")
+
+
 func _on_codex() -> void:
 	Audio.click()
 	get_tree().change_scene_to_file("res://scenes/codex.tscn")
+
+
+func _on_profile() -> void:
+	Audio.click()
+	get_tree().change_scene_to_file("res://scenes/profile.tscn")
+
+
+func _on_slots() -> void:
+	Audio.click()
+	_refresh_slots()
+	_slots_layer.visible = true
+	_slots_layer.modulate.a = 0.0
+	var tw := create_tween()
+	tw.tween_property(_slots_layer, "modulate:a", 1.0, 0.15)
+	if _slots_close_button != null:
+		_slots_close_button.grab_focus()
+
+
+func _close_slots() -> void:
+	Audio.click()
+	_slots_layer.visible = false
+	_restore_focus()
+
+
+func _build_slots() -> void:
+	_slots_layer = Control.new()
+	UIKit.set_full_rect(_slots_layer)
+	_slots_layer.visible = false
+	_slots_layer.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(_slots_layer)
+	_slots_layer.add_child(UIKit.dimmer(0.9))
+	var center := CenterContainer.new()
+	UIKit.set_full_rect(center)
+	_slots_layer.add_child(center)
+	var panel := UIKit.panel(UIKit.PANEL, UIKit.ACCENT_2, 10, 2)
+	panel.custom_minimum_size = Vector2(800, 0)
+	center.add_child(panel)
+	var v := UIKit.vbox(8)
+	panel.add_child(v)
+	v.add_child(UIKit.title("СОХРАНЕНИЯ", 32, UIKit.ACCENT_2))
+	_slots_active_label = UIKit.label("", 14, UIKit.GOLD, HORIZONTAL_ALIGNMENT_CENTER)
+	v.add_child(_slots_active_label)
+	var about := UIKit.label("Три независимых слота забегов. Выберите слот, чтобы продолжить путь или начать новый забег в нём.", 12, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+	about.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(about)
+	_slots_rows = UIKit.vbox(6)
+	v.add_child(_slots_rows)
+	var row := UIKit.hbox(0)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_child(row)
+	_slots_close_button = UIKit.button("ЗАКРЫТЬ", 15, UIKit.ACCENT, Vector2(220, 42))
+	_slots_close_button.pressed.connect(_close_slots)
+	row.add_child(_slots_close_button)
+
+
+func _slot_mode_suffix(saved: Dictionary) -> String:
+	if bool(saved.get("daily_run", false)):
+		return "  ·  ежедневный"
+	if bool(saved.get("weekly_run", false)):
+		return "  ·  челлендж недели"
+	if bool(saved.get("endless_mode", false)):
+		return "  ·  бесконечность"
+	return ""
+
+
+func _refresh_slots() -> void:
+	if _slots_rows == null:
+		return
+	_slots_active_label.text = "АКТИВНЫЙ СЛОТ: %d из %d  ·  выбранный слот используется для «Продолжить путь» и «Новый забег»" % [GameState.active_slot, GameState.SAVE_SLOTS]
+	for child in _slots_rows.get_children():
+		_slots_rows.remove_child(child)
+		child.queue_free()
+	for slot in range(1, GameState.SAVE_SLOTS + 1):
+		var saved: Dictionary = GameState.peek_run(GameState.slot_path(slot))
+		var active := slot == GameState.active_slot
+		var border := UIKit.ACCENT if active else Color(0.27, 0.23, 0.33)
+		var row_panel := UIKit.panel(UIKit.PANEL_2 if active else Color(0.07, 0.06, 0.095, 0.92), border, 6, 2 if active else 1)
+		_slots_rows.add_child(row_panel)
+		var row := UIKit.hbox(10)
+		row_panel.add_child(row)
+		var texts := UIKit.vbox(1)
+		texts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(texts)
+		texts.add_child(UIKit.label("СЛОТ %d%s" % [slot, "  ·  АКТИВЕН" if active else ""], 14, UIKit.ACCENT if active else UIKit.TEXT))
+		var info_text := "Пустой слот — можно начать новый забег"
+		if not saved.is_empty():
+			info_text = "%s%s" % [_save_caption(saved), _slot_mode_suffix(saved)]
+		texts.add_child(UIKit.label(info_text, 12, UIKit.TEXT if not saved.is_empty() else UIKit.MUTED))
+		var select_btn := UIKit.button("АКТИВЕН" if active else "ВЫБРАТЬ", 12, UIKit.MUTED if active else UIKit.ACCENT, Vector2(128, 36))
+		select_btn.disabled = active
+		if not active:
+			select_btn.pressed.connect(_select_slot.bind(slot))
+		row.add_child(select_btn)
+		var delete_btn := UIKit.button("УДАЛИТЬ", 12, UIKit.DANGER if not saved.is_empty() else UIKit.MUTED, Vector2(118, 36))
+		delete_btn.disabled = saved.is_empty()
+		if not saved.is_empty():
+			delete_btn.pressed.connect(_delete_slot.bind(slot))
+		row.add_child(delete_btn)
+
+
+func _select_slot(slot: int) -> void:
+	Audio.click()
+	Meta.select_slot(slot)
+	GameState.set_active_slot(slot)
+	Audio.play_music("menu", 0.4)
+	get_tree().reload_current_scene()
+
+
+func _delete_slot(slot: int) -> void:
+	Audio.click()
+	GameState.clear_saved_run(GameState.slot_path(slot))
+	if slot == GameState.active_slot:
+		get_tree().reload_current_scene()
+	else:
+		_refresh_slots()
 
 
 func _on_continue() -> void:
@@ -207,13 +356,19 @@ func _build_meta() -> void:
 	v.add_child(UIKit.title("ПЕПЕЛ ПАМЯТИ", 34, UIKit.ACCENT_2))
 	_meta_ash_label = UIKit.label("", 18, UIKit.GOLD, HORIZONTAL_ALIGNMENT_CENTER)
 	v.add_child(_meta_ash_label)
-	var about := UIKit.label(
-		"Пепел остаётся после побед над хранителями. Вечные улучшения действуют\n" +
-		"во всех следующих забегах и сохраняются отдельно от текущего забега.",
-		12, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
-	about.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	v.add_child(about)
-	v.add_child(UIKit.spacer(4))
+	_meta_tab_buttons.clear()
+	var tabs_row := UIKit.hbox(8)
+	tabs_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_child(tabs_row)
+	for tab_def in [{"id": "upgrades", "name": "УЛУЧШЕНИЯ"}, {"id": "unlocks", "name": "НАСЛЕДИЯ ПЕПЛА"}]:
+		var tab_btn := UIKit.button(str(tab_def["name"]), 12, UIKit.MUTED, Vector2(220, 36))
+		tab_btn.pressed.connect(_switch_meta_tab.bind(str(tab_def["id"])))
+		tabs_row.add_child(tab_btn)
+		_meta_tab_buttons[str(tab_def["id"])] = tab_btn
+	_meta_about_label = UIKit.label("", 12, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+	_meta_about_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(_meta_about_label)
+	v.add_child(UIKit.spacer(2))
 
 	_meta_rows = UIKit.vbox(6)
 	v.add_child(_meta_rows)
@@ -251,17 +406,61 @@ func _restore_focus() -> void:
 		_first_button.grab_focus()
 
 
+func _switch_meta_tab(tab_id: String) -> void:
+	Audio.click()
+	_meta_tab = tab_id
+	_refresh_meta()
+
+
 func _refresh_meta() -> void:
 	if _meta_ash_label == null:
 		return
 	_meta_ash_label.text = "В КОСТРЕ:  %d пепла" % Meta.ash
 	if _meta_button != null:
 		_meta_button.text = "ПЕПЕЛ ПАМЯТИ · %d" % Meta.ash
+	if _meta_about_label != null:
+		if _meta_tab == "unlocks":
+			_meta_about_label.text = "Наследия открываются навсегда: новые стартовые реликвии добавляются\nв пул обычных и бесконечных забегов (в ежедневных и недельных — только базовые)."
+		else:
+			_meta_about_label.text = "Пепел остаётся после побед над хранителями. Вечные улучшения действуют\nво всех следующих забегах и сохраняются отдельно от текущего забега."
+	for tab_id in _meta_tab_buttons.keys():
+		var tab_btn: Button = _meta_tab_buttons[tab_id]
+		tab_btn.add_theme_color_override("font_color", UIKit.ACCENT if str(tab_id) == _meta_tab else UIKit.MUTED)
 	if _meta_rows == null:
 		return
 	for child in _meta_rows.get_children():
 		_meta_rows.remove_child(child)
 		child.queue_free()
+
+	if _meta_tab == "unlocks":
+		for entry in Meta.UNLOCKS:
+			var uid := str(entry.get("id", ""))
+			var owned := Meta.has_unlock(uid)
+			var cost_u := Meta.unlock_cost(uid)
+			var row_panel_u := UIKit.panel(UIKit.PANEL_2, Color(0.27, 0.23, 0.33), 6)
+			_meta_rows.add_child(row_panel_u)
+			var row_u := UIKit.hbox(12)
+			row_panel_u.add_child(row_u)
+			var texts_u := UIKit.vbox(1)
+			texts_u.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			row_u.add_child(texts_u)
+			texts_u.add_child(UIKit.label("%s  ·  %s" % [str(entry.get("name", "")), ("ОТКРЫТО" if owned else "наследие")], 15, UIKit.GOLD if owned else UIKit.ACCENT_2))
+			var desc_u := UIKit.label(str(entry.get("desc", "")), 12, UIKit.MUTED)
+			desc_u.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			texts_u.add_child(desc_u)
+			texts_u.add_child(UIKit.label("Реликвия: %s — %s" % [str(DB.relic(str(entry.get("relic_id", ""))).get("name", "")), str(DB.relic(str(entry.get("relic_id", ""))).get("desc", ""))], 11, UIKit.GOLD))
+			if owned:
+				var owned_btn := UIKit.button("ОТКРЫТО", 13, UIKit.GOLD, Vector2(150, 38))
+				owned_btn.disabled = true
+				row_u.add_child(owned_btn)
+			else:
+				var affordable_u := Meta.ash >= cost_u
+				var buy_u := UIKit.button("%d пепла" % cost_u, 13, UIKit.ACCENT_2 if affordable_u else UIKit.MUTED, Vector2(150, 38))
+				buy_u.disabled = not affordable_u
+				if affordable_u:
+					buy_u.pressed.connect(_buy_unlock.bind(uid))
+				row_u.add_child(buy_u)
+		return
 
 	for upgrade in Meta.UPGRADES:
 		var id := str(upgrade.get("id", ""))
@@ -302,6 +501,14 @@ func _refresh_meta() -> void:
 func _buy_meta(id: String) -> void:
 	if Meta.buy(id):
 		Audio.sfx("craft", -5.0)
+		_refresh_meta()
+	else:
+		Audio.click()
+
+
+func _buy_unlock(id: String) -> void:
+	if Meta.buy_unlock(id):
+		Audio.sfx("legendary", -8.0, 1.15, 0.03)
 		_refresh_meta()
 	else:
 		Audio.click()
@@ -359,8 +566,8 @@ func _build_howto() -> void:
 		"• Враги: Бегуны делают рывки, Скелеты стреляют веером, Громилы бьют по площади, Бомбисты взрываются, Слизни делятся, Шаманы лечат союзников, Мортирщики бьют минами, Фалангиты прикрываются щитом (обходите с фланга); лидеры отрядов получают элитные модули.\n" +
 		"• Перед вратами каждой локации стоит свой мини-босс: Стражник врат, Мастер шестерён, Палач обетов и Хранитель порога. Врата: Пустошь — дойти, Шахты — убить 28 врагов, Пустошь Обетов — снять 3 Печати, Башня Обета — убить 36 служителей.\n" +
 		"• Боссы используют веер, слэмы, призыв, таран, спиральный обстрел, крестовой залп и «Столбы обета» (финальный Архитектор); на половине HP — вторая фаза и багровая аура.\n\n" +
-		"ЗАБЕГ СОХРАНЯЕТСЯ между локациями. В меню — «Ежедневный забег» (сид от даты), «Кодекс» (предметы, враги, боссы, рекорды) и настройки.\n" +
-		"После финала доступен режим «Бесконечная пустошь»: локации идут по кругу, враги и награды растут. На экранах победы и поражения — «Итоги забега».",
+		"ЗАБЕГ СОХРАНЯЕТСЯ между локациями в одном из трёх слотов (кнопка «СЛОТ N»). В меню — «Ежедневный забег» (сид от даты), «Челлендж недели» (фиксированный герой и сид ISO-недели), «Кодекс» (предметы, враги, боссы, рекорды, достижения), «Профиль» (статистика и награды) и «Пепел памяти» (вечные улучшения и наследия-реликвии).\n" +
+		"Достижения открываются в игре и приносят пепел после получения в профиле или кодексе. После финала доступен режим «Бесконечная пустошь»: локации идут по кругу, враги и награды растут. На экранах победы и поражения — «Итоги забега».",
 		12, UIKit.TEXT)
 	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(text)
@@ -436,7 +643,10 @@ func _cancel_confirm() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if not event.is_action_pressed("pause"):
 		return
-	if _meta_layer.visible:
+	if _slots_layer != null and _slots_layer.visible:
+		_close_slots()
+		get_viewport().set_input_as_handled()
+	elif _meta_layer.visible:
 		_meta_layer.visible = false
 		_restore_focus()
 		get_viewport().set_input_as_handled()

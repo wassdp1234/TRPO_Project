@@ -13,6 +13,8 @@ func _ready() -> void:
 	Meta.persist_enabled = false
 	Records.persist_enabled = false
 	Records.reset_memory()
+	Achievements.persist_enabled = false
+	Achievements.reset_memory()
 	_run_all()
 	print("")
 	if failures == 0:
@@ -45,6 +47,7 @@ func _run_all() -> void:
 	_run("Забег: сохранение и загрузка", test_game_state_save_load_roundtrip)
 	_run("Режимы и рекорды: ежедневный сид, бесконечность, итоги", test_records_and_modes)
 	_run("Глубина билдов: сеты, реликвии, эволюции, погода, контракты, события", test_build_depth_content)
+	_run("Мета-прогрессия: наследия, слоты, неделя, достижения", test_meta_progression_block)
 
 
 ## ---------------------------------------------------------------------------
@@ -63,10 +66,15 @@ func _reset_state() -> void:
 	GameState.persist_enabled = false
 	Meta.persist_enabled = false
 	Records.persist_enabled = false
+	Achievements.persist_enabled = false
 	GameState.next_run_mode = "normal"
+	GameState.set_active_slot(1)
 	GameState.abandon_run()
 	Meta.ash = 0
 	Meta.ranks = {}
+	Meta.unlocks = {}
+	Meta.active_slot = 1
+	Achievements.reset_memory()
 	GameState.recalc_stats()
 
 
@@ -653,3 +661,136 @@ func test_build_depth_content() -> void:
 	_approx(GameState.stat("events"), 2.0, "Статистика событий восстановлена")
 	GameState.clear_saved_run(path)
 	_eq(DB.format_clock(270.0), "4:30", "Формат времени контракта: 4:30")
+
+
+func test_meta_progression_block() -> void:
+	# --- Наследие пепла: разблокировки за пепел ---
+	Meta.reset_memory()
+	GameState.start_run("knight")
+	var base_pool := GameState.relic_pool()
+	_ok(base_pool.size() == DB.RELIC_ORDER.size() and not base_pool.has("ember"), "Стартовый пул реликвий содержит только 6 базовых")
+	_eq(Meta.unlock_cost("relic_ember"), 60, "Наследие «Тлеющая искра» стоит 60 пепла")
+	Meta.ash = 50
+	_ok(not Meta.buy_unlock("relic_ember"), "Наследие не покупается без достатка пепла")
+	_eq(Meta.ash, 50, "Пепел не списан при отказе")
+	Meta.ash = 200
+	_ok(Meta.buy_unlock("relic_ember") and Meta.has_unlock("relic_ember"), "Наследие открывается за пепел")
+	_eq(Meta.ash, 140, "Стоимость наследия списана")
+	_ok(Meta.is_relic_unlocked("ember") and not Meta.is_relic_unlocked("aegis"), "Открытая реликвия доступна, закрытая — нет")
+	_ok(Meta.unlocked_relic_ids().has("ember") and not Meta.unlocked_relic_ids().has("aegis"), "unlocked_relic_ids возвращает только открытые")
+	_eq(Meta.unlock_cost("relic_ember"), -1, "Повторно наследие не покупается")
+	GameState.start_run("knight")
+	_ok(GameState.relic_pool().has("ember") and GameState.relic_pool().size() == DB.RELIC_ORDER.size() + 1, "Открытая реликвия входит в пул обычного забега")
+	GameState.next_run_mode = "daily"
+	GameState.start_run("knight")
+	_ok(not GameState.relic_pool().has("ember") and GameState.relic_pool().size() == DB.RELIC_ORDER.size(), "В ежедневном забеге пул реликвий только базовый")
+	GameState.next_run_mode = "weekly"
+	GameState.start_run(GameState.weekly_character_id())
+	_ok(not GameState.relic_pool().has("ember"), "В еженедельном челлендже пул реликвий только базовый")
+
+	# --- Слоты сохранений ---
+	_ok(GameState.slot_path(1) == GameState.SAVE_PATH and GameState.slot_path(2) != GameState.slot_path(1) and GameState.slot_path(3) != GameState.slot_path(2), "Три слота сохранений имеют разные пути")
+	_eq(GameState.slot_path(99), GameState.slot_path(3), "Номер слота ограничивается тремя")
+	GameState.set_active_slot(2)
+	_eq(GameState.run_save_path(), GameState.slot_path(2), "Активный слот определяет путь сохранения")
+	Meta.active_slot = 1
+	var meta_path := "user://test_meta_unlocks.cfg"
+	Meta.ash = 77
+	Meta.unlocks = {"relic_ember": true}
+	Meta.active_slot = 2
+	_ok(Meta.save_data(meta_path), "Пепел, наследия и слот сохраняются")
+	Meta.reset_memory()
+	_ok(Meta.load_data(meta_path) and Meta.ash == 77 and Meta.has_unlock("relic_ember") and Meta.active_slot == 2, "Наследия и активный слот загружаются")
+	_ok(not Meta.has_unlock("relic_fate"), "Неоткрытые наследия не восстанавливаются")
+	var meta_rt := ConfigFile.new()
+	meta_rt.load(meta_path)
+	meta_rt.set_value("meta", "unlocks", {"relic_ember": true, "ghost_unlock": true})
+	meta_rt.save(meta_path)
+	Meta.load_data(meta_path)
+	_ok(Meta.has_unlock("relic_ember") and not Meta.unlocks.has("ghost_unlock"), "Неизвестные наследия отбрасываются при загрузке")
+	Meta.clear_data(meta_path)
+	_ok(not FileAccess.file_exists(meta_path), "Тестовый файл мета-прогресса удалён")
+
+	# --- Еженедельный челлендж ---
+	_eq(GameState.iso_week_key({"year": 2026, "month": 1, "day": 1}), "2026-W01", "ISO-неделя для 1 января 2026 — W01")
+	_eq(GameState.iso_week_key({"year": 2025, "month": 12, "day": 29}), "2026-W01", "ISO-неделя для 29 декабря 2025 — 2026-W01")
+	_eq(GameState.iso_week_key({"year": 2026, "month": 12, "day": 31}), "2026-W53", "ISO-неделя для 31 декабря 2026 — W53")
+	var wkey := GameState.current_weekly_key()
+	_ok(wkey.length() == 8 and wkey.contains("-W"), "Текущая ISO-неделя имеет формат ГГГГ-Www")
+	_eq(GameState.weekly_seed(), int(wkey.replace("-W", "")), "Сид недели строится из ISO-недели")
+	_ok(DB.CHARACTER_ORDER.has(GameState.weekly_character_id()), "Герой недели выбран из четырёх персонажей")
+	GameState.next_run_mode = "weekly"
+	GameState.start_run(GameState.weekly_character_id())
+	_ok(GameState.weekly_run and GameState.weekly_key == wkey and GameState.run_seed == GameState.weekly_seed(), "Еженедельный челлендж стартует с сидом и ключом недели")
+	_eq(GameState.character_id, GameState.weekly_character_id(), "В еженедельном челлендже фиксированный герой")
+	_eq(GameState.ascension, 0, "В еженедельном челлендже договор 0")
+	_ok(not GameState.daily_run and GameState.next_run_mode == "normal", "Режим weekly не смешивается с daily и сбрасывается после старта")
+	var wsummary := GameState.build_summary(false)
+	_ok(bool(wsummary.get("weekly", false)) and str(wsummary.get("weekly_key", "")) == wkey, "Сводка забега содержит признаки недели")
+	GameState.start_location(0)
+	GameState.select_relic(GameState.relic_choices[0])
+	var weekly_path := "user://test_run_weekly.cfg"
+	_ok(GameState.save_run(weekly_path), "Недельный забег сохраняется")
+	GameState.start_run("knight")
+	_ok(GameState.load_run(weekly_path) and GameState.weekly_run and GameState.weekly_key == wkey, "Недельный забег загружается с флагом недели")
+	GameState.clear_saved_run(weekly_path)
+
+	# --- Рекорды недели ---
+	Records.reset_memory()
+	Records.submit_run({"gold": 75, "kills": 12, "time": 90.0, "ascension": 0, "weekly": true, "weekly_key": "2026-W02"}, true)
+	_eq(int(Records.data.get("weekly_wins", 0)), 1, "Победа в челлендже недели учитывается отдельно")
+	_eq(int(Records.data.get("weekly_best_gold", 0)), 75, "Рекорд недели по золоту записан")
+	_approx(float(Records.data.get("weekly_fastest", 0.0)), 90.0, "Лучшее время недели записано")
+	_eq(int(Records.data.get("wins", 0)), 0, "Победа в челлендже не смешивается с обычными победами")
+	Records.submit_run({"gold": 50, "kills": 5, "time": 60.0, "weekly": true, "weekly_key": "2026-W03"}, true)
+	_eq(int(Records.data.get("weekly_wins", 0)), 1, "Новая неделя сбрасывает рекорды челленджа")
+	_eq(int(Records.data.get("weekly_best_gold", 0)), 50, "Золото новой недели записано отдельно")
+
+	# --- Достижения и награды ---
+	Achievements.reset_memory()
+	Meta.ash = 0
+	_ok(Achievements.LIST.size() >= 12 and Achievements.unlocked_count() == 0, "Список достижений пуст у нового охотника")
+	for i in 100:
+		Achievements.event_kill(i % 5 == 0)
+	_ok(Achievements.is_unlocked("kills_100"), "100 убийств открывают достижение «Пепельный жнец»")
+	_ok(Achievements.is_unlocked("elites_15"), "Элитные убийства открывают «Охоту на элиту» (элит: %d)" % Achievements.get_stat("elites"))
+	_ok(not Achievements.is_unlocked("altars_10"), "Непройденные условия не открывают достижение")
+	_ok(not Achievements.is_claimed("kills_100") and Achievements.unclaimed_count() >= 2, "Награда ждёт получения")
+	var ash_before := Meta.ash
+	_eq(Achievements.claim("kills_100"), 30, "Получение награды возвращает 30 пепла")
+	_eq(Meta.ash, ash_before + 30, "Пепел за достижение начислен")
+	_eq(Achievements.claim("kills_100"), 0, "Повторно награда не выдаётся")
+	Achievements.event_evolution()
+	Achievements.event_evolution()
+	_ok(Achievements.is_unlocked("evolution_any"), "Эволюция приёма открывает «Новую форму»")
+	for i in 10:
+		Achievements.event_perfect_dodge()
+	_ok(Achievements.is_unlocked("perfect_10"), "10 идеальных рывков открывают «Танец с пеплом»")
+	for i in 10:
+		Achievements.event_altar()
+	_ok(Achievements.is_unlocked("altars_10"), "10 алтарей открывают «Жажду риска»")
+	for i in 5:
+		Achievements.event_story()
+	_ok(Achievements.is_unlocked("events_5"), "5 событий открывают «Странника дорог»")
+	for i in 5:
+		Achievements.event_contract()
+	_ok(Achievements.is_unlocked("contracts_5"), "5 контрактов открывают «Исполнителя обетов»")
+	Achievements.event_endless(10)
+	_ok(Achievements.is_unlocked("endless_10"), "10-я глубина открывает «В бесконечность»")
+	Achievements.event_run({"character": "knight", "gold": 320, "ascension": 5, "stats": {"items_bought": 0.0}, "daily": false, "weekly": false, "endless": false}, true)
+	_ok(Achievements.is_unlocked("first_win") and Achievements.is_unlocked("no_shop_win") and Achievements.is_unlocked("ascension_5") and Achievements.is_unlocked("rich_300"), "Победа без покупок на договоре 5 с 300+ золота открывает четыре достижения")
+	_eq(Achievements.get_stat("runs_knight"), 1, "Статистика забегов по герою ведётся")
+	Achievements.event_run({"character": "ranger", "gold": 10, "stats": {"items_bought": 2.0}, "daily": true, "daily_date": "2026-12-19", "endless": false}, true)
+	_ok(Achievements.is_unlocked("daily_win") and not Achievements.is_claimed("daily_win"), "Победа в ежедневном забеге открывает «Героя дня»")
+	Achievements.event_run({"character": "ascetic", "gold": 10, "weekly": true, "weekly_key": "2026-W02", "endless": false, "stats": {}}, true)
+	_ok(Achievements.is_unlocked("weekly_win"), "Победа в челлендже недели открывает «Волю недели»")
+	var ach_path := "user://test_achievements.cfg"
+	_ok(Achievements.save_data(ach_path), "Достижения сохраняются в файл")
+	var unclaimed_before := Achievements.unclaimed_count()
+	Achievements.reset_memory()
+	_ok(Achievements.load_data(ach_path) and Achievements.is_unlocked("kills_100") and Achievements.is_claimed("kills_100") and Achievements.unclaimed_count() == unclaimed_before, "Достижения и статистика загружаются из файла")
+	Meta.ash = 0
+	var claimed_total := Achievements.claim_all()
+	_ok(claimed_total > 0 and Meta.ash == claimed_total and Achievements.unclaimed_count() == 0, "«Забрать всё» начисляет пепел за все открытые достижения")
+	Achievements.clear_data(ach_path)
+	_ok(not FileAccess.file_exists(ach_path), "Тестовый файл достижений удалён")

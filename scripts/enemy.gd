@@ -101,6 +101,7 @@ var hit_squash_t := 0.0
 var hit_squash_strength := 0.0
 
 var sprite: Sprite2D
+var paper := preload("res://scripts/paper_foe.gd").new()
 var collision: CollisionShape2D
 
 
@@ -200,9 +201,10 @@ func setup(cfg: Dictionary, game_ref: Node) -> void:
 	hybrid_cd = hybrid_every * randf_range(0.35, 0.7) if hybrid_every > 0.0 else 0.0
 	burst_cd = burst_every * randf_range(0.45, 0.85) if burst_every > 0.0 else 0.0
 
-	var tex_path := str(config.get("sprite", "res://art/enemy_slime.svg"))
-	if ResourceLoader.exists(tex_path):
-		sprite.texture = load(tex_path)
+	var design := str(config.get("type","slime"))
+	if design=="gatekeeper":
+		design = str(config.get("sprite","")).get_file().get_basename().trim_prefix("miniboss_")
+	paper.build(sprite,design)
 	sprite.scale = Vector2(display_scale, display_scale)
 	if config.has("tint"):
 		sprite.modulate = config["tint"]
@@ -466,6 +468,8 @@ func _clamp_and_visual(dir: Vector2, delta: float = 0.016) -> void:
 		var c3 := c1 + 1.0
 		var ease_back := 1.0 + c3 * pow(pk - 1.0, 3.0) + c1 * pow(pk - 1.0, 2.0)
 		pop_mult = 0.2 + 0.8 * ease_back
+	var prep := maxf(clampf(dash_windup/.34,0,1),clampf(slam_windup/.72,0,1))
+	paper.animate(delta,velocity,sprite.flip_h,anim_t/maxf(.01,anim_total),prep,dash_time>0)
 	sprite.position = off
 	sprite.scale = Vector2(display_scale * sx * pop_mult, display_scale * sy * pop_mult)
 	sprite.rotation = lerpf(sprite.rotation, rot, 0.35)
@@ -682,6 +686,8 @@ func _die() -> void:
 			for i in split_count:
 				var ang := TAU * float(i) / float(split_count) + randf_range(-0.3, 0.3)
 				game.spawn_enemy(split_type, global_position + Vector2.RIGHT.rotated(ang) * 26.0, {"no_split": true})
+	if paper.is_inside_tree():
+		paper.fall(get_parent())
 	queue_free()
 
 

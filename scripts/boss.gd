@@ -39,6 +39,7 @@ var hit_squash_strength := 0.0
 var aura_emit_cd := 0.1
 
 var sprite: Sprite2D
+var paper := preload("res://scripts/paper_foe.gd").new()
 var collision: CollisionShape2D
 
 
@@ -59,9 +60,8 @@ func setup(cfg: Dictionary, game_ref: Node) -> void:
 	radius = float(config.get("radius", 46.0))
 	display_scale = float(config.get("scale", 1.6))
 	color = config.get("color", Color(1, 0.5, 0.2))
-	var tex := str(config.get("sprite", "res://art/boss_colossus.svg"))
-	if ResourceLoader.exists(tex):
-		sprite.texture = load(tex)
+	var design := str(config.get("sprite","boss_colossus.svg")).get_file().get_basename().trim_prefix("boss_")
+	paper.build(sprite,design,true)
 	sprite.scale = Vector2(display_scale * 0.25, display_scale * 0.25)
 	sprite.modulate = config.get("tint", Color.WHITE)
 	var circle := CircleShape2D.new()
@@ -237,6 +237,7 @@ func _update_visual(dir: Vector2) -> void:
 		var hs := sin(hk * PI) * hit_squash_strength * 1.6
 		sx *= 1.0 + hs
 		sy *= 1.0 - hs * 0.75
+	paper.animate(get_physics_process_delta_time(),velocity,sprite.flip_h,cast_anim_t/maxf(.01,cast_anim_total),clampf(dash_windup/.5,0,1),dash_time>0)
 	sprite.position = off
 	sprite.scale = Vector2(display_scale * sx, display_scale * sy)
 	sprite.rotation = lerpf(sprite.rotation, rot, 0.35)
@@ -539,6 +540,8 @@ func _die() -> void:
 			var offset := Vector2.RIGHT.rotated(randf() * TAU) * randf_range(20.0, 90.0)
 			game.spawn_blast(global_position + offset, randf_range(50.0, 130.0), color)
 		game.shake(20.0)
+	if paper.is_inside_tree():
+		paper.fall(get_parent())
 	queue_free()
 
 

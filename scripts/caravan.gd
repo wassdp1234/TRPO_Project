@@ -188,7 +188,7 @@ func take_damage(amount: float, crit: bool = false, _dir: Vector2 = Vector2.ZERO
 		if player != null and is_instance_valid(player):
 			var lifesteal := float(player.stats.get("lifesteal", 0.0))
 			if lifesteal > 0.0:
-				player.heal(lifesteal)
+				player.drain_health(lifesteal)
 	bar.queue_redraw()
 	if hp <= 0.0:
 		_die()

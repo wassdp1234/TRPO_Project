@@ -22,7 +22,7 @@ func _draw() -> void:
 	draw_polyline(arrow, Color(0.08, 0.05, 0.03, 0.9), 2.5, true)
 	draw_set_transform(c, 0.0, Vector2.ONE)
 
-	var font := ThemeDB.fallback_font
+	var font := PaperUI.BODY
 	var text := "%d м" % int(round(distance))
 	var shadow := Color(0, 0, 0, 0.8)
 	draw_string(font, Vector2(-74, -50) + Vector2(1, 1), label, HORIZONTAL_ALIGNMENT_CENTER, 150, 12, shadow)

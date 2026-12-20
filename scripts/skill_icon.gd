@@ -13,7 +13,7 @@ var _t := 0.0
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	custom_minimum_size = Vector2(54, 54)
+	custom_minimum_size = Vector2(44, 44)
 	set_process(true)
 
 
@@ -53,7 +53,7 @@ func _draw() -> void:
 			draw_arc(c, base_r - 1.2, a1, a0 + TAU, 40, Color(color.r, color.g, color.b, 0.92), 3.0, true)
 	_draw_glyph(c, color if skill_ready else color.lerp(Color(0.46, 0.43, 0.52), 0.55), base_r)
 	if not skill_ready:
-		var font := ThemeDB.fallback_font
+		var font := PaperUI.BODY
 		var txt := "%.1f" % maxf(0.0, cd_left)
 		draw_string(font, c + Vector2(-30, 6), txt, HORIZONTAL_ALIGNMENT_CENTER, 60, 16, Color(0, 0, 0, 0.88))
 		draw_string(font, c + Vector2(-30, 4), txt, HORIZONTAL_ALIGNMENT_CENTER, 60, 16, Color(1.0, 1.0, 1.0, 0.96))

@@ -16,10 +16,6 @@ uniform vec4 core_color : source_color = vec4(0.76, 0.65, 0.53, 1.0);
 uniform sampler2D paper_fibers : repeat_enable, filter_linear;
 varying vec4 tint;
 
-float alpha_at(sampler2D source, vec2 uv) {
-	return texture(source, uv).a;
-}
-
 void vertex() {
 	tint = COLOR;
 }
@@ -36,26 +32,26 @@ void fragment() {
 	vec2 d = pixel * cut;
 	float rim = ink.a;
 	if (edge_width > 0.01) {
-		rim = max(rim, alpha_at(TEXTURE, UV + vec2(d.x, 0.0)));
-		rim = max(rim, alpha_at(TEXTURE, UV - vec2(d.x, 0.0)));
-		rim = max(rim, alpha_at(TEXTURE, UV + vec2(0.0, d.y)));
-		rim = max(rim, alpha_at(TEXTURE, UV - vec2(0.0, d.y)));
-		rim = max(rim, alpha_at(TEXTURE, UV + d * 0.707));
-		rim = max(rim, alpha_at(TEXTURE, UV - d * 0.707));
-		rim = max(rim, alpha_at(TEXTURE, UV + d * vec2(0.707, -0.707)));
-		rim = max(rim, alpha_at(TEXTURE, UV + d * vec2(-0.707, 0.707)));
+		rim = max(rim, texture(TEXTURE, UV + vec2(d.x, 0.0)).a);
+		rim = max(rim, texture(TEXTURE, UV - vec2(d.x, 0.0)).a);
+		rim = max(rim, texture(TEXTURE, UV + vec2(0.0, d.y)).a);
+		rim = max(rim, texture(TEXTURE, UV - vec2(0.0, d.y)).a);
+		rim = max(rim, texture(TEXTURE, UV + d * 0.707).a);
+		rim = max(rim, texture(TEXTURE, UV - d * 0.707).a);
+		rim = max(rim, texture(TEXTURE, UV + d * vec2(0.707, -0.707)).a);
+		rim = max(rim, texture(TEXTURE, UV + d * vec2(-0.707, 0.707)).a);
 	}
-	float core = alpha_at(TEXTURE, UV - pixel * vec2(thickness * 0.42, thickness + cut));
+	float core = texture(TEXTURE, UV - pixel * vec2(thickness * 0.42, thickness + cut)).a;
 	vec2 shadow_uv = UV - pixel * vec2(shadow_offset * 0.65, cut + thickness + shadow_offset);
 	vec2 blur = pixel * shadow_softness;
-	float shadow = 0.4 * alpha_at(TEXTURE, shadow_uv);
-	shadow += 0.15 * (alpha_at(TEXTURE, shadow_uv + vec2(blur.x, 0.0))
-		+ alpha_at(TEXTURE, shadow_uv - vec2(blur.x, 0.0))
-		+ alpha_at(TEXTURE, shadow_uv + vec2(0.0, blur.y))
-		+ alpha_at(TEXTURE, shadow_uv - vec2(0.0, blur.y)));
+	float shadow = 0.4 * texture(TEXTURE, shadow_uv).a;
+	shadow += 0.15 * (texture(TEXTURE, shadow_uv + vec2(blur.x, 0.0)).a
+		+ texture(TEXTURE, shadow_uv - vec2(blur.x, 0.0)).a
+		+ texture(TEXTURE, shadow_uv + vec2(0.0, blur.y)).a
+		+ texture(TEXTURE, shadow_uv - vec2(0.0, blur.y)).a);
 	float texture_value = 1.0 + (grain - 0.5) * grain_strength + (fiber - 0.5) * fiber_strength;
 	// Darken the lower edge of the printed surface to suggest raised card.
-	float bevel = max(0.0, ink.a - alpha_at(TEXTURE, UV + pixel * vec2(0.0, 1.5)));
+	float bevel = max(0.0, ink.a - texture(TEXTURE, UV + pixel * vec2(0.0, 1.5)).a);
 	vec3 paint = mix(ink.rgb, vec3(dot(ink.rgb, vec3(0.299, 0.587, 0.114))), matte_strength);
 	paint = mix(paint, vec3(0.70, 0.63, 0.57), matte_strength * 0.15);
 	paint *= texture_value * (1.0 - 0.13 * bevel);

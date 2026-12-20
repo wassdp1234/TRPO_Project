@@ -14,7 +14,11 @@ var color := Color(1, 0.5, 0.2)
 
 var alive := true
 var intro_t := 1.3
-var attack_cd := 2.6
+var attack_cd := 1.45
+# The seal absorbs sustained bursts. Its reserve is shared by all projectiles.
+var seal := preload("res://scripts/guardian_seal.gd").new()
+var attacks_cast := 0
+var opening_delay := 0.0
 var attack_index := 0
 var contact_cd := 0.0
 var flash := 0.0
@@ -73,7 +77,7 @@ func setup(cfg: Dictionary, game_ref: Node) -> void:
 
 
 func is_targetable() -> bool:
-	return alive
+	return alive and intro_t <= 0.0
 
 
 func _attack_list() -> Array:
@@ -84,13 +88,24 @@ func _attack_list() -> Array:
 func _physics_process(delta: float) -> void:
 	if not alive or game == null:
 		return
+	if intro_t <= 0.0 and game.freeze_t <= 0.0:
+		seal.advance(delta)
+		if opening_delay > 0.0:
+			opening_delay = maxf(0.0,opening_delay-delta)
+			if opening_delay <= 0.0:
+				seal.open()
+		if game.hud != null:
+			game.hud.show_seal(seal.window > 0.0, seal.exposed > 0.0, attacks_cast % 2 == 1, opening_delay > 0.0)
 	if marked_t > 0.0:
 		marked_t = maxf(0.0, marked_t - delta)
 	if bleed_t > 0.0:
 		var tick := minf(delta, bleed_t)
 		bleed_t -= delta
-		hp -= bleed_dps * tick
-		GameState.total_damage += bleed_dps * tick
+		var loss := seal.absorb(bleed_dps * tick, max_hp)
+		hp -= loss
+		GameState.total_damage += loss
+		if phase == 1 and hp > 0.0 and hp <= max_hp*.5:
+			_enter_phase_two()
 		if game != null:
 			game.update_boss_hp(maxf(0.0, hp), max_hp)
 		if hp <= 0.0:
@@ -170,6 +185,9 @@ func _do_next_attack() -> void:
 	var attacks := _attack_list()
 	var idx := clampi(attack_index, 0, maxi(0, attacks.size() - 1))
 	_perform_attack(idx)
+	attacks_cast += 1
+	if attacks_cast % 2 == 0:
+		opening_delay = dash_windup + .56 if dash_windup > 0.0 else .38
 	var cycle := float(config.get("cycle", 3.0))
 	var echo: bool = game != null and game.has_method("has_weather") and game.has_weather("keeper_echo")
 	if echo and not echo_skip:
@@ -478,7 +496,7 @@ func _play_squash(strength: float) -> void:
 
 
 func take_damage(amount: float, crit: bool = false, _dir: Vector2 = Vector2.ZERO) -> void:
-	if not alive:
+	if not is_targetable():
 		return
 	var final_amount := amount
 	if marked_t > 0.0:
@@ -486,6 +504,7 @@ func take_damage(amount: float, crit: bool = false, _dir: Vector2 = Vector2.ZERO
 	if GameState.has_legendary("fang"):
 		bleed_dps = maxf(bleed_dps, 6.0)
 		bleed_t = maxf(bleed_t, 3.0)
+	final_amount = seal.absorb(final_amount, max_hp)
 	hp -= final_amount
 	GameState.total_damage += final_amount
 	flash = 0.09
@@ -493,7 +512,8 @@ func take_damage(amount: float, crit: bool = false, _dir: Vector2 = Vector2.ZERO
 	if game != null:
 		var offset := Vector2(randf_range(-22, 22), randf_range(-50, -20))
 		var dcolor := Color(1.0, 0.85, 0.3) if crit else Color(1.0, 0.95, 0.9)
-		game.spawn_damage_number(global_position + offset, "%d" % int(round(final_amount)), dcolor, 26 if crit else 20, crit)
+		var text := "%.1f" % final_amount if final_amount < 1.0 else "%d" % roundi(final_amount)
+		game.spawn_damage_number(global_position + offset, text, dcolor, 26 if crit else 20, crit)
 		game.spawn_burst(global_position + Vector2(randf_range(-18, 18), randf_range(-24, 10)), Color(1.0, 0.82, 0.38) if crit else color, 6 if crit else 4, 190.0, 0.75, 0.32, Vector2(0, 120))
 		game.hitstop(0.03 if crit else 0.012)
 		if crit:
@@ -503,7 +523,7 @@ func take_damage(amount: float, crit: bool = false, _dir: Vector2 = Vector2.ZERO
 		if player != null and is_instance_valid(player):
 			var lifesteal := float(player.stats.get("lifesteal", 0.0))
 			if lifesteal > 0.0:
-				player.heal(lifesteal)
+				player.drain_health(lifesteal)
 		Audio.sfx("hit", -10.0, 0.7, 0.05)
 	if crit and hp > 0.0 and GameState.has_legendary("eye"):
 		marked_t = 4.0
@@ -552,6 +572,10 @@ func _draw() -> void:
 	draw_set_transform(Vector2(0, radius + 8.0), 0.0, Vector2(1.0, 0.34))
 	draw_circle(Vector2.ZERO, radius * 1.5, Color(0, 0, 0, 0.4))
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	if seal.exposed > 0.0:
+		for i in 4:
+			var a := i*PI*.5 + bob_t
+			draw_arc(Vector2.ZERO,radius*1.72,a,a+1.12,18,Color(1,.83,.44,.9),3,true)
 	# Вторая фаза: багровая аура, вращающиеся рунные кольца и огненная корона.
 	if phase == 2:
 		var p2 := 0.5 + 0.5 * sin(bob_t * 3.2)

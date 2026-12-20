@@ -17,10 +17,10 @@ func _build() -> void:
 	root.add_child(viewport)
 	var unblended := Shader.new()
 	unblended.code = preload("res://art/paper_edge.gdshader").code.replace("shader_type canvas_item;", "shader_type canvas_item;\nrender_mode blend_disabled;")
-	var material := preload("res://art/paper_character.tres").duplicate() as ShaderMaterial
+	var material := preload("res://art/paper_hero_layer.tres").duplicate() as ShaderMaterial
 	var detail := preload("res://art/paper_detail.tres").duplicate() as ShaderMaterial
 	# Copy uniforms after replacing the shader so Godot preserves their values.
-	for pair in [[material,preload("res://art/paper_character.tres")],[detail,preload("res://art/paper_detail.tres")]]:
+	for pair in [[material,preload("res://art/paper_hero_layer.tres")],[detail,preload("res://art/paper_detail.tres")]]:
 		pair[0].shader = unblended
 		for property in pair[1].get_property_list():
 			var name := str(property.name)

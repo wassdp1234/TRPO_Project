@@ -21,7 +21,7 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	z_index = 90
 	visible = false
-	add_child(UIKit.dimmer(0.8))
+	PaperUI.backdrop(self)
 	_build()
 	Settings.changed.connect(_refresh_values)
 
@@ -57,34 +57,33 @@ func _build() -> void:
 	var center := CenterContainer.new()
 	UIKit.set_full_rect(center)
 	add_child(center)
-	var panel := UIKit.panel(UIKit.PANEL, UIKit.ACCENT, 12, 2)
+	var panel := PaperUI.frame(42)
 	panel.custom_minimum_size = Vector2(780, 0)
 	center.add_child(panel)
 	var v := UIKit.vbox(9)
 	panel.add_child(v)
-	v.add_child(UIKit.title("НАСТРОЙКИ", 34, UIKit.ACCENT))
-	v.add_child(UIKit.label("Изменения сохраняются автоматически", 12, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	v.add_child(UIKit.title("Настройки", 40, UIKit.GOLD))
+	v.add_child(PaperUI.crest())
 	v.add_child(UIKit.spacer(4))
 
-	var music := _slider_row(v, "МУЗЫКА", Settings.music_volume, Settings.set_music_volume)
+	var music := _slider_row(v, "Музыка", Settings.music_volume, Settings.set_music_volume)
 	_music_slider = music[0]
 	_music_value = music[1]
-	var sfx := _slider_row(v, "ЗВУКИ", Settings.sfx_volume, Settings.set_sfx_volume)
+	var sfx := _slider_row(v, "Звуки", Settings.sfx_volume, Settings.set_sfx_volume)
 	_sfx_slider = sfx[0]
 	_sfx_value = sfx[1]
 
-	_fullscreen_check = _check_row(v, "ПОЛНЫЙ ЭКРАН  ·  F11", Settings.fullscreen, Settings.set_fullscreen)
+	_fullscreen_check = _check_row(v, "Полный экран   ·   F11", Settings.fullscreen, Settings.set_fullscreen)
 	_resolution_option = _resolution_row(v)
-	_resolution_hint = UIKit.label("", 11, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+	_resolution_hint = UIKit.label("", 13, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
 	_resolution_hint.custom_minimum_size = Vector2(0, 16)
 	v.add_child(_resolution_hint)
-	_shake_check = _check_row(v, "ТРЯСКА КАМЕРЫ", Settings.screen_shake, Settings.set_screen_shake)
+	_shake_check = _check_row(v, "Тряска камеры", Settings.screen_shake, Settings.set_screen_shake)
 
 	v.add_child(UIKit.spacer(2))
 	var hint := UIKit.label(
-		"Alt+Enter или F11 — переключить полный экран. " +
-		"В полном экране игра занимает весь монитор, разрешение окна применяется при выходе из него.",
-		11, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+		"Изменения сохраняются автоматически.",
+		14, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(hint)
 	v.add_child(UIKit.spacer(2))
@@ -92,10 +91,10 @@ func _build() -> void:
 	var row := UIKit.hbox(12)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_child(row)
-	var reset := UIKit.button("СБРОСИТЬ", 14, UIKit.MUTED, Vector2(210, 42))
+	var reset := PaperUI.campaign_button("Сбросить", 18, false, 46)
 	reset.pressed.connect(_on_reset)
 	row.add_child(reset)
-	_close_button = UIKit.button("ЗАКРЫТЬ", 15, UIKit.ACCENT, Vector2(240, 42))
+	_close_button = PaperUI.campaign_button("Готово", 18, true, 46)
 	_close_button.pressed.connect(close_panel)
 	row.add_child(_close_button)
 
@@ -103,10 +102,20 @@ func _build() -> void:
 func _slider_row(parent: Control, title: String, value: float, callback: Callable) -> Array:
 	var row := UIKit.hbox(12)
 	parent.add_child(row)
-	var label := UIKit.label(title, 14, UIKit.TEXT)
+	var label := PaperUI.caption(title, 20)
 	label.custom_minimum_size = Vector2(300, 0)
 	row.add_child(label)
 	var slider := HSlider.new()
+	var track := StyleBoxFlat.new()
+	track.bg_color = Color("493345")
+	track.content_margin_top = 4
+	track.content_margin_bottom = 4
+	track.set_corner_radius_all(3)
+	slider.add_theme_stylebox_override("slider", track)
+	var progress := track.duplicate() as StyleBoxFlat
+	progress.bg_color = UIKit.ACCENT
+	slider.add_theme_stylebox_override("grabber_area", progress)
+	slider.add_theme_stylebox_override("grabber_area_highlight", progress)
 	slider.min_value = 0.0
 	slider.max_value = 100.0
 	slider.step = 1.0
@@ -127,10 +136,11 @@ func _slider_row(parent: Control, title: String, value: float, callback: Callabl
 func _check_row(parent: Control, title: String, value: bool, callback: Callable) -> CheckButton:
 	var row := UIKit.hbox(12)
 	parent.add_child(row)
-	var label := UIKit.label(title, 14, UIKit.TEXT)
+	var label := PaperUI.caption(title, 20)
 	label.custom_minimum_size = Vector2(300, 0)
 	row.add_child(label)
 	var check := CheckButton.new()
+	check.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	check.button_pressed = value
 	check.text = "ВКЛ" if value else "ВЫКЛ"
 	check.add_theme_color_override("font_color", UIKit.MUTED)
@@ -152,7 +162,7 @@ func _check_row(parent: Control, title: String, value: bool, callback: Callable)
 func _resolution_row(parent: Control) -> OptionButton:
 	var row := UIKit.hbox(12)
 	parent.add_child(row)
-	var label := UIKit.label("РАЗРЕШЕНИЕ ОКНА", 14, UIKit.TEXT)
+	var label := PaperUI.caption("Размер окна", 20)
 	label.custom_minimum_size = Vector2(300, 0)
 	row.add_child(label)
 	var option := UIKit.option(Vector2(0, 40))

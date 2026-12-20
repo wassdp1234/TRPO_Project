@@ -152,11 +152,24 @@ func _test_attacks() -> void:
 	hero._attack()
 	_check(bool(not behind.alive) or float(behind.hp) < float(behind.max_hp), "Третий удар Стража бьёт по кругу")
 	hero.force_attack = false
+	_check(hero.blade_guard > 0, "Попадание круговой атакой готовит блок")
+	hero.invuln = 0.0
+	var hp_before_block := float(hero.hp)
+	hero.take_damage(10.0)
+	_check(hero.blade_guard == 0 and absf(hp_before_block - hero.hp - 6.0) < .01, "Блок действует на один удар и снижает урон на 40%")
+	hero.drain_health(2.0)
+	hero.drain_health(2.0)
+	_check(absf(hp_before_block - hero.hp - 5.5) < .01, "Ранение и перезарядка ограничивают вампиризм")
+	game.random_item_drops = 0
+	_check(game.claim_random_item() and game.claim_random_item() and game.claim_random_item() and not game.claim_random_item(), "Первая локация даёт до трёх случайных предметов с отрядов")
 	# Умение Стража: «Землетрясение» бьёт по площади вокруг и уходит на перезарядку.
 	var quake_target: Node = game.spawn_enemy("brute", hero.global_position + Vector2(165, 0), {})
 	await get_tree().create_timer(0.05).timeout
 	hero.skill_cd = 0.0
+	var hp_before_quake := float(quake_target.hp)
 	var quake_used: bool = hero._use_skill()
+	var quake_damage := float(hero.stats.damage) * .1 * float(hero.skill.damage)
+	_check(absf(hp_before_quake - quake_target.hp - quake_damage) < .01, "Бонус урона учитывается в умении один раз")
 	_check(quake_used and float(hero.skill_cd) > 0.0, "Умение Стража «Землетрясение» срабатывает и уходит на перезарядку")
 	_check(float(quake_target.hp) < float(quake_target.max_hp) or not bool(quake_target.alive), "«Землетрясение» бьёт врагов вокруг героя")
 	_check(not hero._use_skill(), "Умение нельзя применить во время перезарядки")
@@ -1375,6 +1388,9 @@ func _test_polish() -> void:
 	_check(float(boss.get("dash_windup")) > 0.0 and (boss.get("dash_aim") as Vector2).length() > 0.9, "Рывок Хранителя фиксирует направление и запускает замах")
 	_check(get_tree().get_nodes_in_group("line_telegraphs").size() > lanes_before, "Рывок Хранителя показывает телеграф-дорожку")
 	boss.phase = 1
+	boss.take_damage(boss.max_hp)
+	_check(boss.hp == boss.max_hp, "Появляющийся Хранитель защищён от урона")
+	boss.intro_t = 0.0
 	boss.hp = boss.max_hp * 0.56
 	boss.take_damage(0.12 * boss.max_hp, false, Vector2.RIGHT)
 	_check(int(boss.get("phase")) == 2, "На половине HP Хранитель переходит во вторую фазу")
@@ -1824,7 +1840,14 @@ func _test_location(index: int) -> void:
 		await get_tree().create_timer(0.1).timeout
 		var after_spiral: int = game.projectiles_root.get_child_count()
 		_check(after_spiral >= after_cross + 6, "Спиральный обстрел создаёт кольца снарядов (+%d)" % (after_spiral - after_cross))
-		game.boss.take_damage(99999.0)
+		# Walk through multiple bursts rather than bypassing the seal with one hit.
+		for burst in 16:
+			if game.boss_finished:
+				break
+			game.boss.seal.advance(6.0)
+			game.boss.take_damage(game.boss.max_hp * .1)
+			if burst == 0:
+				_check(game.boss.hp > 0.0, "Печать выдерживает первый залп")
 	else:
 		failures.append("Босс исчез до проверки атак")
 

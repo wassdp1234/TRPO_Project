@@ -25,42 +25,9 @@ func _ready() -> void:
 
 
 func _build() -> void:
-	var background:=TextureRect.new()
-	background.texture=preload("res://art/menu/graveyard.svg")
-	background.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
-	background.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	background.modulate=Color(.31,.32,.40)
-	background.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	UIKit.set_full_rect(background)
-	add_child(background)
-	var margin:=MarginContainer.new()
-	UIKit.set_full_rect(margin)
-	for edge in ["left","right"]:
-		margin.add_theme_constant_override("margin_"+edge,30)
-	margin.add_theme_constant_override("margin_top",14)
-	margin.add_theme_constant_override("margin_bottom",14)
-	add_child(margin)
-	var v:=UIKit.vbox(9)
-	margin.add_child(v)
-
-	var top:=UIKit.hbox(12)
-	v.add_child(top)
-	var back:=PaperUI.campaign_button("← В меню",14,false,36)
-	back.custom_minimum_size.x=142
-	back.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
-	back.pressed.connect(_back)
-	top.add_child(back)
-	var heading:=UIKit.label("ПУТЬ К БАШНЕ",28,PaperUI.PAPER)
-	PaperUI.title(heading)
-	heading.add_theme_constant_override("outline_size",3)
-	heading.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	heading.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-	top.add_child(heading)
-	var char_cfg:=GameState.get_character()
-	var meta:=UIKit.label("%s · ур. %d · золото %d" % [str(char_cfg.get("name","")),GameState.level,GameState.gold],13,Color("d2c2b6"),HORIZONTAL_ALIGNMENT_RIGHT)
-	meta.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
-	top.add_child(meta)
-
+	var hero := GameState.get_character()
+	var status := UIKit.label("%s  ·  Ур. %d\nЗолото  %d" % [hero.name, GameState.level, GameState.gold], 13, UIKit.GOLD)
+	var v := PaperUI.page(self, "Путь к башне", status, PaperUI.menu_button(_back))
 	var row:=UIKit.hbox(10)
 	v.add_child(row)
 	for i in DB.LOCATIONS.size():
@@ -71,23 +38,19 @@ func _build() -> void:
 	var details:=UIKit.hbox(10)
 	details.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	v.add_child(details)
-	var mission:=PaperUI.campaign_panel(Color(.13,.135,.19,.98),Color("b29b8c"),12)
+	var mission:=PaperUI.campaign_panel(Color("302432"),Color("785852"),10)
 	mission.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	mission.size_flags_stretch_ratio=1.0
 	details.add_child(mission)
-	var mission_v:=UIKit.vbox(8)
+	var mission_v:=UIKit.vbox(3)
 	mission.add_child(mission_v)
-	var title:=UIKit.label("ТЕКУЩАЯ ЛОКАЦИЯ",12,Color("d6b890"))
-	PaperUI.label(title)
-	mission_v.add_child(title)
-	var name:=UIKit.label(str(current.get("name","")),22,PaperUI.PAPER)
-	PaperUI.label(name)
+	var name:=PaperUI.caption("Задача", 19)
 	name.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	mission_v.add_child(name)
 	var narrative:=UIKit.label(str(current.get("story","")),15,Color("ddd0c2"))
 	narrative.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	mission_v.add_child(narrative)
-	var goal:=UIKit.label("Цель · %s"%str(current.get("goal_text","")),14,Color("e1bb91"))
+	var goal:=UIKit.label("%s"%str(current.get("goal_text","")),14,UIKit.GOLD)
 	goal.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	mission_v.add_child(goal)
 	var boss_row:=UIKit.hbox(12)
@@ -110,13 +73,12 @@ func _build() -> void:
 	boss_info.add_child(modifier)
 	boss_row.add_child(_guardian_portrait(str(current.get("boss","colossus"))))
 
-	var conditions:=PaperUI.campaign_panel(Color(.13,.135,.19,.98),Color("797986"),12)
+	var conditions:=PaperUI.campaign_panel(Color("302432"),Color("785852"),10)
 	conditions.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	details.add_child(conditions)
-	var conditions_v:=UIKit.vbox(9)
+	var conditions_v:=UIKit.vbox(4)
 	conditions.add_child(conditions_v)
-	var cond_title:=UIKit.label("УСЛОВИЯ ПОХОДА",12,Color("d6b890"))
-	PaperUI.label(cond_title)
+	var cond_title:=PaperUI.caption("Условия похода")
 	conditions_v.add_child(cond_title)
 	var wcfg:=DB.weather(GameState.weather_id)
 	var ccfg:=DB.contract(GameState.contract_id)
@@ -125,7 +87,7 @@ func _build() -> void:
 		cond_parts.append("ПОГОДА  ·  %s\n%s"%[str(wcfg.get("name","")),str(wcfg.get("short",""))])
 	if not ccfg.is_empty():
 		cond_parts.append("КОНТРАКТ  ·  %s\n%s  ·  +%d золота, +%d пепла"%[str(ccfg.get("name","")),str(ccfg.get("short","")),int(ccfg.get("gold",0)),int(ccfg.get("ash",0))])
-	_cond_label=UIKit.label("\n".join(cond_parts),14,Color("e2d4c7"))
+	_cond_label=UIKit.label("\n\n".join(cond_parts),14,Color("e2d4c7"))
 	_cond_label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	conditions_v.add_child(_cond_label)
 	var gap:=Control.new()
@@ -141,6 +103,7 @@ func _build() -> void:
 	minus.custom_minimum_size.x=40
 	minus.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
 	minus.disabled=GameState.daily_run or GameState.weekly_run
+	minus.visible = not minus.disabled
 	_pact_minus=minus
 	minus.pressed.connect(func():_change_ascension(-1))
 	pact_row.add_child(minus)
@@ -153,17 +116,17 @@ func _build() -> void:
 	plus.custom_minimum_size.x=40
 	plus.size_flags_horizontal=Control.SIZE_SHRINK_END
 	plus.disabled=minus.disabled
+	plus.visible = minus.visible
 	_pact_plus=plus
 	plus.pressed.connect(func():_change_ascension(1))
 	pact_row.add_child(plus)
 	_refresh_pact()
 
-	var relic_panel:=PaperUI.campaign_panel(Color(.11,.12,.17,.98),Color("8a7b86"),10)
+	var relic_panel:=PaperUI.campaign_panel(Color("211a26"),Color("624650"),8)
 	v.add_child(relic_panel)
-	var relic_v:=UIKit.vbox(7)
+	var relic_v:=UIKit.vbox(3)
 	relic_panel.add_child(relic_v)
-	var relic_label:=UIKit.label("СТАРТОВАЯ РЕЛИКВИЯ · выбери одну перед входом",13,Color("d6b890"))
-	PaperUI.label(relic_label)
+	var relic_label:=PaperUI.caption("Выберите реликвию", 17)
 	relic_v.add_child(relic_label)
 	_relic_row=UIKit.hbox(8)
 	relic_v.add_child(_relic_row)
@@ -175,7 +138,7 @@ func _build() -> void:
 	footer_info.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 	footer_info.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	footer.add_child(footer_info)
-	var start:=PaperUI.campaign_button("ВОЙТИ  →",20,true,49)
+	var start:=PaperUI.campaign_button("Войти",19,true,44)
 	start.custom_minimum_size.x=280
 	start.size_flags_horizontal=Control.SIZE_SHRINK_END
 	start.tooltip_text=str(current.get("name",""))
@@ -186,7 +149,7 @@ func _build() -> void:
 
 func _guardian_portrait(id:String)->TextureRect:
 	var portrait:=TextureRect.new()
-	portrait.custom_minimum_size=Vector2(116,102)
+	portrait.custom_minimum_size=Vector2(96,78)
 	portrait.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
 	portrait.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	portrait.mouse_filter=Control.MOUSE_FILTER_IGNORE
@@ -226,7 +189,7 @@ func _refresh_relics() -> void:
 		var chosen:=GameState.relic_id==relic_id
 		var name:=str(cfg.get("name",relic_id))
 		var description:=str(cfg.get("desc",""))
-		var btn:=PaperUI.campaign_button(("%s  %s\n%s"%["✓" if chosen else "○",name,description]),14,chosen,65)
+		var btn:=PaperUI.campaign_button(("%s  %s\n%s"%["✓" if chosen else "○",name,description]),15,chosen,57)
 		btn.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
 		btn.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 		btn.tooltip_text="%s — %s"%[name,description]
@@ -241,19 +204,23 @@ func _make_card(index: int) -> Control:
 	var current:=index==GameState.location_index
 	var completed:=not GameState.endless_mode and index<GameState.location_index
 	var locked:=not current and not completed
-	var edge:=Color("d6b58c") if current else (Color("849a8d") if completed else Color("706c7e"))
-	var card:=PaperUI.campaign_panel(Color(.12,.13,.18,.97),edge,8)
+	var edge := UIKit.GOLD if current else (Color("93b7a3") if completed else Color("9c8996"))
+	var card:=PaperUI.campaign_panel(Color("612638") if current else Color("211a26"),edge,5)
 	card.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	card.custom_minimum_size.x=210
-	var content:=UIKit.vbox(5)
+	var content:=UIKit.vbox(2)
 	card.add_child(content)
 	var status:=UIKit.label("%s  ·  %s"%[["I","II","III","IV"][index],"ТЕКУЩАЯ" if current else ("ПРОЙДЕНА" if completed else "ЗАКРЫТА")],12,edge,HORIZONTAL_ALIGNMENT_CENTER)
 	PaperUI.label(status)
 	content.add_child(status)
-	var images: Array[Texture2D]=[preload("res://art/menu/cemetery_card.svg"),preload("res://art/menu/mines.svg"),preload("res://art/menu/wastes.svg"),preload("res://art/menu/tower.svg")]
-	var mini:=TextureRect.new()
-	mini.texture=images[index]
-	mini.custom_minimum_size.y=112
+	var panorama := AtlasTexture.new()
+	panorama.atlas = preload("res://art/menu/route.png")
+	var strip := panorama.atlas.get_height() / 4.0
+	panorama.region = Rect2(0, index * strip + 3, panorama.atlas.get_width(), strip - 6)
+	panorama.filter_clip = true
+	var mini := TextureRect.new()
+	mini.texture = panorama
+	mini.custom_minimum_size.y=72
 	mini.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
 	mini.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	mini.mouse_filter=Control.MOUSE_FILTER_IGNORE
@@ -262,7 +229,7 @@ func _make_card(index: int) -> Control:
 	var title:=UIKit.label(str(loc.get("name","")),16,PaperUI.PAPER if current else Color("c2babb"),HORIZONTAL_ALIGNMENT_CENTER)
 	PaperUI.label(title)
 	title.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	title.custom_minimum_size.y=42
+	title.custom_minimum_size.y=23
 	title.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 	content.add_child(title)
 	return card
@@ -293,7 +260,7 @@ func _refresh_pact() -> void:
 	var lvl := GameState.ascension_level()
 	var info: Dictionary = DB.ASCENSION_INFO[lvl]
 	var prefix := "БЕСКОНЕЧНАЯ ПУСТОШЬ · ГЛУБИНА %d · КРУГ %d  ·  " % [GameState.endless_depth + 1, GameState.endless_cycle] if GameState.endless_mode else ""
-	_pact_label.text = "%sДОГОВОР СЛОЖНОСТИ  %d / %d — %s: %s  ·  пепел ×%.1f" % [
+	_pact_label.text = "%sДоговор  %d / %d — %s: %s  ·  пепел ×%.1f" % [
 		prefix, lvl, DB.ASCENSION_MAX, str(info.get("name", "")), str(info.get("desc", "")),
 		GameState.ascension_reward_mult(),
 	]
@@ -308,3 +275,9 @@ func _start() -> void:
 func _back() -> void:
 	Audio.click()
 	get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("pause") or event.is_action_pressed("ui_cancel"):
+		get_viewport().set_input_as_handled()
+		_back()

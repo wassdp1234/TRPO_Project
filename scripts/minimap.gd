@@ -45,11 +45,9 @@ func _draw() -> void:
 	if w < 20.0 or h < 20.0:
 		return
 	# Фон-панель в стиле HUD.
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0.055, 0.045, 0.078, 0.9), true)
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0.29, 0.25, 0.36, 0.95), false, 1.5)
+	draw_rect(Rect2(Vector2.ZERO, size), Color("19142099"), true)
+	draw_rect(Rect2(Vector2.ZERO, size), Color("926957bf"), false, 1.5)
 	draw_rect(Rect2(Vector2(3, 3), size - Vector2(6, 6)), Color(0.36, 0.31, 0.46, 0.22), false, 1.0)
-	var font := ThemeDB.fallback_font
-	draw_string(font, Vector2(8, 14), "КАРТА МАРШРУТА", HORIZONTAL_ALIGNMENT_LEFT, w - 16, 10, Color(0.86, 0.8, 0.68, 0.82))
 	if game == null or not is_instance_valid(game):
 		return
 	var route_v: Variant = game.get("route")
@@ -70,7 +68,7 @@ func _draw() -> void:
 	min_p -= Vector2(pad_w, pad_w)
 	max_p += Vector2(pad_w, pad_w)
 	world_span = max_p - min_p
-	var area := Rect2(Vector2(8, 20), Vector2(maxf(10.0, w - 16.0), maxf(10.0, h - 28.0)))
+	var area := Rect2(Vector2(8, 8), Vector2(maxf(10.0, w - 16.0), maxf(10.0, h - 16.0)))
 	var sc := minf(area.size.x / maxf(1.0, world_span.x), area.size.y / maxf(1.0, world_span.y))
 	var offs := area.position + (area.size - world_span * sc) * 0.5
 
@@ -79,7 +77,7 @@ func _draw() -> void:
 	for p in route:
 		mapped.append(_to_map(p, min_p, sc, offs))
 	var corridor_world := float(game.get("corridor_half")) * 2.0 * sc
-	var valley_col := Color(0.21, 0.17, 0.29, 0.95)
+	var valley_col := Color("633545")
 	draw_polyline(mapped, valley_col, maxf(5.0, corridor_world), true)
 	draw_polyline(mapped, Color(0.62, 0.48, 0.34, 0.55), 1.6, true)
 	# Пунктир по маршруту (редкие штрихи).

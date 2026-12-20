@@ -29,6 +29,9 @@ var move_input := Vector2.ZERO
 var bob_t := 0.0
 var muzzle_t := 0.0
 var regen_emit := 0.0
+var drain_recovery := 0.0
+var wounded := 0.0
+var blade_guard := 0.0
 ## Счётчики комбо: для Стража — круговая казнь каждый N-й удар,
 ## для Следопыта — усиленный залп каждый N-й выстрел.
 var attack_combo := 0
@@ -54,7 +57,9 @@ var step_phase := 0.0
 var gait := 0.0
 var grave_rise := 0.0
 var turn := 1.0
-var facing_left := false
+var facing_target := 1.0
+var stride_direction := 1.0
+var stride_width := 0.0
 var camera: Camera2D
 
 
@@ -137,9 +142,12 @@ func _physics_process(delta: float) -> void:
 		_check_perfect_dodge()
 		_legendary_dash_burst()
 
+	blade_guard = maxf(0.0, blade_guard - delta)
+	wounded = maxf(0.0, wounded - delta)
+	drain_recovery = maxf(0.0, drain_recovery - delta)
 	var regen := float(stats.get("regen", 0.0))
 	if regen > 0.0 and hp < max_hp:
-		hp = minf(max_hp, hp + regen * delta)
+		hp = minf(max_hp, hp + regen * delta * (.25 if wounded > 0.0 else 1.0))
 		regen_emit = maxf(0.0, regen_emit - delta)
 		if regen_emit <= 0.0:
 			regen_emit = 0.25
@@ -274,7 +282,7 @@ func _fire_bell_ring(count: int, mult: float, force_crit: bool = false, rage_mul
 	var n := maxi(4, count)
 	for i in n:
 		var dir := Vector2.RIGHT.rotated(TAU * float(i) / float(n) + aim_dir.angle())
-		_spawn_shot(cfg, dir, damage, 0, false, force_crit)
+		_spawn_shot(cfg, dir, damage * (2.2 if i == 0 else 1.0), 0, false, force_crit)
 	attack_cd = maxf(0.08, float(cfg.get("cooldown", 0.5)) / maxf(0.2, float(stats.get("attack_speed", 1.0))))
 	muzzle_t = 0.08
 	attack_anim = 0.18
@@ -359,6 +367,8 @@ func _melee_attack() -> void:
 	var base_damage := float(stats.get("damage", 10.0)) * float(cfg.get("damage", 1.0)) * _damage_bonus()
 	base_damage *= 1.0 + float(stats.get("melee_damage_pct", 0.0)) / 100.0
 	if spin:
+		if not targets.is_empty():
+			blade_guard = 1.0
 		base_damage *= float(cfg.get("combo_mult", 1.25))
 	# «Серия» (легендарная перчатка): каждая 4-я атака — гарантированный крит с +35% урона.
 	var rage_crit := false
@@ -417,7 +427,7 @@ func _use_skill() -> bool:
 	skill_cd = skill_cd_max * (0.75 if GameState.has_legendary("charm") else 1.0)
 	attack_anim = 0.18
 	var kind := str(skill.get("kind", "quake"))
-	var eff := float(stats.get("damage", 10.0)) * 0.1 * (1.0 + float(stats.get("damage_pct", 0.0)) / 100.0) * _damage_bonus()
+	var eff := float(stats.get("damage", 10.0)) * 0.1 * _damage_bonus()
 	var color: Color = skill.get("color", Color(1.0, 0.85, 0.5))
 	match kind:
 		"quake":
@@ -521,7 +531,7 @@ func _check_perfect_dodge() -> void:
 	perfect_t = 3.0
 	perfect_flash = 0.6
 	skill_cd = maxf(0.0, skill_cd - 2.0)
-	heal(max_hp * 0.06)
+	heal(max_hp * 0.03)
 	if game != null and game.has_method("on_perfect_dodge"):
 		game.on_perfect_dodge(global_position)
 
@@ -586,8 +596,20 @@ func _update_visual(delta: float) -> void:
 		sx *= .75+.25*rise
 	if gait > .01:
 		var stride := lerpf(52,88,smoothstep(.45,1,gait))
-		step_phase = fposmod(step_phase + lerpf(minf(distance,delta*320),delta*float(stats.get("speed",230.0))*gait,.2)/stride,1.0)
-	rig.pose(step_phase*TAU,gait,attack_anim/.18,clampf(flash*10,0,1),clampf(dash_time/.16,0,1))
+		var direction := -1.0 if move_input.x < -.15 else 1.0
+		stride_direction = lerpf(stride_direction, direction, 1.0 - exp(-delta * 23.0))
+		var travel := lerpf(minf(distance, delta * 320), delta * float(stats.get("speed", 230.0)) * gait, .2)
+		step_phase = fposmod(step_phase + stride_direction * travel / stride, 1.0)
+	var facing := move_input.x
+	if dash_time > 0.0:
+		facing = dash_dir.x
+	elif attack_anim > 0.0 or using_stick or not moving:
+		facing = aim_dir.x
+	if absf(facing) > 0.18:
+		facing_target = signf(facing)
+	turn = lerpf(turn, facing_target, 1.0 - exp(-delta * 16.0))
+	stride_width = lerpf(stride_width, absf(move_input.x), 1.0 - exp(-delta * 15.0))
+	rig.pose(step_phase * TAU, gait, attack_anim / .18, clampf(flash * 10, 0, 1), clampf(dash_time / .16, 0, 1), turn, stride_width)
 	# Анимация атаки: выпад/отдача/замах в зависимости от приёма.
 	if attack_anim > 0.0:
 		var ak := 1.0 - clampf(attack_anim / 0.18, 0.0, 1.0)
@@ -617,14 +639,6 @@ func _update_visual(delta: float) -> void:
 		off -= dash_dir * (6.0 * dk)
 		sx *= 1.0 + 0.14 * dk
 		sy *= 1.0 - 0.10 * dk
-	var facing := dash_dir.x if dash_time > 0 else move_input.x
-	if attack_anim > 0 or not moving:
-		facing = aim_dir.x
-	if absf(facing) > 0.15:
-		facing_left = facing < 0
-	turn = move_toward(turn,-1.0 if facing_left else 1.0,delta*9.5)
-	sprite.flip_h = turn < 0
-	sx *= 0.05 + 0.95 * smoothstep(0.0, 1.0, absf(turn))
 	sprite.position = sprite.position.lerp(off, 1.0-exp(-delta*18.0))
 	sprite.scale = Vector2(sx, sy)
 	sprite.rotation = lerpf(sprite.rotation, target_rot, 1.0-exp(-delta*14.0))
@@ -656,7 +670,10 @@ func _on_stats_changed() -> void:
 func take_damage(amount: float) -> void:
 	if not alive or invuln > 0.0:
 		return
-	var dmg := maxf(1.0, amount - float(stats.get("armor", 0.0)))
+	if blade_guard > 0.0:
+		amount *= .60
+		blade_guard = 0.0
+	var dmg := maxf(maxf(1.0, amount * .35), amount - float(stats.get("armor", 0.0)))
 	# «Щит крови» (легендарный амулет): урон сначала поглощает щит.
 	if shield > 0.0:
 		var absorbed := minf(shield, dmg)
@@ -671,6 +688,7 @@ func take_damage(amount: float) -> void:
 			Audio.sfx("hit", -11.0, 1.3, 0.03)
 			health_changed.emit(hp, max_hp)
 			return
+	wounded = 3.0
 	hp -= dmg
 	GameState.note_stat("damage_taken", dmg)
 	invuln = 0.5
@@ -709,6 +727,13 @@ func take_damage(amount: float) -> void:
 		Audio.sfx("explosion", -11.0, 1.25, 0.03)
 
 
+# Limit simultaneous hits from explosions, piercing shots and area attacks.
+func drain_health(amount: float) -> void:
+	if drain_recovery <= 0.0 and amount > 0.0:
+		drain_recovery = .65
+		heal(minf(amount, 4.0) * (.25 if wounded > 0.0 else .65))
+
+
 func heal(amount: float) -> void:
 	if not alive or amount <= 0.0:
 		return
@@ -745,6 +770,8 @@ func _draw() -> void:
 	if perfect_t > 0.0 or perfect_flash > 0.0:
 		var pulse := 0.5 + 0.5 * sin(bob_t * 4.0)
 		draw_arc(Vector2.ZERO, 34.0 + pulse * 4.0, 0.0, TAU, 32, Color(1.0, 0.85, 0.4, 0.55 + pulse * 0.25), 2.5)
+	if blade_guard > 0.0:
+		draw_arc(Vector2.ZERO, 32, -PI*.5, -PI*.5 + TAU*blade_guard, 40, Color("ffd686"), 2.5, true)
 	if shield > 0.0 and max_hp > 0.0:
 		var sratio := clampf(shield / (max_hp * 0.4), 0.0, 1.0)
 		draw_arc(Vector2.ZERO, 30.0, -PI * 0.5, -PI * 0.5 + TAU * sratio, 32, Color(0.55, 0.78, 1.0, 0.8), 3.0, true)

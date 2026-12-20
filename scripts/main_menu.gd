@@ -15,12 +15,23 @@ var _meta_tab_buttons := {}
 var _meta_about_label: Label
 var _confirm_cancel: Button
 var _howto_close: Button
+var _help_tabs: Array[Button] = []
+var _help_pages: Array[ScrollContainer] = []
 ## Модальное окно слотов сохранений и кнопка текущего слота.
 var _slots_layer: Control
 var _slots_rows: VBoxContainer
-var _slots_active_label: Label
+
 var _slots_close_button: Button
 var _slots_button: Button
+var _navigation: VBoxContainer
+var _trials: VBoxContainer
+var _trials_button: Button
+var _daily_button: Button
+var _pending_action: Callable
+var _confirm_title: Label
+var _confirm_text: Label
+var _confirm_action: Button
+var _last_entry: Button
 
 
 func _ready() -> void:
@@ -29,9 +40,9 @@ func _ready() -> void:
 	GameState.set_active_slot(Meta.active_slot)
 	_build()
 	_build_howto()
-	_build_confirm()
 	_build_meta()
 	_build_slots()
+	_build_confirm()
 	_settings_panel = preload("res://scripts/settings_panel.gd").new()
 	add_child(_settings_panel)
 	_settings_panel.connect("closed", _restore_focus)
@@ -41,8 +52,7 @@ func _ready() -> void:
 
 func _build() -> void:
 	var backdrop := TextureRect.new()
-	backdrop.texture = preload("res://art/menu/graveyard.svg")
-	backdrop.material = preload("res://art/menu/paper_background.tres")
+	backdrop.texture = preload("res://art/menu/chapel.png")
 	backdrop.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	backdrop.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -52,130 +62,122 @@ func _build() -> void:
 	UIKit.set_full_rect(atmosphere)
 	add_child(atmosphere)
 
-	# One persistent navigation panel, with gameplay first and utilities below.
-	var frame := MarginContainer.new()
+	var shade := TextureRect.new()
+	shade.texture = _fade(Color("100f1afc"), [0.0, 0.26, 0.54, 0.76], [0.18, 0.28, 0.0, 0.0])
+	shade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UIKit.set_full_rect(shade)
+	add_child(shade)
+
+	var frame := CenterContainer.new()
 	UIKit.set_full_rect(frame)
-	frame.anchor_right=.43
-	frame.offset_left=34
-	frame.offset_right=-12
-	frame.offset_top=23
-	frame.offset_bottom=-23
+	frame.anchor_right = 0.45
 	add_child(frame)
-	var panel := PaperUI.campaign_panel(Color(0.11,0.105,0.16,0.96),Color("ad9290"),20)
-	frame.add_child(panel)
-	var v := UIKit.vbox(9)
-	panel.add_child(v)
-	var top := UIKit.hbox(10)
-	v.add_child(top)
-	var edition := UIKit.label("ПУТЬ ВАМПИРА",12,Color("d4b68f"))
-	PaperUI.label(edition)
-	edition.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	edition.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
-	top.add_child(edition)
-	_slots_button=PaperUI.campaign_button("СЛОТ %d" % GameState.active_slot,13,false,33)
-	_slots_button.size_flags_horizontal=Control.SIZE_SHRINK_END
-	_slots_button.custom_minimum_size.x=96
-	_slots_button.tooltip_text="Выбрать слот сохранения"
-	_slots_button.pressed.connect(_on_slots)
-	top.add_child(_slots_button)
-
-	var title := UIKit.label("ПЕПЕЛЬНЫЙ\nОБЕТ",44,PaperUI.PAPER)
-	PaperUI.title(title)
-	title.horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT
-	title.add_theme_constant_override("outline_size",3)
-	title.add_theme_constant_override("line_spacing",-3)
-	v.add_child(title)
-	var subtitle := UIKit.label("Кровь помнит. Ночь ждёт.",15,Color("c9b9b1"))
-	PaperUI.label(subtitle)
-	v.add_child(subtitle)
-	v.add_child(UIKit.spacer(8))
+	var column := UIKit.vbox(0)
+	column.custom_minimum_size.x = 436
+	frame.add_child(column)
 	var saved := GameState.peek_run()
+	var logo := UIKit.vbox(-18)
+	column.add_child(logo)
+	var title := UIKit.label("ПЕПЕЛЬНЫЙ", 61, PaperUI.PAPER, HORIZONTAL_ALIGNMENT_CENTER)
+	PaperUI.title(title)
+	logo.add_child(title)
+	var vow := UIKit.label("ОБЕТ", 77, PaperUI.PAPER, HORIZONTAL_ALIGNMENT_CENTER)
+	PaperUI.title(vow)
+	vow.add_theme_color_override("font_color", Color("ffdb9f"))
+	logo.add_child(vow)
+	logo.add_child(PaperUI.crest(54))
+	column.add_child(UIKit.spacer(8))
+
+	_navigation = UIKit.vbox(2)
+	column.add_child(_navigation)
 	if not saved.is_empty():
-		var continue_button:=PaperUI.campaign_button("ПРОДОЛЖИТЬ ПУТЬ  →",20,true,53)
-		continue_button.pressed.connect(_on_continue)
-		v.add_child(continue_button)
-		_first_button=continue_button
-		var info:=UIKit.label(_save_caption(saved),12,Color("bfb4ab"))
-		info.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-		v.add_child(info)
-	var start:=PaperUI.campaign_button("ИГРАТЬ  →" if saved.is_empty() else "НОВАЯ ИГРА",20 if saved.is_empty() else 16,saved.is_empty(),53 if saved.is_empty() else 39)
-	start.pressed.connect(_on_start)
-	v.add_child(start)
-	if _first_button==null:
-		_first_button=start
+		_first_button = _entry(_navigation, "Продолжить", _on_continue)
+		var info := UIKit.label(_save_caption(saved), 13, UIKit.ACCENT, HORIZONTAL_ALIGNMENT_CENTER)
+		info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_navigation.add_child(info)
+	var start := _entry(_navigation, "Начать игру" if saved.is_empty() else "Новая игра", _on_start)
+	if saved.is_empty():
+		_first_button = start
+	_trials_button = _entry(_navigation, "Испытания", _toggle_trials)
+	_meta_button = _entry(_navigation, "Пепел памяти · %d" % Meta.ash, _on_meta)
+	_entry(_navigation, "Профиль", _on_profile)
+	_entry(_navigation, "Кодекс", _on_codex)
+	_entry(_navigation, "Как играть", _on_howto)
+	_entry(_navigation, "Настройки", _on_settings)
+	_entry(_navigation, "Выйти", get_tree().quit)
+	column.add_child(UIKit.spacer(18))
+	_slots_button = _entry(column, "СЛОТ %d" % GameState.active_slot, _on_slots, 16)
+	_slots_button.tooltip_text = "Выбрать слот сохранения"
 
-	v.add_child(UIKit.spacer(5))
-	var modes:=UIKit.label("РЕЖИМЫ",12,Color("c7ab8b"))
-	PaperUI.label(modes)
-	v.add_child(modes)
-	var mode_row:=UIKit.hbox(8)
-	v.add_child(mode_row)
-	var daily:=PaperUI.campaign_button("Ежедневный забег",15,false,43)
-	daily.tooltip_text="Общий сид дня, отдельные рекорды"
-	daily.pressed.connect(_on_daily)
-	mode_row.add_child(daily)
-	var weekly:=PaperUI.campaign_button("Челлендж недели",15,false,43)
-	weekly.tooltip_text="Фиксированный герой и общий сид недели"
-	weekly.pressed.connect(_on_weekly)
-	mode_row.add_child(weekly)
-	v.add_child(UIKit.spacer(4))
-	var options:=UIKit.label("ПОДГОТОВКА И СПРАВКА",12,Color("c7ab8b"))
-	PaperUI.label(options)
-	v.add_child(options)
-	var grid:=GridContainer.new()
-	grid.columns=2
-	grid.add_theme_constant_override("h_separation",8)
-	grid.add_theme_constant_override("v_separation",7)
-	v.add_child(grid)
-	var profile:=PaperUI.campaign_button("Профиль",15,false,42)
-	profile.pressed.connect(_on_profile)
-	grid.add_child(profile)
-	var codex:=PaperUI.campaign_button("Кодекс",15,false,42)
-	codex.pressed.connect(_on_codex)
-	grid.add_child(codex)
-	_meta_button=PaperUI.campaign_button("Пепел памяти · %d" % Meta.ash,14,false,42)
-	_meta_button.pressed.connect(_on_meta)
-	grid.add_child(_meta_button)
-	var howto:=PaperUI.campaign_button("Как играть",15,false,42)
-	howto.pressed.connect(_on_howto)
-	grid.add_child(howto)
-	var flexible:=Control.new()
-	flexible.size_flags_vertical=Control.SIZE_EXPAND_FILL
-	v.add_child(flexible)
-	var separator:=ColorRect.new()
-	separator.color=Color("645b6d")
-	separator.custom_minimum_size.y=1
-	v.add_child(separator)
-	var footer:=UIKit.hbox(8)
-	v.add_child(footer)
-	var settings:=PaperUI.campaign_button("Настройки",15,false,42)
-	settings.pressed.connect(_on_settings)
-	footer.add_child(settings)
-	var exit:=PaperUI.campaign_button("Выйти",15,false,42)
-	exit.pressed.connect(func():get_tree().quit())
-	footer.add_child(exit)
+	_trials = UIKit.vbox(8)
+	_trials.visible = false
+	_trials.custom_minimum_size.y = _navigation.get_combined_minimum_size().y + _slots_button.get_combined_minimum_size().y
+	_trials.alignment = BoxContainer.ALIGNMENT_CENTER
+	column.add_child(_trials)
+	_trials.add_child(UIKit.label("ИСПЫТАНИЯ", 15, UIKit.ACCENT, HORIZONTAL_ALIGNMENT_CENTER))
+	_daily_button = _entry(_trials, "Ежедневный забег", _on_daily)
+	_trials.add_child(UIKit.label("Один маршрут для всех игроков на сегодня", 14, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	_trials.add_child(UIKit.spacer(12))
+	_entry(_trials, "Испытание недели", _on_weekly)
+	_trials.add_child(UIKit.label("Общий герой и маршрут на всю неделю", 14, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	_trials.add_child(UIKit.spacer(18))
+	_entry(_trials, "Назад", _toggle_trials)
 
-	# Descriptive caption belongs to the illustration, outside navigation.
-	var caption_frame:=MarginContainer.new()
-	caption_frame.anchor_left=.46
-	caption_frame.anchor_right=1
-	caption_frame.anchor_top=1
-	caption_frame.anchor_bottom=1
-	caption_frame.offset_left=25
-	caption_frame.offset_right=-32
-	caption_frame.offset_top=-100
-	caption_frame.offset_bottom=-23
-	caption_frame.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	add_child(caption_frame)
-	var caption:=PaperUI.campaign_panel(Color(0.10,0.11,0.16,.85),Color("a69790"),10)
-	caption.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	caption_frame.add_child(caption)
-	var text:=UIKit.vbox(4)
-	caption.add_child(text)
-	var place:=UIKit.label("КЛАДБИЩЕ ТИХОЙ НОЧИ",21,PaperUI.PAPER,HORIZONTAL_ALIGNMENT_CENTER)
-	PaperUI.label(place)
-	text.add_child(place)
-	text.add_child(UIKit.label("Первая локация · пробуждение вампира",12,Color("c0b4a9"),HORIZONTAL_ALIGNMENT_CENTER))
+
+func _toggle_trials() -> void:
+	Audio.click()
+	_trials.visible = not _trials.visible
+	_navigation.visible = not _trials.visible
+	_slots_button.visible = not _trials.visible
+	(_daily_button if _trials.visible else _trials_button).grab_focus()
+
+
+func _fade(tint: Color, stops: Array, opacity: Array) -> GradientTexture2D:
+	var texture := GradientTexture2D.new()
+	var gradient := Gradient.new()
+	var colors := PackedColorArray()
+	for alpha in opacity:
+		colors.append(Color(tint, tint.a * alpha))
+	gradient.offsets = PackedFloat32Array(stops)
+	gradient.colors = colors
+	texture.gradient = gradient
+	texture.width = 512
+	texture.height = 1
+	texture.fill_to = Vector2.RIGHT
+	return texture
+
+
+func _entry(parent: VBoxContainer, caption: String, action: Callable, points := 25) -> Button:
+	var button := Button.new()
+	button.text = caption
+	button.custom_minimum_size.y = 42
+	button.add_theme_font_override("font", PaperUI.font())
+	button.add_theme_font_size_override("font_size", points)
+	button.add_theme_color_override("font_color", UIKit.ACCENT if points < 20 else PaperUI.PAPER)
+	var ribbon := StyleBoxTexture.new()
+	ribbon.texture = _fade(Color("a02e40"), [0.0, 0.32, 0.68, 1.0], [0.0, 0.94, 0.94, 0.0])
+	for state in ["normal", "hover", "pressed", "focus"]:
+		button.add_theme_stylebox_override(state, ribbon if state == "focus" else StyleBoxEmpty.new())
+		if state != "normal":
+			button.add_theme_color_override("font_" + state + "_color", Color("fff0cb"))
+	button.mouse_entered.connect(func():
+		if not _modal_open():
+			button.grab_focus()
+	)
+	button.pressed.connect(func():
+		if _modal_open():
+			return
+		_last_entry = button
+		action.call()
+	)
+	parent.add_child(button)
+	return button
+
+
+func _modal_open() -> bool:
+	return _slots_layer.visible or _howto_layer.visible or _confirm_layer.visible or _meta_layer.visible or _settings_panel.visible
+
 
 func _save_caption(saved: Dictionary) -> String:
 	var char_cfg := DB.character(str(saved.get("character_id", "knight")))
@@ -188,13 +190,15 @@ func _save_caption(saved: Dictionary) -> String:
 
 
 func _on_start() -> void:
+	_request_start(_start_new_run)
+
+
+func _request_start(start: Callable) -> void:
 	Audio.click()
 	if GameState.has_saved_run():
-		_confirm_layer.visible = true
-		if not Input.get_connected_joypads().is_empty() and _confirm_cancel != null:
-			_confirm_cancel.grab_focus()
+		_confirm("Новый забег?", "Текущий забег в слоте %d будет заменён." % GameState.active_slot, "Начать заново", start)
 		return
-	_start_new_run()
+	start.call()
 
 
 func _start_new_run() -> void:
@@ -206,7 +210,10 @@ func _start_new_run() -> void:
 
 ## Ежедневный забег: сид от текущей даты, договор 0, отдельные рекорды дня.
 func _on_daily() -> void:
-	Audio.click()
+	_request_start(_start_daily)
+
+
+func _start_daily() -> void:
 	GameState.abandon_run()
 	GameState.next_run_mode = "daily"
 	Audio.play_music("menu", 0.4)
@@ -215,7 +222,10 @@ func _on_daily() -> void:
 
 ## Еженедельный челлендж: фиксированный герой и сид ISO-недели, договор 0.
 func _on_weekly() -> void:
-	Audio.click()
+	_request_start(_start_weekly)
+
+
+func _start_weekly() -> void:
 	GameState.abandon_run()
 	GameState.next_run_mode = "weekly"
 	GameState.start_run(GameState.weekly_character_id())
@@ -256,28 +266,23 @@ func _build_slots() -> void:
 	_slots_layer.visible = false
 	_slots_layer.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_slots_layer)
-	_slots_layer.add_child(UIKit.dimmer(0.9))
+	PaperUI.backdrop(_slots_layer)
 	var center := CenterContainer.new()
 	UIKit.set_full_rect(center)
 	_slots_layer.add_child(center)
-	var panel := UIKit.panel(UIKit.PANEL, UIKit.ACCENT_2, 10, 2)
-	panel.custom_minimum_size = Vector2(800, 0)
+	var panel := PaperUI.frame()
+	panel.custom_minimum_size = Vector2(900, 0)
 	center.add_child(panel)
 	var v := UIKit.vbox(9)
 	panel.add_child(v)
-	v.add_child(UIKit.title("СОХРАНЕНИЯ", 32, UIKit.ACCENT_2))
-	_slots_active_label = UIKit.label("", 14, UIKit.GOLD, HORIZONTAL_ALIGNMENT_CENTER)
-	v.add_child(_slots_active_label)
-	var about := UIKit.label("Три независимых слота забегов. Выберите слот, чтобы продолжить путь или начать новый забег в нём.", 12, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
-	about.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	v.add_child(about)
+	v.add_child(UIKit.title("Сохранения", 38, UIKit.GOLD))
+	v.add_child(PaperUI.crest())
 	_slots_rows = UIKit.vbox(6)
 	v.add_child(_slots_rows)
 	var row := UIKit.hbox(0)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_child(row)
-	_slots_close_button = UIKit.button("ЗАКРЫТЬ", 15, UIKit.ACCENT, Vector2(220, 42))
-	_slots_close_button.pressed.connect(_close_slots)
+	_slots_close_button = PaperUI.menu_button(_close_slots)
 	row.add_child(_slots_close_button)
 
 
@@ -294,7 +299,7 @@ func _slot_mode_suffix(saved: Dictionary) -> String:
 func _refresh_slots() -> void:
 	if _slots_rows == null:
 		return
-	_slots_active_label.text = "АКТИВНЫЙ СЛОТ: %d из %d  ·  выбранный слот используется для «Продолжить путь» и «Новый забег»" % [GameState.active_slot, GameState.SAVE_SLOTS]
+
 	for child in _slots_rows.get_children():
 		_slots_rows.remove_child(child)
 		child.queue_free()
@@ -309,21 +314,20 @@ func _refresh_slots() -> void:
 		var texts := UIKit.vbox(1)
 		texts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(texts)
-		texts.add_child(UIKit.label("СЛОТ %d%s" % [slot, "  ·  АКТИВЕН" if active else ""], 14, UIKit.ACCENT if active else UIKit.TEXT))
-		var info_text := "Пустой слот — можно начать новый забег"
+		texts.add_child(PaperUI.caption("Слот %d%s" % [slot, "  ·  выбран" if active else ""]))
+		var info_text := "Пустой слот"
 		if not saved.is_empty():
 			info_text = "%s%s" % [_save_caption(saved), _slot_mode_suffix(saved)]
-		texts.add_child(UIKit.label(info_text, 12, UIKit.TEXT if not saved.is_empty() else UIKit.MUTED))
-		var select_btn := UIKit.button("АКТИВЕН" if active else "ВЫБРАТЬ", 12, UIKit.MUTED if active else UIKit.ACCENT, Vector2(128, 36))
-		select_btn.disabled = active
+		texts.add_child(UIKit.label(info_text, 14, UIKit.TEXT if not saved.is_empty() else UIKit.MUTED))
 		if not active:
-			select_btn.pressed.connect(_select_slot.bind(slot))
-		row.add_child(select_btn)
-		var delete_btn := UIKit.button("УДАЛИТЬ", 12, UIKit.DANGER if not saved.is_empty() else UIKit.MUTED, Vector2(118, 36))
-		delete_btn.disabled = saved.is_empty()
+			var select := PaperUI.tab("Выбрать", 130)
+			select.pressed.connect(_select_slot.bind(slot))
+			row.add_child(select)
 		if not saved.is_empty():
-			delete_btn.pressed.connect(_delete_slot.bind(slot))
-		row.add_child(delete_btn)
+			var remove := PaperUI.tab("Удалить", 126)
+			remove.add_theme_color_override("font_color", UIKit.ACCENT_2)
+			remove.pressed.connect(_confirm.bind("Удалить забег?", "Слот %d  ·  %s" % [slot, info_text], "Удалить", _delete_slot.bind(slot)))
+			row.add_child(remove)
 
 
 func _select_slot(slot: int) -> void:
@@ -341,6 +345,7 @@ func _delete_slot(slot: int) -> void:
 		get_tree().reload_current_scene()
 	else:
 		_refresh_slots()
+		_slots_close_button.grab_focus()
 
 
 func _on_continue() -> void:
@@ -364,30 +369,31 @@ func _build_meta() -> void:
 	_meta_layer.visible = false
 	_meta_layer.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_meta_layer)
-	_meta_layer.add_child(UIKit.dimmer(0.9))
+	PaperUI.backdrop(_meta_layer)
 
 	var center := CenterContainer.new()
 	UIKit.set_full_rect(center)
 	_meta_layer.add_child(center)
-	var panel := UIKit.panel(UIKit.PANEL, UIKit.ACCENT_2, 10, 2)
+	var panel := PaperUI.frame()
 	panel.custom_minimum_size = Vector2(900, 0)
 	center.add_child(panel)
 	var v := UIKit.vbox(9)
 	panel.add_child(v)
 
-	v.add_child(UIKit.title("ПЕПЕЛ ПАМЯТИ", 34, UIKit.ACCENT_2))
+	v.add_child(UIKit.title("Пепел памяти", 40, UIKit.GOLD))
+	v.add_child(PaperUI.crest())
 	_meta_ash_label = UIKit.label("", 18, UIKit.GOLD, HORIZONTAL_ALIGNMENT_CENTER)
 	v.add_child(_meta_ash_label)
 	_meta_tab_buttons.clear()
 	var tabs_row := UIKit.hbox(8)
 	tabs_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_child(tabs_row)
-	for tab_def in [{"id": "upgrades", "name": "УЛУЧШЕНИЯ"}, {"id": "unlocks", "name": "НАСЛЕДИЯ ПЕПЛА"}]:
-		var tab_btn := UIKit.button(str(tab_def["name"]), 12, UIKit.MUTED, Vector2(220, 36))
+	for tab_def in [{"id": "upgrades", "name": "Улучшения"}, {"id": "unlocks", "name": "Наследия пепла"}]:
+		var tab_btn := PaperUI.tab(tab_def.name, 240)
 		tab_btn.pressed.connect(_switch_meta_tab.bind(str(tab_def["id"])))
 		tabs_row.add_child(tab_btn)
 		_meta_tab_buttons[str(tab_def["id"])] = tab_btn
-	_meta_about_label = UIKit.label("", 12, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+	_meta_about_label = UIKit.label("", 14, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
 	_meta_about_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(_meta_about_label)
 	v.add_child(UIKit.spacer(2))
@@ -399,7 +405,9 @@ func _build_meta() -> void:
 	var row := UIKit.hbox(0)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_child(row)
-	_meta_close_button = UIKit.button("ЗАКРЫТЬ", 15, UIKit.ACCENT, Vector2(220, 44))
+	_meta_close_button = PaperUI.campaign_button("В меню", 19, true, 44)
+	_meta_close_button.custom_minimum_size.x = 230
+	_meta_close_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_meta_close_button.pressed.connect(_close_meta)
 	row.add_child(_meta_close_button)
 
@@ -424,7 +432,9 @@ func _close_meta() -> void:
 
 
 func _restore_focus() -> void:
-	if _first_button != null and is_instance_valid(_first_button):
+	if is_instance_valid(_last_entry) and _last_entry.is_visible_in_tree():
+		_last_entry.grab_focus()
+	else:
 		_first_button.grab_focus()
 
 
@@ -437,17 +447,17 @@ func _switch_meta_tab(tab_id: String) -> void:
 func _refresh_meta() -> void:
 	if _meta_ash_label == null:
 		return
-	_meta_ash_label.text = "В КОСТРЕ:  %d пепла" % Meta.ash
+	_meta_ash_label.text = "Пепел в костре · %d" % Meta.ash
 	if _meta_button != null:
 		_meta_button.text = "Пепел памяти · %d" % Meta.ash
 	if _meta_about_label != null:
 		if _meta_tab == "unlocks":
-			_meta_about_label.text = "Наследия открываются навсегда: новые стартовые реликвии добавляются\nв пул обычных и бесконечных забегов (в ежедневных и недельных — только базовые)."
+			_meta_about_label.text = "Откройте новые стартовые реликвии для обычных и бесконечных забегов."
 		else:
-			_meta_about_label.text = "Пепел остаётся после побед над хранителями. Вечные улучшения действуют\nво всех следующих забегах и сохраняются отдельно от текущего забега."
+			_meta_about_label.text = "Побеждайте хранителей, чтобы получить пепел. Улучшения действуют во всех будущих забегах."
 	for tab_id in _meta_tab_buttons.keys():
 		var tab_btn: Button = _meta_tab_buttons[tab_id]
-		tab_btn.add_theme_color_override("font_color", UIKit.ACCENT if str(tab_id) == _meta_tab else UIKit.MUTED)
+		PaperUI.select_tab(tab_btn, tab_id == _meta_tab)
 	if _meta_rows == null:
 		return
 	for child in _meta_rows.get_children():
@@ -459,25 +469,23 @@ func _refresh_meta() -> void:
 			var uid := str(entry.get("id", ""))
 			var owned := Meta.has_unlock(uid)
 			var cost_u := Meta.unlock_cost(uid)
-			var row_panel_u := UIKit.panel(UIKit.PANEL_2, Color(0.27, 0.23, 0.33), 6)
+			var row_panel_u := PaperUI.campaign_panel(Color("302432"), Color("624650"), 10)
 			_meta_rows.add_child(row_panel_u)
 			var row_u := UIKit.hbox(12)
 			row_panel_u.add_child(row_u)
+			row_u.add_child(_meta_icon(uid))
 			var texts_u := UIKit.vbox(1)
 			texts_u.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			row_u.add_child(texts_u)
-			texts_u.add_child(UIKit.label("%s  ·  %s" % [str(entry.get("name", "")), ("ОТКРЫТО" if owned else "наследие")], 15, UIKit.GOLD if owned else UIKit.ACCENT_2))
-			var desc_u := UIKit.label(str(entry.get("desc", "")), 12, UIKit.MUTED)
+			texts_u.add_child(PaperUI.caption(entry.name))
+			var desc_u := UIKit.label(str(entry.desc).trim_prefix("Новая стартовая реликвия: "), 14, UIKit.TEXT)
 			desc_u.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			texts_u.add_child(desc_u)
-			texts_u.add_child(UIKit.label("Реликвия: %s — %s" % [str(DB.relic(str(entry.get("relic_id", ""))).get("name", "")), str(DB.relic(str(entry.get("relic_id", ""))).get("desc", ""))], 11, UIKit.GOLD))
 			if owned:
-				var owned_btn := UIKit.button("ОТКРЫТО", 13, UIKit.GOLD, Vector2(150, 38))
-				owned_btn.disabled = true
-				row_u.add_child(owned_btn)
+				row_u.add_child(PaperUI.caption("Открыто", 16))
 			else:
 				var affordable_u := Meta.ash >= cost_u
-				var buy_u := UIKit.button("%d пепла" % cost_u, 13, UIKit.ACCENT_2 if affordable_u else UIKit.MUTED, Vector2(150, 38))
+				var buy_u := _price_button(cost_u, affordable_u)
 				buy_u.disabled = not affordable_u
 				if affordable_u:
 					buy_u.pressed.connect(_buy_unlock.bind(uid))
@@ -495,29 +503,54 @@ func _refresh_meta() -> void:
 		if rank > 0:
 			desc_text += " · сейчас %s" % _meta_bonus_text(stat, total)
 
-		var row_panel := UIKit.panel(UIKit.PANEL_2, Color(0.27, 0.23, 0.33), 6)
+		var row_panel := PaperUI.campaign_panel(Color("302432"), Color("624650"), 10)
 		_meta_rows.add_child(row_panel)
 		var row := UIKit.hbox(12)
 		row_panel.add_child(row)
+		row.add_child(_meta_icon(id))
 		var texts := UIKit.vbox(1)
 		texts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(texts)
-		texts.add_child(UIKit.label("%s  ·  ранг %d/%d" % [str(upgrade.get("name", "")), rank, max_r], 15, UIKit.ACCENT))
-		var desc := UIKit.label(desc_text, 12, UIKit.MUTED)
+		texts.add_child(PaperUI.caption("%s  ·  %d/%d" % [upgrade.name, rank, max_r]))
+		var desc := UIKit.label(desc_text, 14, UIKit.TEXT)
 		desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		texts.add_child(desc)
 
 		if cost < 0:
-			var maxed := UIKit.button("МАКС", 13, UIKit.MUTED, Vector2(150, 38))
-			maxed.disabled = true
-			row.add_child(maxed)
+			row.add_child(PaperUI.caption("Максимум", 16))
 		else:
 			var affordable := Meta.ash >= cost
-			var buy_button := UIKit.button("%d пепла" % cost, 13, UIKit.ACCENT_2 if affordable else UIKit.MUTED, Vector2(150, 38))
+			var buy_button := _price_button(cost, affordable)
 			buy_button.disabled = not affordable
 			if affordable:
 				buy_button.pressed.connect(_buy_meta.bind(id))
 			row.add_child(buy_button)
+
+
+func _meta_icon(id: String) -> TextureRect:
+	const ICONS := {
+		"vitality": preload("res://art/item_heart.svg"),
+		"might": preload("res://art/item_fang.svg"),
+		"fortune": preload("res://art/pickup_gold.svg"),
+		"relic_ember": preload("res://art/item_crystal.svg"),
+		"relic_aegis": preload("res://art/item_shell.svg"),
+		"relic_fury": preload("res://art/item_glove.svg"),
+		"relic_fate": preload("res://art/item_charm.svg"),
+	}
+	var icon := TextureRect.new()
+	icon.texture = ICONS.get(id)
+	icon.custom_minimum_size = Vector2(46, 46)
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	return icon
+
+
+func _price_button(cost: int, affordable: bool) -> Button:
+	var btn := PaperUI.campaign_button("%d пепла" % cost, 17, affordable, 40)
+	btn.custom_minimum_size.x = 150
+	btn.size_flags_horizontal = Control.SIZE_SHRINK_END
+	btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	return btn
 
 
 func _buy_meta(id: String) -> void:
@@ -550,58 +583,79 @@ func _build_howto() -> void:
 	_howto_layer.visible = false
 	_howto_layer.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_howto_layer)
-	_howto_layer.add_child(UIKit.dimmer(0.85))
+	_howto_close = PaperUI.menu_button(_close_howto)
+	var hint := UIKit.label("Esc  ·  В меню", 14, UIKit.MUTED)
+	var column := PaperUI.page(_howto_layer, "Как играть", hint, _howto_close)
+	var tabs := UIKit.hbox(8)
+	tabs.alignment = BoxContainer.ALIGNMENT_CENTER
+	column.add_child(tabs)
+	for caption in ["Управление", "Герои", "Путь и сражения", "Улучшения"]:
+		var button := PaperUI.tab(caption, 210)
+		button.pressed.connect(_show_help_page.bind(_help_tabs.size()))
+		tabs.add_child(button)
+		_help_tabs.append(button)
+		var scroll := PaperUI.entries()
+		column.add_child(scroll)
+		_help_pages.append(scroll)
 
-	var center := CenterContainer.new()
-	UIKit.set_full_rect(center)
-	_howto_layer.add_child(center)
-	var panel := UIKit.panel(UIKit.PANEL, UIKit.BORDER, 10, 2)
-	panel.custom_minimum_size = Vector2(960, 0)
-	center.add_child(panel)
-	var v := UIKit.vbox(9)
-	panel.add_child(v)
-	v.add_child(UIKit.title("КАК ИГРАТЬ", 32, UIKit.ACCENT))
-	var text := UIKit.label(
-		"WASD — движение · ЛКМ / RT — атака в сторону курсора или стика прицела (автострельбы нет!) · ПКМ / RB — умение.\n" +
-		"SPACE / A — рывок с неуязвимостью (идеальный рывок сквозь снаряд даёт +30% урона на 3 с) · E / X — взаимодействие · TAB / ESC — пауза.\n" +
-		"Геймпад: левый стик — движение, правый стик — прицел, RT — атака, RB — умение, A — рывок, X — взаимодействие.\n\n" +
-		"ПЕРСОНАЖИ (у каждого своя атака и второе умение)\n" +
-		"• Алый рыцарь — конусный взмах, каждый 3-й удар по кругу; умение «Алая волна» бьёт по площади вокруг.\n" +
-		"• Ночной охотник — веер из 3 стрел, каждый 4-й залп усилен; умение «Лунный град» — 12 стрел по кругу.\n" +
-		"• Теневой убийца — нож рикошетит до 3 врагов; умение «Теневой вихрь» — 8 рикошетящих ножей; добыча — только караваны.\n" +
-		"• Кровавый маг — сгусток крови взрывается по площади; умение «Кровавая нова» бьёт вокруг и лечит; предметы не работают, но ×2 опыта и улучшений.\n\n" +
-		"ЛАВКА И ПРОКАЧКА (в духе Brotato)\n" +
-		"• Каждый уровень — выбор одного из четырёх усилений. Редкости: обычный → редкий → эпический → легендарный.\n" +
-		"• Лавка на привале: 4 товара, покупка клавишами 1–4, обновление ассортимента (R) за золото, продажа предметов в инвентаре (TAB).\n" +
-		"• Два предмета одной редкости крафтятся в ранг выше (до легендарного). На экране локации — договор сложности 0–5 за больший пепел.\n" +
-		"• У каждого предмета своя иконка, а легендарный даёт особый эффект (щит крови, второе сердце, рикошет, кровотечение, метка смерти и др.).\n" +
-		"• Сет-бонусы: 3 предмета одной темы (Кровь, Охота, Ветер, Удача, Стойкость) включают эффект сета — прогресс виден в паузе и кодексе.\n" +
-		"• Хранитель склепа — цепной звон и кольцо разрядов, умение «Погребальный набат» лечит героя.\n" +
-		"• Эволюция приёма: 2 легендарных предмета + побеждённый Стражник врат (Кровавому магу — 3 дара обелисков) усиливают атаку героя (Клинок-вихрь, Буря стрел, Бумеранг, Цепная молния).\n\n" +
-		"ЛОКАЦИИ И МЕСТА ИНТЕРЕСА\n" +
-		"• Каждая локация — большая долина с маршрутом от точки появления до арены Хранителя; стрелка у края экрана ведёт к цели.\n" +
-		"• Обелиски (Hades-стиль): выбор из 3 даров с редкостью; дары разных тем складываются в дуо-синергии (например, Война + Ветер = «Натиск»).\n" +
-		"• Привал (Slay the Spire-стиль): выбор — отдохнуть (+25% HP), заточить предмет (ранг +1) или помолиться (случайный дар).\n" +
-		"• Развилка пути: тропа битвы (элитная засада и награда) или тихая тропа (лечение и припасы). Алтарь риска: 20 золота → волна → сундук с добычей.\n" +
-		"• События-выборы: раненый путник, проклятый идол, забытый склад и костровище — 2–3 исхода с наградой, риском или засадой.\n" +
-		"• На экране пути видны погода локации (Кровавая луна, Туман, Ржавый дождь, Эхо Хранителя, Метка охотника), контракт с наградой золотом и пеплом и выбор 1 из 3 стартовых реликвий.\n" +
-		"• Сундуки открываются сразу, лагерь — после зачистки охраны; источники лечат 40%. Ящики и бочки разбиваются: бочки взрываются и бьют врагов вокруг.\n" +
-		"• Враги: Бегуны делают рывки, Скелеты стреляют веером, Громилы бьют по площади, Бомбисты взрываются, Слизни делятся, Шаманы лечат союзников, Мортирщики бьют минами, Фалангиты прикрываются щитом (обходите с фланга); лидеры отрядов получают элитные модули.\n" +
-		"• Перед вратами каждой локации стоит свой мини-босс: Стражник врат, Мастер шестерён, Палач обетов и Хранитель порога. Врата: Пустошь — дойти, Шахты — убить 28 врагов, Пустошь Обетов — снять 3 Печати, Башня Обета — убить 36 служителей.\n" +
-		"• Боссы используют веер, слэмы, призыв, таран, спиральный обстрел, крестовой залп и «Столбы обета» (финальный Архитектор); на половине HP — вторая фаза и багровая аура.\n\n" +
-		"ЗАБЕГ СОХРАНЯЕТСЯ между локациями в одном из трёх слотов (кнопка «СЛОТ N»). В меню — «Ежедневный забег» (сид от даты), «Челлендж недели» (фиксированный герой и сид ISO-недели), «Кодекс» (предметы, враги, боссы, рекорды, достижения), «Профиль» (статистика и награды) и «Пепел памяти» (вечные улучшения и наследия-реликвии).\n" +
-		"Достижения открываются в игре и приносят пепел после получения в профиле или кодексе. После финала доступен режим «Бесконечная пустошь»: локации идут по кругу, враги и награды растут. На экранах победы и поражения — «Итоги забега».",
-		12, UIKit.TEXT)
-	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	v.add_child(text)
-	v.add_child(UIKit.spacer(4))
-	var close := UIKit.button("ПОНЯТНО", 15, UIKit.ACCENT, Vector2(220, 44))
-	close.pressed.connect(_close_howto)
-	_howto_close = close
-	var row := UIKit.hbox(0)
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_child(close)
-	v.add_child(row)
+	var controls := UIKit.vbox(5)
+	controls.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_help_pages[0].add_child(controls)
+	for binding in [
+		["Действие", "Клавиатура и мышь", "Геймпад"],
+		["Движение", "WASD или стрелки", "Левый стик"],
+		["Прицел", "Мышь", "Правый стик"],
+		["Атака", "Левая кнопка мыши", "RT"],
+		["Умение", "Правая кнопка мыши", "RB"],
+		["Рывок", "Пробел или Shift", "A"],
+		["Взаимодействие", "E", "X"],
+		["Инвентарь", "Tab или I", "Back"],
+		["Пауза", "Esc", "Start"],
+	]:
+		var header := controls.get_child_count() == 0
+		var strip := PaperUI.campaign_panel(Color("63273a") if header else Color("302432"), Color("624650"), 11)
+		controls.add_child(strip)
+		var row := UIKit.hbox(8)
+		strip.add_child(row)
+		for index in binding.size():
+			var cell := UIKit.label(binding[index], 16, UIKit.GOLD if header or index == 0 else UIKit.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
+			cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			row.add_child(cell)
+
+	for id in DB.CHARACTER_ORDER:
+		var hero := DB.character(id)
+		_help_entry(1, hero.name, "%s  ·  %s\n%s" % [hero.role, hero.skill.name, hero.passive])
+	_help_entry(2, "От пробуждения до врат", "Идите по стрелке к цели и победите стража у врат. Печать Хранителя сдерживает шквал ударов. После каждой второй атаки она слабеет. Золотое кольцо подскажет, когда ударить в ответ.")
+	_help_entry(2, "Бой", "Цельтесь и удерживайте кнопку атаки. Во время рывка герой неуязвим. Пройдите рывком сквозь снаряд, чтобы на 3 секунды увеличить урон на 30%.")
+	_help_entry(2, "По дороге", "У обелиска выберите один из трёх даров. На привале можно восстановить здоровье, усилить предмет или получить дар. На развилке выбирайте между боем за награду и тихой тропой с припасами.")
+	_help_entry(2, "Сохранения и испытания", "Игра сохраняет забег между локациями. Слот можно сменить в главном меню. В ежедневном испытании у всех один маршрут, а в недельном ещё и общий герой. После финала можно продолжить путь в бесконечном режиме.")
+	_help_entry(3, "Уровни и лавка", "При повышении уровня выберите одно из четырёх усилений. В лавке клавиши 1–4 покупают предметы, R обновляет ассортимент за золото. Продать предмет можно в инвентаре.")
+	_help_entry(3, "Предметы и наборы", "Объедините два предмета одной редкости, чтобы получить предмет рангом выше. Три предмета одной темы дают бонус набора. Свойства предметов и наборов перечислены в кодексе.")
+	_help_entry(3, "Эволюция атаки", "Победите Стражника врат и соберите два легендарных предмета. Кровавому магу для эволюции нужны три дара обелисков.")
+	_help_entry(3, "Пепел памяти", "За победы над хранителями и за достижения вы получаете пепел. Заберите награды в профиле или кодексе. В главном меню потратьте пепел на постоянные улучшения и новые реликвии.")
+
+
+func _help_entry(page: int, heading: String, description: String) -> void:
+	var scroll := _help_pages[page]
+	if scroll.get_child_count(false) == 0:
+		var list := UIKit.vbox(7)
+		list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		scroll.add_child(list)
+	var panel := PaperUI.campaign_panel(Color("302432"), Color("624650"), 5 if page == 1 else 10)
+	scroll.get_child(0).add_child(panel)
+	var content := UIKit.vbox(2)
+	panel.add_child(content)
+	content.add_child(PaperUI.caption(heading))
+	var body := UIKit.label(description, 15, UIKit.TEXT)
+	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	content.add_child(body)
+
+
+func _show_help_page(index: int) -> void:
+	for i in _help_tabs.size():
+		PaperUI.select_tab(_help_tabs[i], i == index)
+		_help_pages[i].visible = i == index
+	_help_pages[index].scroll_vertical = 0
 
 
 func _build_confirm() -> void:
@@ -615,40 +669,46 @@ func _build_confirm() -> void:
 	var center := CenterContainer.new()
 	UIKit.set_full_rect(center)
 	_confirm_layer.add_child(center)
-	var panel := UIKit.panel(UIKit.PANEL, UIKit.DANGER, 10, 2)
+	var panel := PaperUI.frame()
 	panel.custom_minimum_size = Vector2(720, 0)
 	center.add_child(panel)
 	var v := UIKit.vbox(10)
 	panel.add_child(v)
-	v.add_child(UIKit.title("НОВЫЙ ЗАБЕГ?", 32, UIKit.ACCENT))
-	var text := UIKit.label(
-		"Текущий забег будет удалён: персонаж, уровень, золото и предметы.\n" +
-		"Начать новую историю?",
-		14, UIKit.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
-	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	v.add_child(text)
-	v.add_child(UIKit.spacer(4))
+	_confirm_title = UIKit.title("", 36, UIKit.GOLD)
+	v.add_child(_confirm_title)
+	v.add_child(PaperUI.crest())
+	_confirm_text = UIKit.label("", 16, UIKit.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
+	_confirm_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(_confirm_text)
+	v.add_child(UIKit.spacer(6))
 	var row := UIKit.hbox(12)
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_child(row)
-	var erase := UIKit.button("НАЧАТЬ ЗАНОВО", 15, UIKit.DANGER, Vector2(260, 46))
-	erase.pressed.connect(func():
+	_confirm_cancel = PaperUI.campaign_button("Отмена", 18)
+	_confirm_cancel.pressed.connect(_cancel_confirm)
+	row.add_child(_confirm_cancel)
+	_confirm_action = PaperUI.campaign_button("", 18, true)
+	_confirm_action.pressed.connect(func():
 		Audio.click()
 		_confirm_layer.visible = false
-		_start_new_run()
+		_pending_action.call()
 	)
-	row.add_child(erase)
-	var cancel := UIKit.button("ОТМЕНА", 15, UIKit.MUTED, Vector2(220, 46))
-	cancel.pressed.connect(_cancel_confirm)
-	_confirm_cancel = cancel
-	row.add_child(cancel)
+	row.add_child(_confirm_action)
+
+
+func _confirm(heading: String, message: String, action_label: String, action: Callable) -> void:
+	_confirm_title.text = heading
+	_confirm_text.text = message
+	_confirm_action.text = action_label
+	_pending_action = action
+	_confirm_layer.visible = true
+	_confirm_cancel.grab_focus()
 
 
 func _on_howto() -> void:
 	Audio.click()
 	_howto_layer.visible = true
-	if not Input.get_connected_joypads().is_empty() and _howto_close != null:
-		_howto_close.grab_focus()
+	_show_help_page(0)
+	_howto_close.grab_focus()
 
 
 func _close_howto() -> void:
@@ -660,24 +720,25 @@ func _close_howto() -> void:
 func _cancel_confirm() -> void:
 	Audio.click()
 	_confirm_layer.visible = false
-	_restore_focus()
+	if _slots_layer.visible:
+		_slots_close_button.grab_focus()
+	else:
+		_restore_focus()
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not event.is_action_pressed("pause"):
+	if not (event.is_action_pressed("pause") or event.is_action_pressed("ui_cancel")):
 		return
-	if _slots_layer != null and _slots_layer.visible:
+	if _confirm_layer.visible:
+		_cancel_confirm()
+	elif _slots_layer.visible:
 		_close_slots()
-		get_viewport().set_input_as_handled()
 	elif _meta_layer.visible:
-		_meta_layer.visible = false
-		_restore_focus()
-		get_viewport().set_input_as_handled()
-	elif _confirm_layer.visible:
-		_confirm_layer.visible = false
-		_restore_focus()
-		get_viewport().set_input_as_handled()
+		_close_meta()
 	elif _howto_layer.visible:
-		_howto_layer.visible = false
-		_restore_focus()
-		get_viewport().set_input_as_handled()
+		_close_howto()
+	elif _trials.visible and not _settings_panel.visible:
+		_toggle_trials()
+	else:
+		return
+	get_viewport().set_input_as_handled()

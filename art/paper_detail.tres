@@ -1,0 +1,16 @@
+[gd_resource type="ShaderMaterial" load_steps=3 format=3]
+
+[ext_resource type="Shader" path="res://art/paper_edge.gdshader" id="1"]
+
+[ext_resource type="Texture2D" path="res://art/paper_fibers.png" id="2"]
+
+[resource]
+shader = ExtResource("1")
+shader_parameter/paper_fibers = ExtResource("2")
+shader_parameter/edge_width = 0.0
+shader_parameter/edge_roughness = 0.0
+shader_parameter/thickness = 0.5
+shader_parameter/shadow_strength = 0.48
+shader_parameter/shadow_offset = 1.8
+shader_parameter/shadow_softness = 1.1
+shader_parameter/grain_scale = 2.5

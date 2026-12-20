@@ -52,6 +52,7 @@ var sprite: Sprite2D
 var rig := preload("res://scripts/paper_rig.gd").new()
 var step_phase := 0.0
 var gait := 0.0
+var grave_rise := 0.0
 var turn := 1.0
 var facing_left := false
 var camera: Camera2D
@@ -572,14 +573,20 @@ func _update_visual(delta: float) -> void:
 	attack_anim = maxf(0.0, attack_anim - delta)
 	var distance := get_position_delta().length()
 	var pace := clampf(distance / maxf(0.001,delta * float(stats.get("speed",230.0))),0,1)
-	gait = move_toward(gait,pace,delta*10)
+	gait = lerpf(gait,pace,1.0-exp(-delta*11.0))
 	var off := Vector2(0,-2)
 	var sx := 0.26
 	var sy := sx
 	var target_rot := 0.0
+	if grave_rise > 0.0:
+		grave_rise = maxf(0.0,grave_rise-delta*(3.6 if moving else .85))
+		var rise := smoothstep(0.0,1.0,1.0-grave_rise)
+		off.y += (1.0-rise)*18.0
+		sy *= .20+.80*rise
+		sx *= .75+.25*rise
 	if gait > .01:
 		var stride := lerpf(52,88,smoothstep(.45,1,gait))
-		step_phase = fposmod(step_phase + minf(distance,delta*320)/stride,1.0)
+		step_phase = fposmod(step_phase + lerpf(minf(distance,delta*320),delta*float(stats.get("speed",230.0))*gait,.2)/stride,1.0)
 	rig.pose(step_phase*TAU,gait,attack_anim/.18,clampf(flash*10,0,1),clampf(dash_time/.16,0,1))
 	# Анимация атаки: выпад/отдача/замах в зависимости от приёма.
 	if attack_anim > 0.0:
@@ -600,7 +607,7 @@ func _update_visual(delta: float) -> void:
 				target_rot += 0.2 * lunge * (1.0 if aim_dir.x >= 0.0 else -1.0)
 				sx *= 1.0 + 0.04 * lunge
 			_:
-				off += aim_dir * (15.0 * lunge)
+				off += aim_dir * (6.0 * lunge)
 				sx *= 1.0 - 0.06 * lunge
 				sy *= 1.0 + 0.055 * lunge
 				target_rot += 0.1 * lunge * (1.0 if aim_dir.x >= 0.0 else -1.0)
@@ -615,12 +622,12 @@ func _update_visual(delta: float) -> void:
 		facing = aim_dir.x
 	if absf(facing) > 0.15:
 		facing_left = facing < 0
-	turn = move_toward(turn,-1.0 if facing_left else 1.0,delta*17)
+	turn = move_toward(turn,-1.0 if facing_left else 1.0,delta*9.5)
 	sprite.flip_h = turn < 0
-	sx *= maxf(0.12,absf(turn))
-	sprite.position = off
+	sx *= 0.05 + 0.95 * smoothstep(0.0, 1.0, absf(turn))
+	sprite.position = sprite.position.lerp(off, 1.0-exp(-delta*18.0))
 	sprite.scale = Vector2(sx, sy)
-	sprite.rotation = lerpf(sprite.rotation, target_rot, 12.0 * delta)
+	sprite.rotation = lerpf(sprite.rotation, target_rot, 1.0-exp(-delta*14.0))
 	if flash > 0.0:
 		sprite.modulate = Color(1.0, 0.55, 0.55)
 	elif invuln > 0.0:
@@ -630,6 +637,8 @@ func _update_visual(delta: float) -> void:
 		sprite.modulate = Color(1.18, 1.08, 0.82)
 	else:
 		sprite.modulate = Color(1, 1, 1, 1)
+	if grave_rise>0.0:
+		sprite.modulate.a *= smoothstep(.20,.64,1.0-grave_rise)
 	queue_redraw()
 
 

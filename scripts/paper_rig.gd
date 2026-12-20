@@ -8,9 +8,19 @@ var clock := 0.0
 var preview := false
 var art: Dictionary
 var root_joint: Node2D
+var preview_target: Control
+var preview_flip_time := 0.7
+var preview_parts: Array[Dictionary] = []
+var preview_mouse := Vector2.ZERO
 
 func build(id: String, look: Dictionary, target: CanvasItem, showcase := false) -> void:
 	preview = showcase
+	if preview and target is Control:
+		preview_target = target
+		if not preview_target.gui_input.is_connected(_preview_input):
+			preview_target.gui_input.connect(_preview_input)
+	preview_parts.clear()
+	preview_flip_time = 0.7
 	hero = id
 	transparent_bg = true
 	disable_3d = true
@@ -22,39 +32,49 @@ func build(id: String, look: Dictionary, target: CanvasItem, showcase := false) 
 	limbs.clear()
 	root_joint = Node2D.new()
 	add_child(root_joint)
-	root_joint.scale = Vector2.ONE * (3 if preview else 2)
-	root_joint.position = Vector2(54,36)*root_joint.scale
+	root_joint.scale = Vector2.ONE * (3.55 if preview else 2.0)
+	root_joint.position = Vector2(size) * 0.5 - Vector2(58, 76) * root_joint.scale if preview else Vector2(108, 72)
 	art = HeroAppearance.layers(id,look)
 	var upper := joint("upper",root_joint,Vector2(58,100))
 	var head := joint("head",upper,Vector2(0,-32))
 	layer("cape",upper,Vector2(56,73),Vector2(58,100),-6)
-	if int(look.get("hair",0)) == 1:
-		layer("back",head,Vector2(58,34),Vector2(58,68),-5)
+	if art.has("back"):
+		layer("back",head,Vector2(58,34),Vector2(58,68),-2)
+	layer("ears",head,Vector2(58,53),Vector2(58,68),1)
 	for i in 2:
 		var arm := Line2D.new()
-		arm.width = 14
-		arm.default_color = Color("281c33")
+		arm.width = 8
+		arm.default_color = Color("5b2036")
 		arm.z_index = -1
+		arm.begin_cap_mode = Line2D.LINE_CAP_ROUND
+		arm.end_cap_mode = Line2D.LINE_CAP_ROUND
+		arm.joint_mode = Line2D.LINE_JOINT_ROUND
+		arm.antialiased = true
 		upper.add_child(arm)
 		joints["arm"+str(i)] = arm
 		var line := Line2D.new()
-		line.width = 15
-		line.default_color = Color("201628")
+		line.width = 10.5
+		line.antialiased = true
+		line.joint_mode = Line2D.LINE_JOINT_ROUND
+		line.default_color = Color("3b3550")
 		line.z_index = -4
 		line.begin_cap_mode = Line2D.LINE_CAP_ROUND
 		line.end_cap_mode = Line2D.LINE_CAP_ROUND
 		root_joint.add_child(line)
 		limbs.append(line)
 		layer("boot",root_joint,Vector2.ZERO,Vector2.ZERO,-3+i,"boot"+str(i))
-		layer("glove",upper,Vector2.ZERO,Vector2.ZERO,2,"hand"+str(i))
+		layer("shoulder",upper,Vector2.ZERO,Vector2.ZERO,2,"shoulder"+str(i))
+		layer("grip" if i == 0 else "glove",upper,Vector2.ZERO,Vector2.ZERO,3,"hand"+str(i))
 	layer("body",upper,Vector2(58,100),Vector2(58,100),0)
-	for key in ["face","mouth","eyes","brows","hair"]:
-		var anchor := Vector2(58,32) if key == "hair" else Vector2(65,51)
-		layer(key,head,anchor,Vector2(58,68),1)
-	layer("weapon",joints.hand0,Vector2.ZERO,Vector2.ZERO,0)
-	var mat := ShaderMaterial.new()
-	mat.shader = preload("res://art/paper_edge.gdshader")
-	target.material = mat
+	layer("belt",upper,Vector2(58,104),Vector2(58,100),0)
+	layer("collar",upper,Vector2(58,73),Vector2(58,100),0)
+	layer("face",head,Vector2(58,58),Vector2(58,68),1)
+	layer("hair",head,Vector2(58,38),Vector2(58,68),1)
+	layer("brows",head,Vector2(58,54),Vector2(58,68),1)
+	layer("eyes",head,Vector2(58,62),Vector2(58,68),1)
+	layer("mouth",head,Vector2(58,73),Vector2(58,68),1)
+	layer("weapon",joints.hand0,Vector2.ZERO,Vector2.ZERO,-1)
+	target.material = preload("res://art/paper_hero_composite.tres")
 	pose(0,0,0,0,0)
 
 func joint(key: String, parent: Node2D, pos: Vector2) -> Node2D:
@@ -69,22 +89,53 @@ func layer(key: String, parent: Node2D, pivot: Vector2, origin: Vector2, depth: 
 	var node := joint(key if alias.is_empty() else alias,parent,pivot-origin)
 	node.z_index = depth
 	var img := Image.new()
-	var source := '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="%f %f 200 200"><g stroke="#191324" stroke-width="4" stroke-linejoin="round" stroke-linecap="round">%s</g></svg>' % [pivot.x-100,pivot.y-100,art[key]]
+	var source := '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="800" viewBox="%f %f 200 200"><g stroke="#191324" stroke-width="1.15" stroke-linejoin="round" stroke-linecap="round">%s</g></svg>' % [pivot.x-100,pivot.y-100,art[key]]
 	img.load_svg_from_string(source)
-	var bounds := img.get_used_rect()
+	var bounds := img.get_used_rect().grow(28)
+	var cropped := img.get_region(bounds)
+	cropped.generate_mipmaps()
 	var part := Sprite2D.new()
-	part.texture = ImageTexture.create_from_image(img.get_region(bounds))
-	part.position = (Vector2(bounds.position)+Vector2(bounds.size)*0.5-Vector2.ONE*300)/3
-	part.scale = Vector2.ONE/3
-	part.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	part.texture = ImageTexture.create_from_image(cropped)
+	part.position = (Vector2(bounds.position)+Vector2(bounds.size)*0.5-Vector2.ONE*400)/4
+	part.scale = Vector2.ONE/4
+	part.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	if key in ["cape", "back", "body", "face", "hair", "ears", "boot", "glove", "grip", "shoulder", "weapon"]:
+		part.material = preload("res://art/paper_hero_layer.tres")
+	elif key in ["eyes", "mouth", "brows", "belt", "collar"]:
+		part.material = preload("res://art/paper_detail.tres")
 	node.add_child(part)
+	if preview:
+		var separation := 0.3
+		if key == "cape":
+			separation = 0.1
+		elif key in ["face", "ears", "hair", "back", "brows", "eyes", "mouth"]:
+			separation = 0.65
+		elif key in ["weapon", "grip", "glove"]:
+			separation = 0.6
+		preview_parts.append({"sprite": part, "origin": part.position, "separation": separation})
+
+func _preview_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+		preview_flip_time = 0.0
 
 func _process(delta: float) -> void:
 	clock += delta
 	if preview:
-		var t := fmod(clock,8.0)
+		# Continuous animation, including a gradual transition into and out of steps.
+		var t := fmod(clock, 8.0)
 		var pace := smoothstep(2.0,2.4,t)*(1-smoothstep(5.2,5.6,t))
-		pose(t*15,pace,clampf(1-(t-6.1)*3,0,1) if t>6.1 else 0,0,0)
+		pose(clock*12.0,pace,clampf(1-(t-6.1)*2.1,0,1) if t>6.1 else 0,0,0)
+		if is_instance_valid(preview_target):
+			var cursor := preview_target.get_local_mouse_position()
+			var rect := Rect2(Vector2.ZERO, preview_target.size)
+			var direction := cursor / preview_target.size * 2.0 - Vector2.ONE if rect.has_point(cursor) else Vector2.ZERO
+			preview_mouse = preview_mouse.lerp(direction, 1.0 - exp(-delta * 9.0))
+			for entry in preview_parts:
+				entry.sprite.position = entry.origin - preview_mouse * entry.separation
+		preview_flip_time = minf(0.7, preview_flip_time + delta)
+		var width := 0.035 + 0.965 * pow(cos(PI * preview_flip_time / 0.7), 2.0)
+		root_joint.scale.x = 3.55 * width
+		root_joint.position.x = size.x * 0.5 - 58.0 * root_joint.scale.x
 
 func pose(p: float, speed: float, attack: float, hurt: float, dash: float) -> void:
 	var run := smoothstep(.45,1.0,speed)
@@ -92,40 +143,40 @@ func pose(p: float, speed: float, attack: float, hurt: float, dash: float) -> vo
 	var swing := sin(p)*amount
 	var breath := sin(clock*3.1)
 	var bounce := cos(2*p)*amount
-	var strike := sin(PI*attack)
-	var lift := bounce*(1.7+run*1.6)-run*2+breath*(1-amount)*1.6
-	var lean := run*.088 + dash*.22 + strike*.11 - hurt*.18
+	var strike := pow(sin(PI * clampf(attack, 0.0, 1.0)), 1.35)
+	var lift := bounce*(1.1+run*1.1)-run*1.25+breath*(1-amount)*0.85
+	var lean := run*.055 + dash*.12 + strike*.07 - hurt*.1
 	joints.upper.position = Vector2(58,100+lift)
 	joints.upper.rotation = lean
-	joints.head.rotation = -.48*lean + swing*.038 + .032*sin(clock*2.4)*(1-amount)
-	joints.head.position.y = -32-.8*bounce
-	joints.hair.rotation = -.05*sin(2*p-.6)*amount-.085*dash
-	joints.hair.position.y = -36+1.5*amount*sin(2*p-.7)
-	joints.cape.rotation = .44*speed+.26*dash+.08*sin(clock*4)+.12*sin(2*p-.9)*amount
-	joints.cape.scale.y = .92+.035*sin(clock*5)-.22*speed
-	var blink := smoothstep(.0,.075,absf(fmod(clock+1.1,3.8)-1.9))
+	joints.head.rotation = -.6*lean + swing*.023 + .018*sin(clock*2.4)*(1-amount)
+	joints.head.position.y = -32-.4*bounce
+	# Hair and face now share the head transform; the hairline cannot pull apart.
+	joints.cape.rotation = .28*speed+.16*dash+.035*sin(clock*3.4)+.065*sin(2*p-.9)*amount
+	joints.cape.scale.y = .96+.018*sin(clock*3.5)-.12*speed
+	var blink := smoothstep(.0,.11,absf(fmod(clock+1.1,3.8)-1.9))
 	joints.eyes.scale.y = maxf(.08,minf(blink,1-hurt*.9-strike*.22))
-	joints.brows.position.y = -17+strike*3+hurt*2
-	joints.mouth.scale.y = 1+strike*.35-hurt*.55
-	joints.mouth.position.y = -17-(joints.mouth.scale.y-1)*12
+	joints.brows.position.y = -14+strike*1.5+hurt
+	joints.mouth.scale.y = 1+strike*.20-hurt*.30
+	joints.mouth.position.y = 5
 	for i in 2:
 		var side := 1.0 if i==0 else -1.0
 		var cycle := fposmod(p/TAU+.25+i*.5,1.0)
-		# Constant backwards travel during contact, eased recovery in the air.
+		# Eased contact and recovery have zero velocity at the ends of each stride.
 		var air := maxf(0,(cycle-.5)*2)
-		var reach := 1-4*cycle if cycle<.5 else -cos(air*PI)
-		var foot := Vector2(58+side*11*(1-amount)+amount*reach*(13+run*9),128-amount*sin(air*PI)*(11+run*8)-run*maxf(0,absf(reach)-.75)*12)
+		var reach := cos(cycle*TAU)
+		var foot := Vector2(58+side*lerpf(10.0,5.0,amount)+amount*reach*(10+run*7),123-amount*pow(sin(air*PI),2.0)*(8+run*6))
 		var boot: Node2D = joints["boot"+str(i)]
 		boot.position = foot
-		boot.rotation = amount*(-reach*.38+sin(air*PI)*.22)
+		boot.scale = Vector2(1.09 if i==0 else -1.09, 1.04)
+		boot.rotation = amount*(-reach*.24+sin(air*PI)*.12) + side*.025
 		var hip := Vector2(58+side*8,103+lift)
-		limbs[i].points = PackedVector2Array([hip,hip.lerp(foot,.5)+Vector2(4+sin(air*PI)*3,0),foot])
+		limbs[i].points = PackedVector2Array([hip,hip.lerp(foot,.5)+Vector2(2+sin(air*PI)*2,0),foot])
 		var hand: Node2D = joints["hand"+str(i)]
-		hand.position = Vector2(35+strike*3,-6-absf(swing)*5) if i==0 else Vector2(-30-swing*18-strike*7,-2-absf(swing)*10)
-		hand.rotation = .1*swing*side
+		hand.position = Vector2(30+strike*3,-10-absf(swing)*3) if i==0 else Vector2(-22-swing*9-strike*4,1-absf(swing)*5)
+		hand.rotation = .065*swing*side
 
-	joints.weapon.rotation = .3+swing*.08+strike*.83 if hero in ["knight","scavenger"] else -.12*strike
-	joints.weapon.scale.y = 1.0-.25*strike if hero=="knight" else 1.0
+	joints.weapon.rotation = .10+swing*.05+strike*.70 if hero in ["knight","scavenger"] else -.12*strike
+	joints.weapon.scale.y = 1.0-.12*strike if hero=="knight" else 1.0
 	if hero=="ranger":
 		joints.hand0.position.x += strike*7
 		joints.hand1.position.x += strike*20
@@ -134,5 +185,6 @@ func pose(p: float, speed: float, attack: float, hurt: float, dash: float) -> vo
 	if hero=="ascetic":
 		joints.weapon.position = Vector2(13,-6+sin(clock*4)*3)
 	for i in 2:
-		var shoulder := Vector2(17 if i==0 else -17,-20)
+		var shoulder := Vector2(19.0 if i==0 else -19.0,-13)
+		joints["shoulder"+str(i)].position = shoulder
 		joints["arm"+str(i)].points = PackedVector2Array([shoulder,joints["hand"+str(i)].position])

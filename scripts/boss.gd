@@ -205,7 +205,7 @@ func _update_visual(dir: Vector2) -> void:
 		face_dir = dash_aim
 	if absf(face_dir.x) > 0.1:
 		sprite.flip_h = face_dir.x < 0.0
-	var off := Vector2(0, sin(bob_t * 2.2) * 4.0 - 4.0)
+	var off := Vector2(0, sin(bob_t * 2.2) * 1.2 - 4.0)
 	var sx := 1.0
 	var sy := 1.0
 	var rot := 0.0
@@ -215,7 +215,7 @@ func _update_visual(dir: Vector2) -> void:
 		var cp := sin(ck * PI)
 		sx += 0.09 * cp
 		sy += 0.09 * cp
-		off += cast_dir * (16.0 * cp)
+		off += cast_dir * (9.0 * cp)
 		if absf(cast_dir.x) > 0.1:
 			rot += 0.07 * cp * (1.0 if cast_dir.x >= 0.0 else -1.0)
 	# Замах рывка: приседание, дрожь и наклон назад.
@@ -224,7 +224,7 @@ func _update_visual(dir: Vector2) -> void:
 		var wk := clampf(1.0 - dash_windup / maxf(0.05, windup_total), 0.0, 1.0)
 		sx *= 0.90 - 0.05 * wk
 		sy *= 1.08 + 0.06 * wk
-		off += Vector2(sin(bob_t * 32.0) * 2.5 * wk, 2.0)
+		off += Vector2(sin(bob_t * 12.0) * 0.9 * wk, 2.0)
 		rot += 0.05 * wk * (-1.0 if face_dir.x >= 0.0 else 1.0)
 	elif dash_time > 0.0:
 		sx *= 1.13
@@ -237,10 +237,10 @@ func _update_visual(dir: Vector2) -> void:
 		var hs := sin(hk * PI) * hit_squash_strength * 1.6
 		sx *= 1.0 + hs
 		sy *= 1.0 - hs * 0.75
-	paper.animate(get_physics_process_delta_time(),velocity,sprite.flip_h,cast_anim_t/maxf(.01,cast_anim_total),clampf(dash_windup/.5,0,1),dash_time>0)
-	sprite.position = off
+	paper.animate(get_physics_process_delta_time(),velocity,sprite.flip_h,cast_anim_t/maxf(.01,cast_anim_total),(1.0-clampf(dash_windup/(.52 if phase==1 else .38),0,1)) if dash_windup>0 else 0.0,dash_time>0)
+	sprite.position = sprite.position.lerp(off,1.0-exp(-get_physics_process_delta_time()*16.0))
 	sprite.scale = Vector2(display_scale * sx, display_scale * sy)
-	sprite.rotation = lerpf(sprite.rotation, rot, 0.35)
+	sprite.rotation = lerpf(sprite.rotation, rot, 1.0-exp(-get_physics_process_delta_time()*12.0))
 	var base_tint: Color = config.get("tint", Color.WHITE)
 	if phase == 2:
 		base_tint = Color(minf(1.45, base_tint.r * 1.1 + 0.07), base_tint.g * 0.84, base_tint.b * 0.84)

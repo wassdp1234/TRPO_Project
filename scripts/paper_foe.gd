@@ -1,11 +1,11 @@
 extends Node2D
 
 # Each drawing is centred at its own pivot. Textures are shared by all
-# instances, including the paper rims behind the articulated pieces.
+# instances, including the paper texture padding.
 static var sheets := {}
 const INK := "201528"
-const BONE := "ffe9bd"
-const GOLD := "ffbf52"
+const BONE := "eadbc1"
+const GOLD := "d9ae65"
 const COATS := {
 	"runner":"bf2651", "skeleton":"368783", "bomber":"ac4129",
 	"brute":"ad5333", "bulwark":"3f689c", "mortar":"82538e",
@@ -20,9 +20,14 @@ var phase := 0.0
 var pace := 0.0
 var time := 0.0
 var facing := 1.0
+var recoil := 0.0
+var anticipation := 0.0
+var rush_amount := 0.0
+var stride_rate := 0.0
 
 static func path(d: String, color: String, width := 1.6) -> String:
-	return '<path fill="#%s" stroke="#201528" stroke-width="%s" d="%s"/>' % [color,width,d]
+	var seam := Color(color).darkened(0.25).to_html(false)
+	return '<path fill="#%s" stroke="#%s" stroke-width="%s" d="%s"/>' % [color,seam,width*0.40,d]
 
 static func dot(x: float,y: float,r: float,c: String) -> String:
 	return '<circle cx="%s" cy="%s" r="%s" fill="#%s"/>' % [x,y,r,c]
@@ -32,108 +37,186 @@ static func drawing(id: String) -> Dictionary:
 		var base: Dictionary = drawing({"gear":"mortar","executioner":"brute","warden":"keeper","enemy_elite":"bulwark"}[id])
 		match id:
 			"gear":
-				base.head+=path("M-12 -17 L-13 -23 L-7 -22 L-5 -28 H2 L4 -23 L10 -25 L13 -18Z",GOLD)+dot(0,-20,5,INK)+dot(0,-20,3,"66eaff")
+				base.hat+=path("M-12 -17 L-13 -23 L-7 -22 L-5 -28 H2 L4 -23 L10 -25 L13 -18Z",GOLD)+dot(0,-20,5,INK)+dot(0,-20,3,"66eaff")
+				base.body+=path("M-10 2 L-5 0 L-2 7 L-10 9Z M10 2 L5 0 L2 7 L10 9Z","9e7654")+dot(0,5,3.8,"72bdc9")
 				base.back+=path("M-13 8 L-23 6 L-22 0 L-29 -2 L-27 -9 L-21 -10 L-22 -16 L-14 -18 L-11 -12 L-5 -9Z","de8746")
 			"executioner":
 				base.gear=path("M-2 12 V-24 H2 V12Z","bc7b52")+path("M-3 -21 Q9 -17 13 -25 Q19 -14 12 -5 Q6 -13 -3 -12Z","cfb9ed")+path("M12 -19 Q15 -15 12 -10 L10 -13Z","ffffff",0)
-				base.head+=path("M-16 -12 L0 -27 L15 -12 L2 -15 L-2 -10 L-6 -15Z","95204b")
+				base.body+=path("M-7 0 L0 4 L7 0 L4 8 L0 11 L-4 8Z","9a455d")+path("M-2 3 L2 3 V9 H-2Z",GOLD,0)
+				base.hat+=path("M-16 -12 L0 -27 L15 -12 L2 -15 L-2 -10 L-6 -15Z","95204b")
 			"warden":
+				base.body+=path("M-8 0 L-13 4 L-8 10 L0 6 L8 10 L13 4 L8 0Z","7b73a4")+dot(0,5,2,"be9bdb")
 				base.gear=path("M-2 15 V-24 H2 V15Z",GOLD)+path("M-8 -16 L-5 -24 L1 -30 L8 -23 L9 -16 L0 -9Z","872459")+dot(1,-20,4,"fff5a2")
 			"enemy_elite":
-				base.head+=path("M-16 -23 L-6 -17 L0 -27 L7 -18 L15 -23 L12 -12 H-12Z",GOLD)
+				base.body+=path("M-9 0 L0 5 L9 0 L6 8 L0 11 L-6 8Z","d4a25a")+path("M-2 3 L0 0 L2 3 L0 7Z","9e4251")
+				base.hat+=path("M-16 -23 L-6 -17 L0 -27 L7 -18 L15 -23 L12 -12 H-12Z",GOLD)
 				base.gear+=path("M-6 0 L0 -8 L6 0 L0 7Z","ff453a")
 		return base
 	var coat: String = COATS.get(id,"8053af")
-	var eyes := "ff6347"
+	var eyes := "e86453"
 	var trim := GOLD
-	var hood := "M-16 0 Q-21 -12 -10 -19 Q-3 -25 9 -20 Q19 -15 17 0 L12 6 H-11Z"
-	var mask := path("M-11 -7 Q3 -14 14 -8 L13 1 Q4 8 -10 1Z",INK)
+	var hood := "M-17 1 Q-21 -10 -15 -19 Q-4 -28 10 -21 Q20 -16 18 0 L12 7 H-12Z"
+	var mask := path("M-12 -8 Q0 -15 12 -8 L13 1 Q4 9 -10 3Z",INK)
 	var hat := ""
 	var gear := ""
-	var back := path("M-11 -1 L9 1 L15 21 L2 17 L-6 22 L-22 19Z",coat)+path("M-9 5 L-17 16 L-7 14Z","531c3b",0)
-	var body := path("M-10 0 L10 0 L14 16 Q1 21 -13 16Z",coat)+path("M-10 9 L11 10 L11 14 L-11 13Z","402338")+path("M-1 9 H5 V15 H-1Z",GOLD,1)
-	var foot := path("M-5 -5 H4 L5 -2 Q11 -2 9 4 H-5Z","45293d",1.9)+path("M-3 -3 H3 L3 -1 H-3Z","dc9157",0)
-	var fist := path("M-5 -2 Q-4 -7 2 -5 Q7 -4 5 3 Q2 7 -4 4Z","704057")+path("M-3 -2 L1 -4 L3 -2 L-2 0Z","e29b73",0)
+	var back := path("M-10 -2 Q0 2 10 -2 L16 20 L5 17 L0 22 L-7 17 L-18 20Z",coat)+path("M-8 3 L-15 17 L-7 14Z","531c3b",0)
+	var foot := path("M-4 -11 L4 -11 L5 -3 Q10 -3 10 3 L8 5 H-5Z","4c2b3c")+path("M-5 2 H9 L8 5 H-5Z","2d2130",0)+path("M-3 -5 H4 V-3 H-3Z",GOLD,0)
+	var fist := path("M-5 -3 Q-4 -7 2 -6 Q7 -4 5 3 Q3 7 -3 5 L-6 2Z","704057")+path("M-3 -3 Q0 -5 3 -3 L2 -1 L-3 0Z","a66a69",0)+path("M-4 3 Q0 5 4 3 L3 4 L-3 5Z",GOLD,0)
+	var crest := path("M-3 4 L0 1 L3 4 L0 8Z",GOLD,0)
+	var shoulder_extra := ""
 	match id:
 		"slime","slimelet":
 			var jelly := "M-20 1 Q-22 -4 -17 -7 Q-13 -23 2 -21 Q17 -20 18 -6 Q25 2 17 5 Q11 9 5 6 Q-2 10 -8 6 Q-18 10 -20 1Z"
 			var blob := path(jelly,"714497" if id=="slime" else "37618e",2.0)
 			blob += path("M-17 0 Q-14 -20 2 -19 Q14 -17 15 -7 Q11 2 -2 1 Q-8 4 -17 0Z","bf80e4" if id=="slime" else "61c4d6",0)
-			blob += path("M-13 -8 Q-12 -17 -3 -16 Q-9 -13 -9 -9Z","ffdeed",0)+dot(-4,-13,1.3,"fffcec")
+			blob += path("M-15 -8 Q-13 -17 -4 -16 Q-11 -13 -10 -7Z","e2bfdc" if id=="slime" else "b2e2dc",0)+path("M-18 1 Q-2 5 16 0 L14 5 Q6 8 0 5 Q-8 9 -18 1Z","65507b" if id=="slime" else "396782",0)
 			blob += path("M-5 -4 L6 -2 L9 -4 Q4 6 -5 -4Z",INK,1)+path("M0 -3 L3 -3 L2 0Z",BONE,0)
 			return {"head":blob,"eyes":dot(-4,-7,2.4,INK)+dot(8,-7,2.4,INK)+dot(-3,-8,.9,BONE)+dot(9,-8,.9,BONE)}
 		"runner":
-			hood="M-14 3 L-21 -8 L-15 -9 L-24 -24 L-7 -18 Q0 -21 8 -17 L17 -25 L16 -12 L19 -8 L14 3 L3 7Z"
+			hood="M-16 2 Q-22 -8 -17 -12 L-23 -25 Q-12 -23 -6 -18 Q0 -22 8 -19 L18 -25 L17 -11 Q23 -5 16 3 L4 8Z"
 			hat=path("M-18 -19 L-10 -15 L-13 -12Z M11 -15 L15 -20 L14 -13Z","ff8879",0)
 			mask+=path("M-4 0 L9 0 L7 5 L5 1 L1 5Z",BONE,1)
-			gear=path("M-4 -2 L4 -13 L3 -4 L10 -11 L7 0Z",BONE,1.2)
+			gear=path("M-5 -1 L0 -13 L3 -15 L2 -3 L9 -13 L11 -11 L7 2Z",BONE,1.2)+path("M-4 -1 L7 2 L4 5 L-5 3Z","87515e")
+			crest=path("M-5 3 L1 0 L0 4 L5 4 L-1 10 L0 6Z",GOLD,0)
 			back=path("M-6 1 Q-17 5 -28 -1 L-22 6 L-31 10 Q-14 14 0 6Z","e33243")
 		"skeleton":
-			eyes="76ffbd"
-			hood="M-15 -4 Q-20 -21 0 -21 Q17 -21 16 -7 L13 -1 L10 0 L10 6 H-5 L-6 1Z"
+			eyes="86d4bc"
+			hood="M-16 -5 Q-20 -15 -9 -21 Q1 -25 12 -19 Q19 -14 17 -4 L12 1 L11 7 Q2 10 -6 7 L-7 1Z"
 			coat=BONE
 			mask=dot(-4,-7,5,INK)+dot(9,-7,4.6,INK)+path("M1 0 L3 -4 L5 0Z M0 6 V3 M5 6 V3",INK,1)
 			hat=path("M-16 -12 Q-20 -23 -5 -24 Q10 -27 17 -16 L15 -12 Q5 -20 -16 -12Z","2fa29a")+path("M-10 -18 L-6 -23 L-5 -18 L-1 -16 L-7 -16Z",GOLD,0)
-			gear=path("M-4 -16 Q17 1 -4 16 L-1 11 Q9 0 -4 -12Z","ee9f50")+path("M-4 -14 V14 M-9 0 H10 L6 -3 L12 0 L6 3",BONE,1.1)
+			gear=path("M-4 -17 Q18 0 -4 17 L-2 12 Q10 0 -2 -12Z","b57b4a")+path("M-4 -14 Q11 0 -4 14 L-2 10 Q7 0 -2 -10Z",GOLD,0)+path("M-4 -15 V15 M-9 0 H10 L6 -3 L12 0 L6 3",BONE,1.1)
+			crest=path("M-6 2 Q0 0 6 2 L4 5 L-4 5Z M-5 6 Q0 4 5 6 L3 8 H-3Z",BONE,0)
 		"bomber":
 			hood="M-15 1 Q-24 -20 0 -21 Q21 -19 16 0 L10 5 H-10Z"
 			coat="463047"
 			hat=path("M-6 -19 L-6 -24 H5 V-19Z",GOLD)+path("M0 -24 Q3 -31 10 -27 L9 -25 Q4 -28 2 -23Z","e0a466",1)
-			gear=dot(0,0,9,INK)+dot(0,0,7,"504058")+dot(-2,-3,2,BONE)+path("M-3 -7 L-2 -11 L3 -10 L4 -7Z",GOLD)
+			gear=dot(0,0,9,"352c3f")+path("M-7 -2 Q-7 -7 0 -7 Q-2 -2 -5 1Z","817087",0)+path("M-7 3 Q0 7 7 3 L5 6 Q0 9 -5 6Z","47334a",0)+path("M-3 -7 L-2 -11 L3 -10 L4 -7Z",GOLD)+dot(-2,-3,1.5,BONE)
+			crest=path("M-4 6 L0 -1 L4 6Z",GOLD)+dot(0,4,.9,INK)
 		"shaman":
-			eyes="9aff97"
+			eyes="a7d991"
 			hood="M-17 3 L-13 -15 L1 -26 L15 -13 L19 5 L6 2 L1 7Z"
 			hat=path("M-12 -13 L-21 -19 L-20 -27 L-17 -21 L-12 -20 L-13 -26 L-8 -17Z M11 -13 L19 -23 L19 -17 L24 -21 L21 -15 L14 -10Z",BONE)
-			gear=path("M-2 12 L-1 -12 H2 L2 12Z","c6824a")+path("M-7 -16 L0 -24 L7 -16 L0 -8Z","69fecd")+path("M-3 -16 L0 -21 L1 -16Z",BONE,0)
+			gear=path("M-2 12 L-1 -12 H2 L2 12Z","ad7951")+path("M-6 -15 L0 -24 L7 -15 L0 -8Z","79cdb5")+path("M0 -24 L7 -15 L0 -8Z","448a99",0)+path("M-3 -16 L0 -21 L1 -16Z",BONE,0)
+			crest=path("M-5 3 L0 -1 L5 3 L0 9Z","9ecba2",0)+dot(0,4,1.4,INK)
 		"brute","colossus":
 			hood="M-19 0 L-17 -15 L-9 -21 H9 L18 -14 L19 -1 L7 7 H-9Z"
 			hat=path("M-15 -10 Q-25 -14 -21 -24 L-17 -18 L-10 -16Z M14 -10 L11 -17 L20 -23 Q22 -15 14 -10Z",BONE)
 			mask+=path("M-11 0 L-7 -4 L-6 2 L6 3 L12 -5 L13 3 L4 7 H-7Z","dfa258")
-			gear=path("M-2 10 L-3 -14 L2 -15 L2 10Z","a86043")+path("M-10 -17 L-7 -23 L8 -20 L10 -11 L-8 -10Z","89748a")+path("M-7 -19 L7 -17 L6 -14 L-7 -15Z",GOLD,0)
-			body+=path("M-14 0 L-22 6 L-16 11 L-6 8 L-3 2Z","bd7044")
+			gear=path("M-2 12 L-3 -14 L2 -15 L3 12Z","a86043")+path("M-12 -17 L-8 -24 L9 -21 L12 -12 L-9 -10Z","85768a")+path("M-12 -17 L-9 -10 L-6 -13 L-9 -20Z","51465e",0)+path("M-7 -20 L8 -18 L7 -15 L-7 -17Z",GOLD,0)+dot(6,-14,1.8,"c5b7c5")
+			crest=path("M-7 1 L0 3 L7 1 L5 6 L0 9 L-5 6Z",GOLD,0)
+			shoulder_extra=path("M-14 1 Q-20 1 -21 7 L-16 11 L-8 7 L-6 2Z","bd7044")+path("M10 1 Q16 -1 19 5 L16 10 L9 8Z","bd7044")
 			if id=="colossus":
 				hat+=path("M-10 -16 L-6 -28 L0 -22 L6 -28 L10 -16 L1 -11Z",GOLD)
 		"bulwark","elite","keeper":
-			eyes="77ecff" if id!="elite" else "ff4472"
+			eyes="83cfe3" if id!="elite" else "dd5571"
 			hat=path("M-16 -11 Q-6 -17 0 -13 L7 -22 L13 -13 L17 -11 L4 -8 L1 -1 L-3 -9Z",GOLD)
 			hat+=path("M-12 -15 Q-16 -28 3 -25 L-2 -29 Q16 -28 8 -18 L0 -21Z","ee304d" if id!="keeper" else "aaabff")
 			mask+=path("M-12 -2 L2 0 L14 -3 L10 4 L1 8 L-8 4Z","716589")
 			gear=path("M-11 -10 L1 -14 L11 -10 L10 4 L0 14 L-10 5Z",GOLD)+path("M-8 -7 L0 -10 L8 -7 L7 3 L0 10 L-7 3Z",coat)+path("M0 -7 L4 0 L0 6 L-4 0Z",BONE,0)
 			if id!="bulwark":
-				gear=path("M-3 -4 L-3 -20 L1 -29 L5 -20 L3 -4Z","ecdaff")+path("M-8 -8 L0 -5 L8 -8 L6 -2 L1 0 L-6 -2Z",GOLD)
+				gear=path("M-3 -4 L-3 -20 L1 -29 L5 -20 L3 -4Z","d7d4e5")+path("M1 -29 L5 -20 L3 -4 H0Z","82849e",0)+path("M-8 -8 L0 -5 L8 -8 L6 -2 L1 0 L-6 -2Z",GOLD)+path("M-1 0 H2 V7 H-1Z","5a3448")
 				hat+=path("M-20 -22 L-10 -18 L-11 -24 L0 -17 L11 -25 L10 -19 L19 -24 L13 -13 L0 -10 L-13 -13Z",GOLD)
 		"mortar","engine":
 			hat=path("M-17 -10 L-17 -16 L-10 -17 L-9 -23 H6 L7 -18 L16 -15 L18 -10Z","d78542")
 			mask=dot(-5,-6,6,INK)+dot(9,-6,6,INK)+dot(-5,-6,4,GOLD)+dot(9,-6,4,GOLD)
-			gear=path("M-6 4 L-7 -7 L8 -17 L15 -7 L3 5Z","594558")+path("M4 -16 L10 -20 L19 -8 L13 -4Z",GOLD)+path("M-5 -3 L3 -10 L6 -6 L-1 0Z","907b93",0)
+			gear=path("M-6 4 L-7 -7 L8 -17 L15 -7 L3 5Z","594558")+path("M4 -16 L10 -20 L19 -8 L13 -4Z",GOLD)+path("M-5 -3 L3 -10 L6 -6 L-1 0Z","907b93",0)+path("M10 -17 L16 -8 L13 -6 L7 -15Z","644b44",0)
+			crest=dot(0,4,4,GOLD)+dot(0,4,2,INK)
 			back=path("M-17 17 L-22 -11 H-13 L-11 1 L8 0 V19Z","996146")
 			if id=="engine":
 				back+=path("M-23 -12 L-25 -26 H-13 V-12Z M10 -14 V-25 H21 L19 -11Z","ba7542")
 				hat+=dot(0,-17,6,INK)+dot(0,-17,4,"ff5522")
 		"architect":
-			eyes="75fff5"
+			eyes="76d9d4"
 			hood="M-16 0 L-13 -23 L-5 -17 L2 -31 L10 -17 L17 -22 L16 1 L2 8Z"
 			hat=path("M-11 -17 L1 -13 L12 -18 L1 -8Z M-2 -19 L2 -26 L5 -19 L2 -15Z",GOLD)
-			gear=path("M-7 -4 L1 -18 L9 -4 L1 8Z","65fcfc")+path("M1 -13 L5 -4 L1 2 L-3 -4Z","413d6d")
-	var face := path(hood,coat,2.0)+path("M-13 -10 Q-9 -19 2 -18 Q-8 -15 -10 -9Z","fbd7ae",0)+mask+hat
-	var gaze := path("M-9 -10 L-1 -7 Q-3 0 -8 -5Z M6 -7 L13 -10 L12 -5 Q8 -1 6 -7Z",eyes,0)
-	gaze+=dot(-5,-6,1,BONE)+dot(10,-6,1,BONE)
+			gear=path("M-7 -4 L1 -18 L9 -4 L1 8Z","82d5d1")+path("M1 -18 L9 -4 L1 8Z","49899e",0)+path("M1 -13 L5 -4 L1 2 L-3 -4Z","413d6d")
+			crest=path("M-5 4 L0 -1 L5 4 L0 9Z","8ed9ce")+dot(0,4,1.6,BONE)
+	var dark := Color(coat).darkened(.25).to_html(false)
+	var light := Color(coat).lightened(.15).to_html(false)
+	var body := path("M-11 0 Q0 -4 11 0 L14 15 Q0 20 -14 15Z",coat)
+	body += path("M-10 1 L-5 1 L-4 14 L-12 15Z M10 1 L5 1 L4 14 L12 15Z",dark,0)
+	body += path("M-8 0 L0 5 L8 0 L4 7 L0 10 L-4 7Z",light,0)
+	body += crest + path("M-13 12 Q0 15 13 12 L13 16 Q0 18 -13 16Z","3f293b",0)
+	body += path("M-3 12 H3 V17 H-3Z",GOLD,0)+path("M-1 13 H1 V16 H-1Z","573241",0)
+	body += shoulder_extra
+	# Class silhouettes and armor accents. The large bosses are visibly broader
+	# than the regular guards, with distinct paper armor and cape panels.
+	match id:
+		"runner":
+			body += path("M-11 0 L-5 -2 L-1 5 L-7 8 L-13 4Z M11 0 L5 -2 L1 5 L7 8 L13 4Z","a94458")
+		"skeleton":
+			body += path("M-10 1 Q0 -3 10 1 L7 5 L-7 5Z","367e78")+path("M-5 6 H5 L3 8 H-3Z M-4 9 H4 L2 11 H-2Z",BONE,0)
+		"bomber":
+			body += path("M-10 1 L-6 -1 L8 12 L5 15Z","86574d")+dot(7,5,3.3,"b75c47")+dot(7,5,1.3,GOLD)
+		"shaman":
+			back += path("M-9 0 L-18 17 L-11 15 L-7 23 L0 19 L7 23 L14 16 L9 0Z","396556")
+			body += path("M-7 0 L0 5 L7 0 L4 12 L0 16 L-4 12Z","83a27a")+path("M0 5 L3 9 L0 12 L-3 9Z","c5d5a5")
+		"brute","colossus":
+			body += path("M-12 0 Q-18 -1 -20 5 L-17 12 L-8 8 L-7 1Z M12 0 Q18 -1 20 5 L17 12 L8 8 L7 1Z","a56545")
+			body += path("M-17 4 L-10 3 L-12 8 L-17 9Z M17 4 L10 3 L12 8 L17 9Z","cf9563",0)
+			if id=="colossus":
+				body += path("M-13 6 L-8 1 L0 6 L8 1 L13 6 L10 14 L0 18 L-10 14Z","784040")
+				body += path("M-5 8 L0 5 L5 8 L3 14 L-3 14Z",GOLD)+dot(0,10,2,"ed7850")
+				back += path("M-14 -2 L-25 16 L-12 15 L-6 25 L0 20 L6 25 L18 16 L14 -2Z","7c3040")
+		"bulwark","elite","keeper":
+			body += path("M-13 0 L-7 -2 L0 5 L7 -2 L13 0 L10 7 L0 12 L-10 7Z",light)
+			body += path("M-4 5 L0 1 L4 5 L0 9Z",GOLD)
+			if id=="keeper":
+				back += path("M-14 -2 L-20 24 L-8 21 L0 28 L8 21 L20 24 L14 -2Z","494064")
+				body += path("M-12 1 L-21 4 L-16 12 L-9 8Z M12 1 L21 4 L16 12 L9 8Z","8477aa")+path("M-19 4 L-13 3 L-12 7 L-17 8Z M19 4 L13 3 L12 7 L17 8Z",GOLD,0)
+		"mortar","engine":
+			body += path("M-10 1 H10 L13 13 L0 17 L-13 13Z","71515b")+dot(0,6,5,GOLD)+dot(0,6,3,"382e40")+dot(0,6,1.5,"d7784e")
+			if id=="engine":
+				body += path("M-12 0 L-21 2 L-18 13 L-10 10Z M12 0 L21 2 L18 13 L10 10Z","a66d44")
+				body += dot(-16,6,2.4,"ddae62")+dot(16,6,2.4,"ddae62")
+		"architect":
+			back += path("M-12 -1 L-22 20 L-12 17 L0 28 L12 17 L22 20 L12 -1Z","315b73")
+			body += path("M-13 0 L-6 0 L0 6 L6 0 L13 0 L10 13 L0 20 L-10 13Z","52818d")
+			body += path("M0 3 L5 8 L0 15 L-5 8Z",GOLD)+path("M0 5 L3 8 L0 12 L-3 8Z","72d0c9")
+	var face := path(hood,coat,1.2)+path("M-15 -9 Q-13 -21 1 -21 Q-8 -15 -10 -8Z",light,0)
+	face += mask
+	# Mask and eyes share a single pivot, and the helmet/hood ornament is a separate cutout.
+	var gaze := ""
+	if id=="skeleton":
+		gaze = dot(-4,-7,3.0,eyes)+dot(9,-7,2.7,eyes)+dot(-3,-8,1.0,BONE)+dot(10,-8,.9,BONE)
+	elif id in ["mortar","engine"]:
+		gaze = dot(-5,-6,2.5,"be543c")+dot(9,-6,2.5,"be543c")+dot(-4,-7,.9,BONE)+dot(10,-7,.9,BONE)
+	else:
+		gaze = path("M-10 -10 Q-6 -12 -1 -8 Q1 -2 -5 -1 Q-11 -3 -10 -10Z M5 -8 Q10 -12 14 -10 Q15 -3 9 -1 Q4 -2 5 -8Z",eyes,0)
+		gaze += dot(-5,-5,2.0,INK)+dot(9,-5,2.0,INK)+dot(-4,-7,1.15,BONE)+dot(10,-7,1.15,BONE)
+		gaze += path("M-11 -11 L-9 -12 L0 -9 L-1 -7Z M5 -9 L14 -12 L15 -11 L6 -7Z",INK,0)
 	if id=="bomber":
-		gaze+=path("M10 -32 L12 -28 L17 -27 L12 -25 L10 -21 L8 -26 L4 -28 L9 -29Z",GOLD,0)
-	return {"back":back,"body":body,"boot":foot,"head":face,"eyes":gaze,"fist":fist,"gear":gear,"arm":path("M0 -3 H15 V3 H0Z",coat,1.3)}
+		hat+=path("M10 -32 L12 -28 L17 -27 L12 -25 L10 -21 L8 -26 L4 -28 L9 -29Z",GOLD,0)
+	var arm := path("M0 -3.2 Q5 -4.5 12 -3 H15 V3 H0Z",dark,1.0)+path("M2 -2 Q6 -3 9 -2 L9 -1 H2Z",light,0)
+	return {"back":back,"body":body,"boot":foot,"head":face,"hat":hat,"eyes":gaze,"fist":fist,"gear":gear,"arm":arm}
+
+static func bake_source(id: String) -> Dictionary:
+	var sources := drawing(id)
+	var output := {}
+	for key in sources:
+		if str(sources[key]).is_empty():
+			continue
+		var pixels := Image.new()
+		pixels.load_svg_from_string('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320" viewBox="-40 -40 80 80"><g stroke-linejoin="round" stroke-linecap="round">'+sources[key]+'</g></svg>')
+		var bounds := pixels.get_used_rect().grow(15)
+		var pic := pixels.get_region(bounds)
+		pic.generate_mipmaps()
+		output[key] = [ImageTexture.create_from_image(pic),(Vector2(bounds.position)+Vector2(bounds.size)*.5-Vector2.ONE*160)/4]
+	return output
 
 static func bake(id: String) -> Dictionary:
 	if sheets.has(id):
 		return sheets[id]
-	var sources := drawing(id)
 	var output := {}
-	for key in sources:
-		var pixels := Image.new()
-		pixels.load_svg_from_string('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320" viewBox="-40 -40 80 80"><g stroke-linejoin="round" stroke-linecap="round">'+sources[key]+'</g></svg>')
-		var bounds := pixels.get_used_rect().grow(6)
-		var pic := pixels.get_region(bounds)
-		pic.generate_mipmaps()
-		output[key] = [ImageTexture.create_from_image(pic),(Vector2(bounds.position)+Vector2(bounds.size)*.5-Vector2.ONE*160)/4]
+	var data: Dictionary = preload("res://scripts/paper_foe_atlas.gd").REGIONS.get(id, {})
+	for key in data:
+		var region: Array = data[key]
+		var texture := AtlasTexture.new()
+		texture.atlas = preload("res://art/paper_foe_atlas.png")
+		texture.region = Rect2(float(region[0]),float(region[1]),float(region[2]),float(region[3]))
+		texture.filter_clip = true
+		output[key] = [texture,Vector2(float(region[4]),float(region[5]))]
 	sheets[id] = output
 	return output
 
@@ -142,16 +225,10 @@ func piece(key: String, alias := "") -> void:
 	var item := Sprite2D.new()
 	item.texture = pair[0]
 	item.offset = pair[1]*4
-	item.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	item.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	item.scale = Vector2.ONE*.25
 	add_child(item)
 	parts[alias if alias else key] = item
-	if key!="eyes":
-		var rim := item.duplicate() as Sprite2D
-		rim.material = preload("res://art/foe_rim.tres")
-		add_child(rim)
-		move_child(rim,0)
-		item.set_meta("rim",rim)
 
 func build(parent_sprite: Sprite2D, id: String, large := false) -> void:
 	kind=id
@@ -161,112 +238,129 @@ func build(parent_sprite: Sprite2D, id: String, large := false) -> void:
 	time = float(get_instance_id()%100)/17.0
 	bake(id)
 	if not goo:
-		for key in ["back","boot","arm","body","head","eyes","fist","gear","fist"]:
+		for key in ["back","boot","arm","body","head","hat","eyes","fist","gear","fist"]:
+			if not sheets[kind].has(key):
+				continue
 			piece(key,"grip" if key=="fist" and parts.has("fist") else "")
 			if key=="boot":
 				piece("boot","front")
+			elif key=="arm":
+				piece("arm","left_arm")
 	else:
 		piece("head")
 		piece("eyes")
 	animate(0,Vector2.ZERO,false,0,0,false)
 
 func animate(dt: float, movement: Vector2, left: bool, attack: float, wind: float, rush: bool) -> void:
-	time+=dt
+	time += dt
 	var size_factor := 2.0 if boss else 1.0
-	facing = move_toward(facing,-1.0 if left else 1.0,dt*19)
-	scale = Vector2((-1 if facing<0 else 1)*maxf(.14,absf(facing)),1)*size_factor
-	pace = move_toward(pace,clampf(movement.length()/40,0,1),dt*10)
-	var backwards := movement.x*scale.x < -5
-	phase = fposmod(phase+dt*minf(20,movement.length()/(5.7*size_factor))*(-1 if backwards else 1),TAU)
+	var blend := 1.0 - exp(-dt * 13.0) if dt > 0 else 1.0
+	facing = move_toward(facing, -1.0 if left else 1.0, dt * 10.0)
+	var turn_width := 0.06 + 0.94 * smoothstep(0.0, 1.0, absf(facing))
+	scale = Vector2(-turn_width if facing < 0 else turn_width,1) * size_factor
+	pace = lerpf(pace, clampf(movement.length()/40.0,0,1), blend)
+	var direction := -1.0 if movement.x * scale.x < -5 else 1.0
+	stride_rate = lerpf(stride_rate, minf(14.0, movement.length()/(6.8*size_factor))*direction, blend)
+	phase = fposmod(phase+dt*stride_rate,TAU)
 	var swing := sin(phase)*pace
 	var hop := cos(phase*2)*pace
-	var breath := sin(time*3.4)
-	var hit := sin(clampf(attack,0,1)*PI)
-	var tilt := hit*.18-wind*.16+(.24 if rush else 0.0)
+	var breath := sin(time*2.7)
+	recoil = lerpf(recoil, pow(sin(clampf(attack,0,1)*PI),1.2), 1.0-exp(-dt*26.0) if dt>0 else 1.0)
+	anticipation = lerpf(anticipation, clampf(wind,0,1), blend)
+	rush_amount = lerpf(rush_amount, float(rush), blend)
+	var hit := recoil
+	var tilt := hit*.10-anticipation*.10+rush_amount*.13
 	var head: Sprite2D = parts.head
 	if goo:
-		var jump := maxf(0,sin(phase))*pace
-		var squash := .13*pace*cos(phase*2)+.04*breath-.19*hit
-		head.position=Vector2(4*hit,13-jump*11+squash*5)
+		var jump := pow(maxf(0,sin(phase)),2.0)*pace
+		var squash := .09*pace*cos(phase*2)+.025*breath-.12*hit
+		head.position=Vector2(3*hit,13-jump*8+squash*4)
 		head.scale=Vector2(1+squash,1-squash)*.25
 		head.rotation=tilt
 	else:
-		var bob := 1.3*hop+breath*.7+2*wind
+		var bob := .85*hop+breath*.45+1.4*anticipation
 		for i in 2:
 			var foot: Sprite2D = parts.boot if i==0 else parts.front
-			var side := 1 if i==0 else -1
-			var up := maxf(0,cos(phase)*side)*pace
-			foot.position=Vector2(side*(6*(1-pace)+swing*9),21-up*7)
-			foot.rotation=-side*swing*.36
+			var side := 1.0 if i==0 else -1.0
+			var cycle := fposmod(phase/TAU+i*.5,1.0)
+			var air := maxf(0.0,(cycle-.5)*2.0)
+			var reach := cos(cycle*TAU)
+			foot.position = Vector2(side*lerpf(6.6,4.0,pace)+reach*pace*7.0,20.0-pow(sin(air*PI),2.0)*pace*5.0)
+			foot.rotation = -reach*pace*.22 + sin(air*PI)*pace*.10
+			foot.flip_h = i==1
 		parts.body.position=Vector2(0,bob)
 		parts.body.rotation=tilt
 		parts.back.position=Vector2(-1,bob-1)
-		parts.back.rotation=.2*pace+.08*sin(time*6)+tilt
-		head.position=Vector2(tilt*15,-2+bob+.55*sin(phase*2-.5)*pace)
-		head.rotation=.06*swing+.6*tilt
-		parts.fist.position=Vector2(-13+swing*5,10+bob-absf(swing)*3)
-		parts.gear.position=Vector2(14+5*hit,10+bob-2*swing)
-		parts.gear.rotation=.13+.09*swing
+		parts.back.rotation=.12*pace+.035*sin(time*4)+tilt
+		head.position=Vector2(tilt*7,-2+bob-.35*hop)
+		head.rotation=.025*swing+.45*tilt
+		parts.fist.position=Vector2(-12+swing*3,10+bob-absf(swing)*2)
+		var hand_target := Vector2(14+3*hit,10+bob-swing)
+		var gear_angle := .12+.045*swing
 		match kind:
 			"skeleton":
-				parts.fist.position.x+=hit*17
-				parts.gear.position.x-=hit*8
+				parts.fist.position.x += hit*10
+				hand_target.x -= hit*5
 			"mortar","engine","gear":
-				parts.gear.position+=Vector2(-5,3)*hit
-				parts.gear.rotation-=hit*.4
+				hand_target += Vector2(-3,2)*hit
+				gear_angle -= hit*.26
 			"shaman","architect":
-				parts.gear.position.x+=4
-				parts.gear.position.y+=2*breath-hit*11
-				parts.gear.rotation+=hit*.45
+				hand_target += Vector2(4,breath-hit*7)
+				gear_angle += hit*.30
 			"bulwark","bomber","enemy_elite":
-				parts.gear.position.y-=hit*5
+				hand_target.y -= hit*3
 			_:
 				if kind in ["brute","colossus","keeper","elite","executioner","warden"]:
-					parts.gear.position.x+=5+5*wind
-					parts.gear.rotation+=.26
-				parts.gear.rotation+=1.2*hit-.45*wind
-				parts.gear.position.y-=wind*9
-		var shoulder := Vector2(6,7+bob)
-		var reach: Vector2 = parts.gear.position-shoulder
-		parts.arm.position=shoulder
-		parts.arm.rotation=reach.angle()
-		parts.arm.scale.x=reach.length()/60.0
-		parts.grip.position=parts.gear.position
-		parts.grip.scale=Vector2.ONE*.20
-		parts.grip.visible=kind not in ["bulwark","enemy_elite","bomber","architect","mortar","engine","gear"]
-		parts.grip.get_meta("rim").visible=parts.grip.visible
-	var blink := smoothstep(.0,.08,absf(fmod(time,3.55)-1.75))
-	parts.eyes.transform=head.transform
-	parts.eyes.scale.y*=.22+.78*blink
-	parts.eyes.position+=Vector2(0,-5*(1-blink))
-	for key in parts:
-		var item: Sprite2D = parts[key]
-		if item.has_meta("rim"):
-			item.get_meta("rim").transform=item.transform
+					hand_target.x += 5+3*anticipation
+					gear_angle += .23
+				gear_angle += 1.0*hit-.30*anticipation
+				hand_target.y -= anticipation*6
+		parts.gear.position = hand_target
+		parts.gear.rotation = gear_angle
+		parts.grip.position = hand_target
+		parts.grip.rotation = gear_angle*.4
+		parts.grip.scale = Vector2.ONE*.20
+		parts.grip.visible = kind not in ["bulwark","enemy_elite","bomber","architect","mortar","engine","gear"]
+		# Both arms pivot from the torso to their hands, keeping the joints covered.
+		attach_arm(parts.arm,Vector2(7,6).rotated(tilt)+parts.body.position,hand_target)
+		attach_arm(parts.left_arm,Vector2(-7,6).rotated(tilt)+parts.body.position,parts.fist.position)
+		if parts.has("hat"):
+			parts.hat.transform = head.transform
+	var blink := smoothstep(.0,.11,absf(fmod(time,3.55)-1.75))
+	parts.eyes.transform = head.transform
+	parts.eyes.scale.y *= .12+.88*blink
+	parts.eyes.position += Vector2(0,-5*(1-blink))
+
+func attach_arm(arm: Sprite2D, shoulder: Vector2, hand: Vector2) -> void:
+	var reach := hand-shoulder
+	arm.position = shoulder
+	arm.rotation = reach.angle()
+	arm.scale = Vector2(maxf(.04,reach.length()/60.0),.25)
 
 # Transfer only the artwork. The actor can immediately leave combat.
 func fall(container: Node) -> void:
+	var old_tint: Color = get_parent().modulate
 	reparent(container,true)
-	var duration := .78 if boss else .46
+	modulate *= old_tint
+	var duration := .92 if boss else .65
 	var tween := create_tween().set_parallel()
-	tween.tween_property(self,"modulate:a",0.0,duration*.55).set_delay(duration*.45)
+	tween.tween_property(self,"modulate:a",0.0,duration*.40).set_delay(duration*.60).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
 	var i := 0
 	for key in parts:
 		var part: Sprite2D = parts[key]
-		if key=="eyes":
-			part.hide()
+		if not part.visible:
 			continue
-		var drift := Vector2(-14+float(i%4)*10,-18-i%3*6)
-		if goo:
-			drift=Vector2(0,-7)
+		var drift := Vector2(-10+float(i%5)*5,-8-i%3*3) if not goo else Vector2(0,-3)
 		var origin := part.position
 		var start := part.rotation
-		tween.tween_method(_tumble.bind(part,origin,drift,start),0.0,1.0,duration)
+		var start_scale := part.scale
+		tween.tween_method(_tumble.bind(part,origin,drift,start,start_scale),0.0,1.0,duration)
 		i+=1
 	tween.chain().tween_callback(queue_free)
 
-func _tumble(t: float, part: Sprite2D, origin: Vector2, drift: Vector2, start: float) -> void:
-	part.position = origin+drift*t+Vector2.DOWN*(12 if goo else 52)*t*t
-	part.rotation=start+drift.x*.11*t
-	part.scale=Vector2(1+sin(t*PI)*.5 if goo else 1,1-t*t)*.25
-	part.get_meta("rim").transform=part.transform
+func _tumble(t: float, part: Sprite2D, origin: Vector2, drift: Vector2, start: float, start_scale: Vector2) -> void:
+	var peel := smoothstep(.08,.58,t)
+	var settle := smoothstep(.36,1.0,t)
+	part.position = origin+drift*peel+Vector2.DOWN*(9 if goo else 26)*settle
+	part.rotation = start+drift.x*.055*peel
+	part.scale = start_scale*Vector2(1.0+sin(t*PI)*.2 if goo else 1.0-.12*settle, maxf(.02,1.0-settle))

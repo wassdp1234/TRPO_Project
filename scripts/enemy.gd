@@ -422,7 +422,7 @@ func _clamp_and_visual(dir: Vector2, delta: float = 0.016) -> void:
 	if absf(face_dir.x) > 0.1:
 		sprite.flip_h = face_dir.x < 0.0
 	# Базовые параметры процедурной анимации.
-	var off := Vector2(0, sin(bob_t) * 2.0)
+	var off := Vector2(0, sin(bob_t) * 0.6)
 	var sx := 1.0
 	var sy := 1.0
 	var rot := 0.0
@@ -430,7 +430,7 @@ func _clamp_and_visual(dir: Vector2, delta: float = 0.016) -> void:
 	if anim_t > 0.0:
 		var ak := 1.0 - clampf(anim_t / maxf(0.01, anim_total), 0.0, 1.0)
 		var lunge := sin(ak * PI)
-		off += anim_dir * (anim_push * lunge)
+		off += anim_dir * (anim_push * lunge * 0.65)
 		if absf(anim_squash) > 0.001:
 			sx *= 1.0 + anim_squash * lunge
 			sy *= 1.0 - anim_squash * 0.7 * lunge
@@ -441,7 +441,7 @@ func _clamp_and_visual(dir: Vector2, delta: float = 0.016) -> void:
 		var wk := clampf(1.0 - dash_windup / 0.34, 0.0, 1.0)
 		sx *= 0.86 - 0.04 * wk
 		sy *= 1.10 + 0.05 * wk
-		off += Vector2(sin(bob_t * 7.0) * 2.5 * wk, 1.5)
+		off += Vector2(sin(bob_t * 7.0) * 0.7 * wk, 1.5)
 	# Сам рывок: вытянуться вдоль направления.
 	elif dash_time > 0.0:
 		sx *= 1.2
@@ -453,7 +453,7 @@ func _clamp_and_visual(dir: Vector2, delta: float = 0.016) -> void:
 		var sk := clampf(1.0 - slam_windup / 0.72, 0.0, 1.0)
 		sx *= 1.0 - 0.1 * sk
 		sy *= 1.0 + 0.12 * sk
-		off += Vector2(sin(bob_t * 8.0) * 2.5 * sk, 2.0 * sk)
+		off += Vector2(sin(bob_t * 8.0) * 0.7 * sk, 2.0 * sk)
 	# Реакция на попадание (squash-and-stretch).
 	if hit_squash_t > 0.0:
 		var hk := hit_squash_t / 0.16
@@ -468,11 +468,11 @@ func _clamp_and_visual(dir: Vector2, delta: float = 0.016) -> void:
 		var c3 := c1 + 1.0
 		var ease_back := 1.0 + c3 * pow(pk - 1.0, 3.0) + c1 * pow(pk - 1.0, 2.0)
 		pop_mult = 0.2 + 0.8 * ease_back
-	var prep := maxf(clampf(dash_windup/.34,0,1),clampf(slam_windup/.72,0,1))
+	var prep := (1.0-clampf(dash_windup/.34,0,1)) if dash_windup>0 else ((1.0-clampf(slam_windup/.72,0,1)) if slam_windup>0 else 0.0)
 	paper.animate(delta,velocity,sprite.flip_h,anim_t/maxf(.01,anim_total),prep,dash_time>0)
-	sprite.position = off
+	sprite.position = sprite.position.lerp(off,1.0-exp(-delta*18.0))
 	sprite.scale = Vector2(display_scale * sx * pop_mult, display_scale * sy * pop_mult)
-	sprite.rotation = lerpf(sprite.rotation, rot, 0.35)
+	sprite.rotation = lerpf(sprite.rotation, rot, 1.0-exp(-delta*14.0))
 	if flash > 0.0:
 		sprite.modulate = Color(2.2, 2.2, 2.2)
 	elif dash_windup > 0.0 or slam_windup > 0.0:

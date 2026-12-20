@@ -512,6 +512,11 @@ func _poi_clearing_radius(kind: String) -> float:
 
 
 func _build_props() -> void:
+	if bool(location.get("palette", {}).get("graveyard",false)):
+		var cemetery := preload("res://scripts/graveyard_decor.gd").new()
+		props_root.add_child(cemetery)
+		cemetery.build(self)
+		return
 	var palette: Dictionary = location.get("palette", {})
 	var accent: Color = palette.get("accent", UIKit.ACCENT)
 	var prop_names: Array = location.get("props", ["rock", "tree"])
@@ -604,6 +609,7 @@ func _add_prop(prop_name: String, pos: Vector2, prop_rng: RandomNumberGenerator,
 
 	var sprite := Sprite2D.new()
 	sprite.texture = tex
+	preload("res://scripts/paper_surface.gd").apply_to(sprite)
 	sprite.position = pos
 	sprite.scale = Vector2(scale_value, scale_value)
 	if prop_name in ["rock", "bones"]:
@@ -724,6 +730,11 @@ func _spawn_player() -> void:
 	player.position = spawn_point
 	add_child(player)
 	player.setup(self)
+	if bool(location.get("palette", {}).get("graveyard",false)):
+		player.grave_rise = 1.0
+		player.sprite.scale=Vector2(.195,.052)
+		player.sprite.position=Vector2(0,16)
+		player.sprite.modulate.a=0.0
 	player.died.connect(_on_player_died)
 	make_light(player, Vector2(0, -8), Color(1.0, 0.9, 0.78), 0.5, 560.0, 0.04, 2.5)
 
@@ -1006,6 +1017,16 @@ func _spawn_ash() -> void:
 	var extents := Vector2(990, 590)
 	# Основной слой пепла/пыли, летящий вокруг камеры.
 	var ash := _make_weather(58, 7.0, Vector2(-0.3, 1.0), 40.0, Vector2(-6.0, 9.0), 4.0, 24.0, 1.2, 3.4, Color(accent.r, accent.g, accent.b, 0.22), extents)
+	if bool(palette.get("graveyard",false)):
+		ash.texture=preload("res://art/graveyard/leaf.svg")
+		ash.amount=28
+		ash.scale_amount_min=.40
+		ash.scale_amount_max=.85
+		ash.angle_min=-180
+		ash.angle_max=180
+		ash.angular_velocity_min=-20
+		ash.angular_velocity_max=25
+		ash.color=Color(.74,.78,.62,.48)
 	player.add_child(ash)
 	player.move_child(ash, 0)
 	# Второй слой — атмосфера конкретной локации.
@@ -1021,8 +1042,8 @@ func _spawn_ash() -> void:
 		# Башня Обета: золотые искры-огоньки, поднимающиеся вверх.
 		extra = _make_weather(30, 5.0, Vector2(0.0, -1.0), 160.0, Vector2(2.0, -9.0), 10.0, 28.0, 1.2, 2.8, Color(1.0, 0.78, 0.4, 0.55), extents)
 	else:
-		# Пепельная пустошь: редкие тлеющие угольки, взлетающие вверх.
-		extra = _make_weather(20, 4.2, Vector2(0.15, -1.0), 28.0, Vector2(4.0, -14.0), 12.0, 34.0, 1.0, 2.4, Color(1.0, 0.62, 0.3, 0.55), extents)
+		# Кладбище: редкие холодные блуждающие огоньки.
+		extra = _make_weather(23, 5.5, Vector2(0.15, -1.0), 65.0, Vector2(0.0, -8.0), 7.0, 21.0, 1.0, 2.1, Color(0.65, 0.86, 0.78, 0.40), extents)
 	player.add_child(extra)
 	player.move_child(extra, 0)
 	# «Ржавый дождь»: косые тёплые струи поверх пепла.

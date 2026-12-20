@@ -35,6 +35,9 @@ func setup(game_ref: Node, palette: Dictionary, density: float = 1.0, tint_color
 	rng.seed = hash(str(game.location.get("id", "loc"))) + 555 if game != null and "location" in game else 555
 	var count := clampi(int(round(16.0 * maxf(0.5, density))), 6, 48)
 	var alpha_boost := clampf(0.8 + 0.2 * density, 1.0, 1.45)
+	if bool(palette.get("graveyard",false)):
+		# Keep weather density and gameplay feedback, but allow the cutouts to read clearly.
+		alpha_boost *= .57
 	for i in count:
 		var light := i % 3 != 0
 		var base_alpha := rng.randf_range(0.05, 0.09) if light else rng.randf_range(0.055, 0.105)

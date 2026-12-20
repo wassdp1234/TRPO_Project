@@ -9,8 +9,8 @@ const GOLD := "d9ae65"
 const COATS := {
 	"runner":"bf2651", "skeleton":"368783", "bomber":"ac4129",
 	"brute":"ad5333", "bulwark":"3f689c", "mortar":"82538e",
-	"shaman":"357762", "elite":"922150", "colossus":"8b302f",
-	"engine":"a55133", "keeper":"53479c", "architect":"206073"
+	"shaman":"357762", "elite":"922150", "colossus":"3b696c",
+	"engine":"a55133", "keeper":"53479c", "architect":"972e49"
 }
 var kind: String
 var boss := false
@@ -37,6 +37,7 @@ static func drawing(id: String) -> Dictionary:
 		var base: Dictionary = drawing({"gear":"mortar","executioner":"brute","warden":"keeper","enemy_elite":"bulwark"}[id])
 		match id:
 			"gear":
+				base.hat+=dot(-13,-19,7,GOLD)+dot(-13,-19,4,INK)+dot(-13,-19,2,"82ebe1")
 				base.hat+=path("M-12 -17 L-13 -23 L-7 -22 L-5 -28 H2 L4 -23 L10 -25 L13 -18Z",GOLD)+dot(0,-20,5,INK)+dot(0,-20,3,"66eaff")
 				base.body+=path("M-10 2 L-5 0 L-2 7 L-10 9Z M10 2 L5 0 L2 7 L10 9Z","9e7654")+dot(0,5,3.8,"72bdc9")
 				base.back+=path("M-13 8 L-23 6 L-22 0 L-29 -2 L-27 -9 L-21 -10 L-22 -16 L-14 -18 L-11 -12 L-5 -9Z","de8746")
@@ -45,6 +46,7 @@ static func drawing(id: String) -> Dictionary:
 				base.body+=path("M-7 0 L0 4 L7 0 L4 8 L0 11 L-4 8Z","9a455d")+path("M-2 3 L2 3 V9 H-2Z",GOLD,0)
 				base.hat+=path("M-16 -12 L0 -27 L15 -12 L2 -15 L-2 -10 L-6 -15Z","95204b")
 			"warden":
+				base.hat=path("M-18 -9 L-22 -31 L-9 -20 L0 -30 L9 -20 L22 -31 L18 -9 L0 -14Z","802542")+path("M-14 -16 L0 -22 L14 -16 L0 -11Z",GOLD)+dot(0,-17,3,"ff4d47")
 				base.body+=path("M-8 0 L-13 4 L-8 10 L0 6 L8 10 L13 4 L8 0Z","7b73a4")+dot(0,5,2,"be9bdb")
 				base.gear=path("M-2 15 V-24 H2 V15Z",GOLD)+path("M-8 -16 L-5 -24 L1 -30 L8 -23 L9 -16 L0 -9Z","872459")+dot(1,-20,4,"fff5a2")
 			"enemy_elite":
@@ -71,6 +73,8 @@ static func drawing(id: String) -> Dictionary:
 			blob += path("M-17 0 Q-14 -20 2 -19 Q14 -17 15 -7 Q11 2 -2 1 Q-8 4 -17 0Z","bf80e4" if id=="slime" else "61c4d6",0)
 			blob += path("M-15 -8 Q-13 -17 -4 -16 Q-11 -13 -10 -7Z","e2bfdc" if id=="slime" else "b2e2dc",0)+path("M-18 1 Q-2 5 16 0 L14 5 Q6 8 0 5 Q-8 9 -18 1Z","65507b" if id=="slime" else "396782",0)
 			blob += path("M-5 -4 L6 -2 L9 -4 Q4 6 -5 -4Z",INK,1)+path("M0 -3 L3 -3 L2 0Z",BONE,0)
+			blob += path("M-12 -17 Q-9 -25 -3 -20 L1 -16 L4 -22 L12 -19 L8 -14 L0 -12Z","92529f" if id=="slime" else "47859b")
+			blob += dot(-9,-14,2,"fff2de")+dot(-14,-10,1.3,"fff2de")+dot(12,-11,1.25,BONE)
 			return {"head":blob,"eyes":dot(-4,-7,2.4,INK)+dot(8,-7,2.4,INK)+dot(-3,-8,.9,BONE)+dot(9,-8,.9,BONE)}
 		"runner":
 			hood="M-16 2 Q-22 -8 -17 -12 L-23 -25 Q-12 -23 -6 -18 Q0 -22 8 -19 L18 -25 L17 -11 Q23 -5 16 3 L4 8Z"
@@ -132,6 +136,68 @@ static func drawing(id: String) -> Dictionary:
 			hat=path("M-11 -17 L1 -13 L12 -18 L1 -8Z M-2 -19 L2 -26 L5 -19 L2 -15Z",GOLD)
 			gear=path("M-7 -4 L1 -18 L9 -4 L1 8Z","82d5d1")+path("M1 -18 L9 -4 L1 8Z","49899e",0)+path("M1 -13 L5 -4 L1 2 L-3 -4Z","413d6d")
 			crest=path("M-5 4 L0 -1 L5 4 L0 9Z","8ed9ce")+dot(0,4,1.6,BONE)
+	# Layered cutouts. Keep the lower face free for moving eyes and the weapon hand.
+	match id:
+		"runner":
+			hat += path("M-20 -23 Q-5 -14 5 -19 L15 -23 L11 -16 L4 -13 L-2 -10 L-9 -15Z","78223a")
+			hat += path("M-12 -17 L-3 -14 L-6 -12Z M6 -15 L13 -18 L9 -14Z","ffb468",0)
+			back += path("M-4 3 Q-19 2 -32 -8 L-28 -1 L-34 2 Q-19 9 -5 7Z","d34a42")
+		"skeleton":
+			hat = path("M-18 -9 Q-21 -23 -6 -26 Q8 -29 18 -15 L12 -11 Q1 -19 -18 -9Z","24505b")
+			hat += path("M-18 -14 Q-4 -21 15 -14 L16 -11 Q0 -16 -18 -10Z","46a293")
+			hat += path("M-13 -13 Q-15 -28 -25 -29 Q-14 -31 -9 -24 L-12 -24 L-8 -21Z","c86452")
+			hat += dot(-11,-15,2.4,GOLD)
+			gear += path("M-4 -14 L-4 14 L-3 14 L-3 -14Z","f6e5bb",0)
+		"bomber":
+			hat += path("M-18 -8 L-19 -15 L-11 -17 L-8 -21 L8 -21 L12 -16 L18 -15 L18 -10 Q-1 -16 -18 -8Z","a44b32")
+			hat += path("M-8 -16 L-6 -20 H-2 L-5 -16Z M0 -16 L2 -20 H6 L3 -16Z","ffd390",0)
+			gear += path("M1 -10 Q8 -16 8 -20 L11 -14 L9 -10 L5 -8Z","ff733a")+dot(8,-13,2,"ffeb98")
+		"shaman":
+			hat += path("M-13 -16 L-6 -19 L0 -27 L7 -19 L14 -16 L8 -12 L0 -9 L-7 -13Z","27474b")
+			hat += path("M0 -24 L5 -17 L0 -12 L-5 -17Z",GOLD)+dot(0,-17,2.3,"96ffcc")
+			mask += path("M-2 -5 L3 -8 L6 -5 L1 7Z","e8d1a2")
+		"brute":
+			hat += path("M-18 -11 L-15 -21 L-6 -24 L7 -24 L16 -20 L18 -11 L1 -15Z","643e4a")
+			hat += path("M-15 -14 L-14 -18 L0 -20 L14 -18 L16 -14 L1 -16Z","cb8654")
+			for x in [-11,0,11]:
+				hat += dot(x,-16,1.35,"ffe4aa")
+		"bulwark","elite":
+			hat += path("M-18 -9 L-16 -19 L-9 -15 L0 -20 L10 -15 L17 -20 L18 -10 L9 -13 L1 -9 L-9 -13Z","493855")
+			hat += path("M-6 -15 L0 -21 L6 -15 L1 -9Z",GOLD)+dot(0,-15,2,coat)
+			mask += path("M-5 0 L-4 4 L-2 5 L-2 1Z M0 1 V6 H2 V1Z M4 1 V5 L6 4 L7 0Z",INK,0)
+		"mortar":
+			hat += path("M-18 -12 L-19 -20 L-12 -23 L-5 -19 L5 -19 L11 -24 L18 -20 L17 -12Z","673747")
+			hat += path("M-16 -15 L-11 -20 L-6 -15Z M8 -15 L12 -20 L16 -15Z","e49151")
+			gear += dot(12,-12,4,INK)+dot(13,-13,1.75,"ff9059")
+		"colossus":
+			eyes = "94f1d8"
+			hat = path("M-12 -12 Q-29 -12 -30 -32 L-23 -25 L-20 -30 L-18 -21 L-10 -19Z M11 -12 Q30 -13 29 -32 L23 -25 L20 -30 L18 -21 L10 -19Z","d4c398")
+			hat += path("M-19 -11 L-15 -23 L-8 -21 L0 -33 L8 -21 L16 -23 L19 -11 L8 -15 L0 -9 L-9 -15Z","415262")
+			hat += path("M-15 -17 L-7 -18 L0 -28 L8 -18 L15 -17 L0 -11Z",GOLD)+dot(0,-18,4,INK)+dot(0,-18,2.7,"83ffe4")
+			gear = path("M-2 14 V-25 H2 V14Z","995644")+path("M-15 -14 L-14 -25 L-8 -31 L10 -30 L16 -25 L15 -13 L8 -10 L-9 -10Z","435565")
+			gear += path("M-13 -24 L-8 -29 H10 L14 -24Z M-11 -14 H13 L8 -11 H-9Z","94a6aa")
+			gear += path("M-2 -26 H2 V-23 H6 V-20 H2 V-15 H-2 V-20 H-6 V-23 H-2Z","95f8dc")
+		"engine":
+			back += path("M-27 4 L-30 -21 H-18 L-15 2Z M15 1 L18 -25 H29 L26 6Z","523646")
+			back += path("M-31 -23 H-17 V-18 H-31Z M17 -27 H30 V-22 H17Z","da8446")
+			hat = path("M-20 -10 V-17 L-13 -18 L-14 -23 L-7 -27 L-4 -23 L3 -23 L6 -29 L14 -25 L13 -19 L20 -17 V-10Z","b46738")
+			hat += dot(0,-17,8,"492637")+dot(0,-17,6,"e59b56")+dot(0,-17,4,"ff5627")+dot(-1,-18,2,"fff2aa")
+			mask += path("M-10 0 H12 L8 7 H-6Z","562837")+path("M-6 1 H-4 V5 H-6Z M-1 1 H1 V6 H-1Z M4 1 H6 V5 H4Z","ff9e43",0)
+			gear += dot(11,-12,8,GOLD)+dot(11,-12,6,INK)+dot(11,-12,3,"ff502b")
+		"keeper":
+			eyes = "e9c2ff"
+			hat = path("M-16 -10 Q-27 -20 -24 -34 L-16 -23 L-11 -29 L-6 -20 L0 -36 L6 -20 L12 -29 L16 -23 L24 -34 Q26 -21 16 -10 L8 -15 L0 -8 L-9 -15Z","b69ae4")
+			hat += path("M-19 -23 L-7 -17 L0 -29 L7 -17 L19 -23 L14 -14 L0 -9 L-13 -14Z","533974")
+			for x in [-12,0,12]:
+				hat += dot(x,-17,3,GOLD)+dot(x,-17,1.8,"fff4ff")
+			gear += path("M-3 -8 L-5 -22 L1 -35 L6 -22 L3 -8 L1 -12Z","ad79e5")+path("M1 -33 L1 -13 L-3 -22Z","ffeaff",0)
+		"architect":
+			eyes = "ff7655"
+			hat = path("M-19 -9 L-23 -29 L-15 -22 L-11 -33 L-6 -20 L0 -36 L7 -20 L12 -33 L16 -21 L23 -29 L19 -9 L8 -14 L1 -9 L-9 -14Z","341f36")
+			hat += path("M-17 -14 L-12 -23 L-11 -16 L-5 -15 L0 -29 L6 -15 L12 -16 L13 -23 L17 -14 L0 -10Z","ce7756")
+			hat += path("M0 -25 L4 -17 L0 -12 L-4 -17Z","ff3d43")+dot(0,-17,1.6,"ffe2a2")
+			gear = path("M-11 -6 L0 -23 L11 -6 L0 10Z",GOLD)+path("M-9 -6 L0 -20 L9 -6 L0 7Z","511b40")+path("M-6 -6 L0 -17 L6 -6 L0 4Z","ff3749")+path("M-4 -6 L0 -13 L0 0Z","ffd19b")
+			back += path("M-12 -3 L-31 -18 L-26 8 L-20 4 L-18 17 L-9 10Z M12 -3 L31 -18 L26 8 L20 4 L18 17 L9 10Z","88223e")
 	var dark := Color(coat).darkened(.25).to_html(false)
 	var light := Color(coat).lightened(.15).to_html(false)
 	var body := path("M-11 0 Q0 -4 11 0 L14 15 Q0 20 -14 15Z",coat)
@@ -171,10 +237,11 @@ static func drawing(id: String) -> Dictionary:
 				body += path("M-12 0 L-21 2 L-18 13 L-10 10Z M12 0 L21 2 L18 13 L10 10Z","a66d44")
 				body += dot(-16,6,2.4,"ddae62")+dot(16,6,2.4,"ddae62")
 		"architect":
-			back += path("M-12 -1 L-22 20 L-12 17 L0 28 L12 17 L22 20 L12 -1Z","315b73")
-			body += path("M-13 0 L-6 0 L0 6 L6 0 L13 0 L10 13 L0 20 L-10 13Z","52818d")
-			body += path("M0 3 L5 8 L0 15 L-5 8Z",GOLD)+path("M0 5 L3 8 L0 12 L-3 8Z","72d0c9")
+			back += path("M-12 -1 L-22 20 L-12 17 L0 28 L12 17 L22 20 L12 -1Z","492236")
+			body += path("M-13 0 L-6 0 L0 6 L6 0 L13 0 L10 13 L0 20 L-10 13Z","9f4054")
+			body += path("M0 3 L5 8 L0 15 L-5 8Z",GOLD)+path("M0 5 L3 8 L0 12 L-3 8Z","ff6357")
 	var face := path(hood,coat,1.2)+path("M-15 -9 Q-13 -21 1 -21 Q-8 -15 -10 -8Z",light,0)
+	face += path("M-16 -6 Q-9 5 0 4 Q10 5 16 -5 L12 3 L4 7 L-9 5Z",dark,0)
 	face += mask
 	# Mask and eyes share a single pivot, and the helmet/hood ornament is a separate cutout.
 	var gaze := ""
@@ -188,6 +255,8 @@ static func drawing(id: String) -> Dictionary:
 		gaze += path("M-11 -11 L-9 -12 L0 -9 L-1 -7Z M5 -9 L14 -12 L15 -11 L6 -7Z",INK,0)
 	if id=="bomber":
 		hat+=path("M10 -32 L12 -28 L17 -27 L12 -25 L10 -21 L8 -26 L4 -28 L9 -29Z",GOLD,0)
+	body += path("M-12 0 L-4 3 L0 7 L5 3 L12 0 L9 6 L0 10 L-9 6Z","562237")
+	body += path("M-9 4 L0 8 L9 4 L0 10Z",GOLD,0)+dot(0,8,2.1,INK)+dot(0,8,1.2,eyes)
 	var arm := path("M0 -3.2 Q5 -4.5 12 -3 H15 V3 H0Z",dark,1.0)+path("M2 -2 Q6 -3 9 -2 L9 -1 H2Z",light,0)
 	return {"back":back,"body":body,"boot":foot,"head":face,"hat":hat,"eyes":gaze,"fist":fist,"gear":gear,"arm":arm}
 
@@ -255,11 +324,10 @@ func animate(dt: float, movement: Vector2, left: bool, attack: float, wind: floa
 	time += dt
 	var size_factor := 2.0 if boss else 1.0
 	var blend := 1.0 - exp(-dt * 13.0) if dt > 0 else 1.0
-	facing = move_toward(facing, -1.0 if left else 1.0, dt * 10.0)
-	var turn_width := 0.06 + 0.94 * smoothstep(0.0, 1.0, absf(facing))
-	scale = Vector2(-turn_width if facing < 0 else turn_width,1) * size_factor
+	facing = lerpf(facing, -1.0 if left else 1.0, blend)
+	scale = Vector2.ONE * size_factor
 	pace = lerpf(pace, clampf(movement.length()/40.0,0,1), blend)
-	var direction := -1.0 if movement.x * scale.x < -5 else 1.0
+	var direction := -1.0 if movement.x < -5 else 1.0
 	stride_rate = lerpf(stride_rate, minf(14.0, movement.length()/(6.8*size_factor))*direction, blend)
 	phase = fposmod(phase+dt*stride_rate,TAU)
 	var swing := sin(phase)*pace
@@ -269,12 +337,12 @@ func animate(dt: float, movement: Vector2, left: bool, attack: float, wind: floa
 	anticipation = lerpf(anticipation, clampf(wind,0,1), blend)
 	rush_amount = lerpf(rush_amount, float(rush), blend)
 	var hit := recoil
-	var tilt := hit*.10-anticipation*.10+rush_amount*.13
+	var tilt := facing * (hit * .10 - anticipation * .10 + rush_amount * .13)
 	var head: Sprite2D = parts.head
 	if goo:
 		var jump := pow(maxf(0,sin(phase)),2.0)*pace
 		var squash := .09*pace*cos(phase*2)+.025*breath-.12*hit
-		head.position=Vector2(3*hit,13-jump*8+squash*4)
+		head.position=Vector2(facing * 3 * hit,13-jump*8+squash*4)
 		head.scale=Vector2(1+squash,1-squash)*.25
 		head.rotation=tilt
 	else:
@@ -291,8 +359,8 @@ func animate(dt: float, movement: Vector2, left: bool, attack: float, wind: floa
 		parts.body.position=Vector2(0,bob)
 		parts.body.rotation=tilt
 		parts.back.position=Vector2(-1,bob-1)
-		parts.back.rotation=.12*pace+.035*sin(time*4)+tilt
-		head.position=Vector2(tilt*7,-2+bob-.35*hop)
+		parts.back.rotation=facing*.12*pace+.035*sin(time*4)+tilt
+		head.position=Vector2(facing * 1.2 + tilt*7,-2+bob-.35*hop)
 		head.rotation=.025*swing+.45*tilt
 		parts.fist.position=Vector2(-12+swing*3,10+bob-absf(swing)*2)
 		var hand_target := Vector2(14+3*hit,10+bob-swing)
@@ -311,7 +379,7 @@ func animate(dt: float, movement: Vector2, left: bool, attack: float, wind: floa
 				hand_target.y -= hit*3
 			_:
 				if kind in ["brute","colossus","keeper","elite","executioner","warden"]:
-					hand_target.x += 5+3*anticipation
+					hand_target.x += (10 if kind=="colossus" else 5)+3*anticipation
 					gear_angle += .23
 				gear_angle += 1.0*hit-.30*anticipation
 				hand_target.y -= anticipation*6
@@ -329,7 +397,7 @@ func animate(dt: float, movement: Vector2, left: bool, attack: float, wind: floa
 	var blink := smoothstep(.0,.11,absf(fmod(time,3.55)-1.75))
 	parts.eyes.transform = head.transform
 	parts.eyes.scale.y *= .12+.88*blink
-	parts.eyes.position += Vector2(0,-5*(1-blink))
+	parts.eyes.position += Vector2(facing * 1.7,-5*(1-blink))
 
 func attach_arm(arm: Sprite2D, shoulder: Vector2, hand: Vector2) -> void:
 	var reach := hand-shoulder

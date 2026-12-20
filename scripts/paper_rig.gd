@@ -9,7 +9,8 @@ var preview := false
 var art: Dictionary
 var root_joint: Node2D
 var preview_target: Control
-var preview_flip_time := 0.7
+var preview_facing := 0.0
+var preview_side := 1.0
 var preview_parts: Array[Dictionary] = []
 var preview_mouse := Vector2.ZERO
 
@@ -20,7 +21,7 @@ func build(id: String, look: Dictionary, target: CanvasItem, showcase := false) 
 		if not preview_target.gui_input.is_connected(_preview_input):
 			preview_target.gui_input.connect(_preview_input)
 	preview_parts.clear()
-	preview_flip_time = 0.7
+	preview_facing = 0.0
 	hero = id
 	transparent_bg = true
 	disable_3d = true
@@ -116,7 +117,7 @@ func layer(key: String, parent: Node2D, pivot: Vector2, origin: Vector2, depth: 
 
 func _preview_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
-		preview_flip_time = 0.0
+		preview_side *= -1.0
 
 func _process(delta: float) -> void:
 	clock += delta
@@ -124,7 +125,7 @@ func _process(delta: float) -> void:
 		# Continuous animation, including a gradual transition into and out of steps.
 		var t := fmod(clock, 8.0)
 		var pace := smoothstep(2.0,2.4,t)*(1-smoothstep(5.2,5.6,t))
-		pose(clock*12.0,pace,clampf(1-(t-6.1)*2.1,0,1) if t>6.1 else 0,0,0)
+		var strike := clampf(1.0 - (t - 6.1) * 2.1, 0, 1) if t > 6.1 else 0.0
 		if is_instance_valid(preview_target):
 			var cursor := preview_target.get_local_mouse_position()
 			var rect := Rect2(Vector2.ZERO, preview_target.size)
@@ -132,12 +133,12 @@ func _process(delta: float) -> void:
 			preview_mouse = preview_mouse.lerp(direction, 1.0 - exp(-delta * 9.0))
 			for entry in preview_parts:
 				entry.sprite.position = entry.origin - preview_mouse * entry.separation
-		preview_flip_time = minf(0.7, preview_flip_time + delta)
-		var width := 0.035 + 0.965 * pow(cos(PI * preview_flip_time / 0.7), 2.0)
-		root_joint.scale.x = 3.55 * width
-		root_joint.position.x = size.x * 0.5 - 58.0 * root_joint.scale.x
+		var look := clampf(preview_mouse.x * .8 + preview_side * .35, -1.0, 1.0)
+		preview_facing = lerpf(preview_facing, look, 1.0 - exp(-delta * 10.0))
+		pose(clock * 10.0, pace, strike, 0, 0, preview_facing, preview_facing)
 
-func pose(p: float, speed: float, attack: float, hurt: float, dash: float) -> void:
+
+func pose(p: float, speed: float, attack: float, hurt: float, dash: float, look := 0.0, travel := 0.0) -> void:
 	var run := smoothstep(.45,1.0,speed)
 	var amount := smoothstep(0,.52,speed)
 	var swing := sin(p)*amount
@@ -145,13 +146,18 @@ func pose(p: float, speed: float, attack: float, hurt: float, dash: float) -> vo
 	var bounce := cos(2*p)*amount
 	var strike := pow(sin(PI * clampf(attack, 0.0, 1.0)), 1.35)
 	var lift := bounce*(1.1+run*1.1)-run*1.25+breath*(1-amount)*0.85
-	var lean := run*.055 + dash*.12 + strike*.07 - hurt*.1
-	joints.upper.position = Vector2(58,100+lift)
+	var lean := look * (run * .045 + dash * .10 + strike * .06 - hurt * .08)
+	joints.upper.position = Vector2(58 + look * 1.4, 100 + lift)
 	joints.upper.rotation = lean
 	joints.head.rotation = -.6*lean + swing*.023 + .018*sin(clock*2.4)*(1-amount)
-	joints.head.position.y = -32-.4*bounce
+	joints.head.position = Vector2(look * 1.6, -32 - .4 * bounce)
+	joints.eyes.position.x = look * 4.0
+	joints.brows.position.x = look * 3.1
+	joints.mouth.position.x = look * 2.6
+	joints.collar.position.x = look * 1.8
+	joints.belt.position.x = look * .8
 	# Hair and face now share the head transform; the hairline cannot pull apart.
-	joints.cape.rotation = .28*speed+.16*dash+.035*sin(clock*3.4)+.065*sin(2*p-.9)*amount
+	joints.cape.rotation = look * (.23 * speed + .13 * dash) + .032 * sin(clock * 3.4) + .05 * sin(2 * p - .9) * amount
 	joints.cape.scale.y = .96+.018*sin(clock*3.5)-.12*speed
 	var blink := smoothstep(.0,.11,absf(fmod(clock+1.1,3.8)-1.9))
 	joints.eyes.scale.y = maxf(.08,minf(blink,1-hurt*.9-strike*.22))
@@ -163,8 +169,8 @@ func pose(p: float, speed: float, attack: float, hurt: float, dash: float) -> vo
 		var cycle := fposmod(p/TAU+.25+i*.5,1.0)
 		# Eased contact and recovery have zero velocity at the ends of each stride.
 		var air := maxf(0,(cycle-.5)*2)
-		var reach := cos(cycle*TAU)
-		var foot := Vector2(58+side*lerpf(10.0,5.0,amount)+amount*reach*(10+run*7),123-amount*pow(sin(air*PI),2.0)*(8+run*6))
+		var reach := cos(cycle * TAU) * lerpf(.34, 1.0, absf(travel))
+		var foot := Vector2(58+side*lerpf(10.0,5.0,amount)+amount*reach*(8+run*5),123-amount*pow(sin(air*PI),2.0)*(8+run*6))
 		var boot: Node2D = joints["boot"+str(i)]
 		boot.position = foot
 		boot.scale = Vector2(1.09 if i==0 else -1.09, 1.04)
@@ -173,7 +179,8 @@ func pose(p: float, speed: float, attack: float, hurt: float, dash: float) -> vo
 		limbs[i].points = PackedVector2Array([hip,hip.lerp(foot,.5)+Vector2(2+sin(air*PI)*2,0),foot])
 		var hand: Node2D = joints["hand"+str(i)]
 		hand.position = Vector2(30+strike*3,-10-absf(swing)*3) if i==0 else Vector2(-22-swing*9-strike*4,1-absf(swing)*5)
-		hand.rotation = .065*swing*side
+		hand.position.x += look * (2.5 + strike * 3.0)
+		hand.rotation = .05 * swing * side + look * .055
 
 	joints.weapon.rotation = .10+swing*.05+strike*.70 if hero in ["knight","scavenger"] else -.12*strike
 	joints.weapon.scale.y = 1.0-.12*strike if hero=="knight" else 1.0
@@ -185,6 +192,6 @@ func pose(p: float, speed: float, attack: float, hurt: float, dash: float) -> vo
 	if hero=="ascetic":
 		joints.weapon.position = Vector2(13,-6+sin(clock*4)*3)
 	for i in 2:
-		var shoulder := Vector2(19.0 if i==0 else -19.0,-13)
+		var shoulder := Vector2((19.0 if i == 0 else -19.0) + look * 1.6, -13)
 		joints["shoulder"+str(i)].position = shoulder
 		joints["arm"+str(i)].points = PackedVector2Array([shoulder,joints["hand"+str(i)].position])

@@ -16,6 +16,15 @@ const ARMOR := {
 	"bellringer": ["Одеяние склепа", "Погребальный колокол", "60546c"],
 }
 
+# Base cloth, light fold, lining and shaded fold.
+const CLOTH := {
+	"knight": ["a12f46", "d75b60", "621e38", "80243d"],
+	"ranger": ["286160", "53a38b", "183640", "204950"],
+	"scavenger": ["503862", "916395", "30213f", "402955"],
+	"ascetic": ["79243f", "ba4561", "3d1732", "551e39"],
+	"bellringer": ["39486e", "7386ad", "22233e", "303557"],
+}
+
 static func shape(svg: String) -> String:
 	return '<g transform="translate(-28 -27.4) scale(.43)" stroke="none">'+svg+'</g>'
 
@@ -40,16 +49,16 @@ static func layers(class_id: String, appearance: Dictionary) -> Dictionary:
 	# The supplied cutout is the basis for these individually shaded pieces.
 	var parts := {}
 	var skin_shadow := Color(skin).lerp(Color("ac687a"), 0.21).to_html(false)
-	var hair_light := Color(hair_color).lerp(Color("9a8baf"), 0.32).to_html(false)
+	var hair_light := Color(hair_color).lerp(Color("c2aec2"), 0.28).to_html(false)
 	var armor_dark := Color(armor).darkened(0.23).to_html(false)
-	var armor_light := Color(armor).lightened(0.14).to_html(false)
+	var armor_light := Color(armor).lightened(0.23).to_html(false)
 	var iris_dark := Color(eyes).darkened(0.40).to_html(false)
 	parts.cape = shape(
-		'<path d="M150 235 Q197 244 250 235 L289 349 L266 343 L238 335 L200 366 L164 335 L111 349Z" fill="#942540"/>' +
+		'<path d="M150 235 Q197 244 250 235 Q266 312 299 351 L266 343 L238 335 L200 366 L164 335 L101 351 Q136 311 150 235Z" fill="#942540"/>' +
 		'<path d="M150 244 L178 257 L160 331 L121 343Z" fill="#c34e5d"/>' +
 		'<path d="M178 257 L200 276 L196 351 L160 331Z M222 257 L200 276 L206 351 L240 331Z" fill="#68182f"/>' +
 		'<path d="M253 246 L280 340 L240 331 L222 257Z" fill="#771c36"/>' +
-		'<path d="M125 342 L162 329 L200 356 L238 329 L275 340" fill="none" stroke="#cb9c63" stroke-width="2.6"/>')
+		'<path d="M116 343 L162 329 L200 356 L238 329 L284 341" fill="none" stroke="#cb9c63" stroke-width="2.6"/>')
 	parts.body = shape(
 		'<path d="M155 255 Q175 239 200 245 Q225 239 245 255 L248 325 Q225 335 200 331 Q175 335 152 325Z" fill="#%s"/>' % armor +
 		'<path d="M156 259 L170 250 L176 305 L165 325 L154 324Z M244 259 L230 250 L224 305 L235 325 L246 324Z" fill="#%s"/>' % armor_dark +
@@ -74,8 +83,8 @@ static func layers(class_id: String, appearance: Dictionary) -> Dictionary:
 	parts.face = shape(
 		'<path d="M139 170 Q156 140 200 143 Q244 140 261 170 L263 197 Q263 223 239 240 Q200 257 161 240 Q137 223 137 197Z" fill="#%s"/>' % skin +
 		'<path d="M138 195 Q143 222 165 235 Q200 251 236 235 Q221 248 200 250 Q157 246 145 220Z" fill="#%s"/>' % skin_shadow +
-		'<ellipse cx="153" cy="221" rx="9" ry="5.5" fill="#db929c" opacity=".8"/><ellipse cx="247" cy="221" rx="9" ry="5.5" fill="#db929c" opacity=".8"/>' +
-		'<path d="M199 208 Q196 214 197 215 Q200 217 204 215" fill="none" stroke="#a56f82" stroke-width="1.5" stroke-linecap="round"/>')
+		'<ellipse cx="153" cy="221" rx="9" ry="5.5" fill="#db929c" opacity=".58"/><ellipse cx="247" cy="221" rx="9" ry="5.5" fill="#db929c" opacity=".58"/>' +
+		'<path d="M199 210 Q196 214 197 215 Q200 217 204 215" fill="none" stroke="#a56f82" stroke-width="1.5" stroke-linecap="round"/>')
 	# Every front hairstyle is a continuous shape with a connected hairline.
 	# Long locks are the only separate rear piece.
 	var silhouette := ""
@@ -101,12 +110,14 @@ static func layers(class_id: String, appearance: Dictionary) -> Dictionary:
 			locks = "M138 148 Q145 109 197 105 Q209 105 221 112 Q196 132 169 143 Q152 150 138 156Z M228 113 Q253 119 261 145 L255 153 Q239 143 228 130Z"
 			shine = "M145 138 Q162 116 196 111 Q185 119 164 127 L145 146Z M237 123 Q249 130 252 141 L246 138Z"
 	parts.hair = shape('<path d="%s" fill="#%s"/><path d="%s" fill="#%s"/><path d="%s" fill="#%s"/>' % [silhouette,hair_color,locks,dark_hair,shine,hair_light])
+	# A narrow second highlight follows the selected fringe.
+	parts.hair += shape('<path d="%s" transform="translate(5 6)" fill="#%s" opacity=".22"/>' % [shine, hair_light])
 	parts.brows = shape('<path d="M151 186 Q167 179 190 188 L188 194 Q167 185 152 192Z M249 186 Q233 179 210 188 L212 194 Q233 185 248 192Z" fill="#%s"/>' % hair_color)
 	parts.eyes = shape(
 		'<ellipse cx="172" cy="206" rx="14.8" ry="17.3" fill="#%s"/><ellipse cx="228" cy="206" rx="14.8" ry="17.3" fill="#%s"/>' % [iris_dark,iris_dark] +
 		'<ellipse cx="172" cy="205" rx="12.6" ry="15.0" fill="#%s"/><ellipse cx="228" cy="205" rx="12.6" ry="15.0" fill="#%s"/>' % [eyes,eyes] +
-		'<ellipse cx="173" cy="208" rx="7.5" ry="9.0" fill="#361a31"/><ellipse cx="229" cy="208" rx="7.5" ry="9.0" fill="#361a31"/>' +
-		'<circle cx="177" cy="201" r="3.6" fill="#fff1d9"/><circle cx="233" cy="201" r="3.6" fill="#fff1d9"/><circle cx="168" cy="213" r="1.5" fill="#edb2a1"/><circle cx="224" cy="213" r="1.5" fill="#edb2a1"/>')
+		'<ellipse cx="173" cy="208" rx="6.1" ry="10.6" fill="#361a31"/><ellipse cx="229" cy="208" rx="6.1" ry="10.6" fill="#361a31"/>' +
+		'<circle cx="177" cy="201" r="4.3" fill="#fff1d9"/><circle cx="233" cy="201" r="4.3" fill="#fff1d9"/><circle cx="168" cy="213" r="1.5" fill="#edb2a1"/><circle cx="224" cy="213" r="1.5" fill="#edb2a1"/>')
 	parts.mouth = shape(
 		'<path d="M181 226 Q199 234 219 224 Q215 239 201 241 Q188 241 181 226Z" fill="#3c1729"/>' +
 		'<path d="M185 229 L193 232 L190 238Z M207 231 L215 228 L210 238Z" fill="#fff1dc"/><path d="M196 239 Q201 236 206 239 L201 241Z" fill="#aa4e64"/>')
@@ -115,4 +126,22 @@ static func layers(class_id: String, appearance: Dictionary) -> Dictionary:
 	if class_id == "knight":
 		parts.weapon = '<g transform="scale(.43) translate(-272 -272)" stroke="none"><path d="M262 248 L269 177 L282 138 L295 176 L283 248Z" fill="#b9c9da"/><path d="M282 142 L281 216 L274 247 L283 248 L295 176Z" fill="#8494ac"/><path d="M273 240 L279 168 L283 150 L286 176 L281 240Z" fill="#af2747"/><path d="M270 176 L282 138 L275 176 L267 242" stroke="#dce8e7" stroke-width="2.6" fill="none"/><path d="M249 246 L260 242 L272 247 L284 242 L295 246 L292 257 H252Z" fill="#c49a51"/><path d="M251 247 L272 250 L293 247 L291 251 H253Z" fill="#efc775"/><path d="M272 244 L279 251 L272 258 L265 251Z" fill="#8f2441"/><path d="M268 256 H276 V274 H268Z" fill="#59303e"/><path d="M268 259 L276 263 M268 265 L276 269" stroke="#a66c5f" stroke-width="2"/></g>'
 
+	var palette: Array = CLOTH.get(class_id, CLOTH.knight)
+	parts.cape = parts.cape.replace("942540", palette[0]).replace("c34e5d", palette[1]).replace("68182f", palette[2]).replace("771c36", palette[3])
+	parts.collar = parts.collar.replace("701a35", palette[2]).replace("c7354e", palette[1])
+	parts.shoulder = parts.shoulder.replace("6c2842", palette[3]).replace("aa4a59", palette[1])
+	parts.collar += shape('<path d="M157 247 L179 271 L187 267 M243 247 L221 271 L213 267" stroke="#f1ca83" stroke-width="3" fill="none"/><path d="M194 266 L200 262 L197 268Z" fill="#ffdec0"/>')
+	parts.body += shape('<path d="M177 285 L200 299 L223 285 M178 296 L200 309 L222 296" fill="none" stroke="#f7dbad" stroke-width="3" opacity=".68"/>')
+	# Class accents are attached to the existing moving paper layers.
+	match class_id:
+		"knight":
+			parts.shoulder += '<path d="M-5 -2 L0 -5 L5 -2 L0 2Z" fill="#e2b875"/><path d="M-2 -2 L0 -4 L2 -2 L0 0Z" fill="#8a2540"/>'
+		"ranger":
+			parts.hair += shape('<path d="M144 163 Q106 134 121 97 Q151 113 144 163Z" fill="#48947f"/><path d="M144 166 L122 104 M133 136 L135 121 M137 146 L122 137" stroke="#f0cd84" stroke-width="3" fill="none"/><circle cx="144" cy="164" r="7" fill="#e7c37a"/>')
+		"scavenger":
+			parts.collar += shape('<path d="M152 236 Q193 264 249 236 L236 265 Q193 287 162 261Z" fill="#624571"/><path d="M162 249 Q192 271 239 248" fill="none" stroke="#c595ba" stroke-width="4"/>')
+		"ascetic":
+			parts.hair += shape('<path d="M142 143 Q198 171 258 143 L253 151 Q202 181 147 151Z" fill="#d2a35a"/><path d="M200 141 L213 158 L200 178 L187 158Z" fill="#ffda91"/><path d="M200 147 L208 158 L200 171 L192 158Z" fill="#c33854"/>')
+		"bellringer":
+			parts.hair += shape('<path d="M226 112 Q221 138 250 140 Q234 151 221 135 Q214 121 226 112Z" fill="#f3d288"/><path d="M243 111 L247 120 L255 124 L247 127 L243 136 L240 127 L232 124 L240 120Z" fill="#fbe4ab"/>')
 	return parts

@@ -27,13 +27,13 @@ func _process(delta: float) -> void:
 
 func _draw() -> void:
 	if glow!=null:
-		var factor:=maxf(size.x/1600.0,size.y/900.0)
-		var origin:=(size-Vector2(1600,900)*factor)*.5
+		var factor:=maxf(size.x/1672.0,size.y/941.0)
+		var origin:=(size-Vector2(1672,941)*factor)*.5
 		for i in 2:
-			var center:=origin+Vector2(1008 if i==0 else 1216,566)*factor
+			var center:=origin+(Vector2(886,470) if i == 0 else Vector2(1046,453))*factor
 			var radius:=76.0*factor
-			var glow_color:=Color(.98,.70,.38,.16) if i==0 else Color(.60,.84,.74,.13)
-			glow_color.a *= .9+.10*sin(clock*2.4+i)
+			var glow_color:=Color(1.0, .66, .22, .32)
+			glow_color.a *= .8+.20*sin(clock*2.4+i)
 			draw_texture_rect(glow,Rect2(center-Vector2.ONE*radius,Vector2.ONE*radius*2.0),false,glow_color)
 	for i in 16:
 		var x := fposmod(float(i)*151.7-clock*(11.0+float(i%3)*3.0),size.x+90)-45
@@ -42,5 +42,5 @@ func _draw() -> void:
 			continue
 		var angle := sin(clock*.7+i)*.6
 		draw_set_transform(Vector2(x,y),angle,Vector2.ONE*(.45+float(i%3)*.10))
-		draw_texture(LEAF,-Vector2(9,6),Color(.84,.80,.63,.24))
+		draw_texture(LEAF,-Vector2(9,6),Color(.98,.42,.26,.48))
 	draw_set_transform(Vector2.ZERO)

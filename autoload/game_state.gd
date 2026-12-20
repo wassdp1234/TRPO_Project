@@ -776,7 +776,8 @@ func _emit_all() -> void:
 ## ---------------------------------------------------------------------------
 
 func xp_need() -> int:
-	return 10 + (level - 1) * 8
+	var late := maxi(0, level - 4)
+	return 10 + (level - 1) * 8 + roundi(0.32 * late * late)
 
 
 func add_xp(raw_amount: float) -> void:
@@ -816,12 +817,18 @@ func has_legendary(item_id: String) -> bool:
 	return false
 
 
+func upgrade_values(upgrade: Dictionary) -> Dictionary:
+	var mult := float(get_character().get("mods", {}).get("upgrade_mult", 1.0))
+	var values: Dictionary = upgrade.get("stats", {}).duplicate()
+	for key in values:
+		values[key] = float(values[key]) * mult
+	return values
+
+
 func apply_upgrade(upgrade: Dictionary) -> void:
-	var char_cfg := DB.character(character_id)
-	var mult := float(char_cfg.get("mods", {}).get("upgrade_mult", 1.0))
-	for key in upgrade.get("stats", {}).keys():
-		var value := float(upgrade["stats"][key]) * mult
-		bonuses[key] = float(bonuses.get(key, 0.0)) + value
+	var values := upgrade_values(upgrade)
+	for key in values:
+		bonuses[key] = float(bonuses.get(key, 0.0)) + float(values[key])
 	pending_levelups = maxi(0, pending_levelups - 1)
 	recalc_stats()
 	message.emit("Улучшение: %s" % upgrade.get("name", "?"))
@@ -948,8 +955,8 @@ func character_allows_enemy_drops() -> bool:
 
 func recalc_stats() -> void:
 	var s := {
-		"max_hp": 100.0 + 6.0 * float(level - 1),
-		"damage": 10.0 + 1.2 * float(level - 1),
+		"max_hp": 100.0 + 4.0 * float(level - 1),
+		"damage": 10.0 + 0.85 * float(level - 1),
 		"damage_pct": 0.0,
 		"speed_pct": 0.0,
 		"attack_speed_pct": 0.0,
@@ -990,7 +997,7 @@ func recalc_stats() -> void:
 	s.speed_pct += (float(lm.get("player_speed_mult", 1.0)) - 1.0) * 100.0
 	s.xp_pct += (float(lm.get("xp_mult", 1.0)) - 1.0) * 100.0
 	s.gold_pct += (float(lm.get("gold_mult", 1.0)) - 1.0) * 100.0
-	s.loot_bonus += float(lm.get("loot_bonus", 0.0))
+	var loot_multiplier := 1.0 + float(lm.get("loot_bonus", 0.0))
 
 	var out := s.duplicate()
 	out["max_hp"] = maxf(20.0, round(float(s["max_hp"])))
@@ -1001,7 +1008,7 @@ func recalc_stats() -> void:
 	out["crit_mult"] = 1.8 + float(s["crit_mult"])
 	out["xp_mult"] = 1.0 + float(s["xp_pct"]) / 100.0
 	out["gold_mult"] = 1.0 + float(s["gold_pct"]) / 100.0
-	out["loot_chance"] = clampf(0.05 + float(s["loot_bonus"]), 0.0, 0.8)
+	out["loot_chance"] = clampf((0.018 + float(s["loot_bonus"])) * loot_multiplier, 0.0, 0.8)
 	out["multishot"] = maxi(0, int(round(float(s["multishot"]))))
 	out["pierce"] = maxi(0, int(round(float(s["pierce"]))))
 	out["dash_haste"] = clampf(1.0 + float(s["dash_haste_pct"]) / 100.0, 0.35, 4.0)

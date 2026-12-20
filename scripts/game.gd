@@ -81,6 +81,7 @@ var ambient_mod: CanvasModulate
 
 var elapsed := 0.0
 var kills := 0
+var random_item_drops := 0
 var sigils := 0
 var goal_done := false
 var boss_active := false
@@ -156,24 +157,6 @@ func _ready() -> void:
 	if not wcfg.is_empty():
 		sub_text += "  ·  Погода: %s" % str(wcfg.get("name", ""))
 	hud.banner(str(location.get("name", "ЛОКАЦИЯ")), sub_text, accent)
-	if not wcfg.is_empty() or not GameState.character_allows_shop():
-		_intro_toasts(wcfg)
-
-
-func _intro_toasts(wcfg: Dictionary) -> void:
-	await get_tree().create_timer(1.2).timeout
-	if not is_inside_tree():
-		return
-	if not wcfg.is_empty():
-		var ccfg: Dictionary = DB.contract(GameState.contract_id)
-		var msg := "Погода «%s»: %s" % [str(wcfg.get("name", "")), str(wcfg.get("short", ""))]
-		if not ccfg.is_empty():
-			msg += "  ·  Контракт «%s»: %s" % [str(ccfg.get("name", "")), str(ccfg.get("short", ""))]
-		hud.toast(msg)
-	if not GameState.character_allows_shop():
-		await get_tree().create_timer(1.6).timeout
-		if is_inside_tree():
-			hud.toast(str(GameState.get_character().get("passive", "")))
 
 
 func _process(delta: float) -> void:
@@ -842,7 +825,7 @@ func spawn_crate_loot(pos: Vector2) -> void:
 	if rng.randf() < 0.35:
 		spawn_pickup({"type": "heal", "pos": pos + Vector2(rng.randf_range(-14.0, 14.0), 14.0), "value": 10.0})
 	if GameState.character_allows_world_loot():
-		if rng.randf() < 0.16:
+		if rng.randf() < 0.09:
 			spawn_pickup({
 				"type": "item",
 				"pos": pos + Vector2(0, 16),
@@ -922,7 +905,7 @@ func _spawn_world_loot() -> void:
 	var spread := corridor_half * 0.8
 	# Предметы-находки на обочинах — только для тех, кто их подбирает.
 	if GameState.character_allows_world_loot():
-		var item_fracs := [0.10, 0.215, 0.35, 0.51, 0.66, 0.78, 0.91]
+		var item_fracs := [0.16, 0.52, 0.82]
 		for i in item_fracs.size():
 			var side := -1.0 if i % 2 == 0 else 1.0
 			spawn_pickup({
@@ -1197,6 +1180,7 @@ func _spawn_pack(entry: Dictionary) -> void:
 	if pool.is_empty():
 		pool = [{"type": "slime", "after": 0.0, "weight": 1.0}]
 	var count := int(entry.get("size", 4)) + weather_pack_bonus()
+	count += preload("res://scripts/run_balance.gd").reinforcements(GameState.location_index, elapsed)
 	var progress := s / maxf(1.0, route_length)
 	var used := {}
 	# Лидер отряда иногда получает элитный модификатор (щит, яд, некромантия, взрыв).
@@ -1263,7 +1247,7 @@ func _spawn_miniboss(entry: Dictionary) -> void:
 	var power := _enemy_power()
 	base["hp"] = float(base.get("hp", 520.0)) * power * ascension_enemy_hp_mult() * _endless_hp_mult() * float(lm.get("enemy_hp_mult", 1.0))
 	base["damage"] = float(base.get("damage", 18.0)) * (0.8 + 0.3 * power) * ascension_enemy_damage_mult() * _endless_dmg_mult() * float(lm.get("enemy_damage_mult", 1.0))
-	base["speed"] = float(base.get("speed", 66.0)) * ascension_enemy_speed_mult() * float(lm.get("enemy_speed_mult", 1.0))
+	base["speed"] = float(base.get("speed", 66.0)) * ascension_enemy_speed_mult() * float(lm.get("enemy_speed_mult", 1.0)) * (1.0 + minf(.18, .09 * (power - 1.0)))
 	var enemy := ENEMY_SCENE.instantiate()
 	enemy.position = clamp_to_level(center, 60.0)
 	enemies_root.add_child(enemy)
@@ -1985,9 +1969,23 @@ func _spawn_hunter() -> Node2D:
 
 
 func _enemy_power() -> float:
-	if boss_active:
-		return 1.35
-	return 1.0 + _path_progress() * 0.42 + minf(elapsed, 200.0) / 600.0
+	var progress := 1.0 if boss_active else _path_progress()
+	return preload("res://scripts/run_balance.gd").power(GameState.location_index, progress, elapsed)
+
+
+# Keep guaranteed rewards separate from the random drops of large packs.
+func claim_random_item() -> bool:
+	var budget := 3 + mini(2, GameState.location_index)
+	if random_item_drops >= budget:
+		return false
+	random_item_drops += 1
+	return true
+
+
+func spawn_split(type_id: String, pos: Vector2, summoned: bool) -> void:
+	if game_over or (goal_done and not boss_active):
+		return
+	spawn_enemy(type_id, pos, {"no_split": true, "summoned": summoned})
 
 
 func spawn_enemy(type_id: String, pos: Vector2, opts: Dictionary = {}) -> Node2D:
@@ -1996,7 +1994,7 @@ func spawn_enemy(type_id: String, pos: Vector2, opts: Dictionary = {}) -> Node2D
 	var power := _enemy_power()
 	base["hp"] = float(base.get("hp", 20.0)) * power * ascension_enemy_hp_mult() * _endless_hp_mult() * float(lm.get("enemy_hp_mult", 1.0))
 	base["damage"] = float(base.get("damage", 5.0)) * (0.8 + 0.3 * power) * ascension_enemy_damage_mult() * _endless_dmg_mult() * float(lm.get("enemy_damage_mult", 1.0))
-	base["speed"] = float(base.get("speed", 60.0)) * ascension_enemy_speed_mult() * float(lm.get("enemy_speed_mult", 1.0))
+	base["speed"] = float(base.get("speed", 60.0)) * ascension_enemy_speed_mult() * float(lm.get("enemy_speed_mult", 1.0)) * (1.0 + minf(.18, .09 * (power - 1.0)))
 	for key in opts.keys():
 		base[key] = opts[key]
 	var enemy := ENEMY_SCENE.instantiate()
@@ -2087,7 +2085,7 @@ func _complete_goal() -> void:
 	hud.banner("ВРАТА ОТКРЫТЫ", "Хранитель пробудился. Приготовься.", accent)
 	hud.toast("Передышка: здоровье частично восстановлено")
 	if player != null and is_instance_valid(player):
-		player.heal(player.max_hp * 0.3)
+		player.heal(player.max_hp * 0.18)
 	_clear_caravans()
 	_clear_enemies()
 	_clear_projectiles()
@@ -2102,7 +2100,7 @@ func _start_boss() -> void:
 		return
 	_finalize_contract_before_boss()
 	boss_active = true
-	boss_cfg = DB.boss(str(location.get("boss", "colossus")))
+	boss_cfg = preload("res://scripts/run_balance.gd").guardian(DB.boss(str(location.get("boss", "colossus"))), GameState.location_index, elapsed)
 	hud.boss_intro(boss_cfg)
 	Audio.play_music("boss", 0.7)
 	hud.hide_objective()
@@ -2193,12 +2191,10 @@ func on_boss_defeated(dead_boss: Node2D) -> void:
 	var gained_gold := GameState.gold - gold_before
 	var gained_xp := GameState.total_xp - xp_before
 	var gained_items: Array[String] = []
-	for i in 2:
-		var item_id := DB.random_item_id(rng)
-		var rarity := maxi(1, DB.roll_rarity(rng))
-		var code := GameState.add_item(item_id, rarity, "boss")
-		if code == 1:
-			gained_items.append(DB.item_name(item_id, rarity))
+	var item_id := DB.random_item_id(rng)
+	var rarity := maxi(1, DB.roll_rarity(rng))
+	if GameState.add_item(item_id, rarity, "boss") == 1:
+		gained_items.append(DB.item_name(item_id, rarity))
 	if player != null and is_instance_valid(player):
 		player.heal(9999.0)
 	Audio.stop_music(1.2)
@@ -2254,7 +2250,7 @@ func on_enemy_killed(enemy: Node) -> void:
 	_notify_achievements(Achievements.event_kill(was_elite))
 	# «Жажда охоты» (легендарный «Клык хищника»): убийство лечит и ускоряет умение.
 	if GameState.has_legendary("fang2") and player != null and is_instance_valid(player) and player.alive:
-		player.heal(player.max_hp * 0.04)
+		player.heal(player.max_hp * 0.015)
 		player.skill_cd = maxf(0.0, float(player.skill_cd) - 1.0)
 
 

@@ -641,7 +641,7 @@ func take_damage(amount: float, crit: bool = false, dir: Vector2 = Vector2.ZERO)
 		if player != null and is_instance_valid(player):
 			var lifesteal := float(player.stats.get("lifesteal", 0.0))
 			if lifesteal > 0.0:
-				player.heal(lifesteal)
+				player.drain_health(lifesteal)
 	# Криты «Глаза ястреба» метят выжившую цель.
 	if final_crit and hp > 0.0 and GameState.has_legendary("eye"):
 		apply_mark(4.0)
@@ -682,17 +682,17 @@ func _die() -> void:
 				if player.global_position.distance_to(global_position) <= explode_radius + 14.0:
 					player.take_damage(explode_damage)
 		# Слизень распадается на малых.
-		if split_count > 0 and not no_split and game.has_method("spawn_enemy"):
+		if split_count > 0 and not no_split and game.has_method("spawn_split"):
 			for i in split_count:
 				var ang := TAU * float(i) / float(split_count) + randf_range(-0.3, 0.3)
-				game.spawn_enemy(split_type, global_position + Vector2.RIGHT.rotated(ang) * 26.0, {"no_split": true})
+				game.spawn_split.call_deferred(split_type, global_position + Vector2.RIGHT.rotated(ang) * 26.0, bool(config.get("summoned",false)))
 	if paper.is_inside_tree():
 		paper.fall(get_parent())
 	queue_free()
 
 
 func _drop_loot() -> void:
-	if game == null:
+	if game == null or bool(config.get("summoned",false)):
 		return
 	game.spawn_pickup({
 		"type": "xp",
@@ -705,20 +705,27 @@ func _drop_loot() -> void:
 			"pos": global_position + Vector2(randf_range(-14, 14), randf_range(-14, 14)),
 			"value": gold_value,
 		})
-	if randf() < 0.05:
-		game.spawn_pickup({"type": "heal", "pos": global_position, "value": 14.0})
+	if randf() < 0.025:
+		game.spawn_pickup({"type": "heal", "pos": global_position, "value": 10.0})
 
 	if elite and game.needs_sigils():
 		game.spawn_pickup({"type": "sigil", "pos": global_position + Vector2(0, -20)})
 
 	if GameState.character_allows_enemy_drops():
-		var chance := float(GameState.stats.get("loot_chance", 0.05))
-		if elite:
+		var chance := float(GameState.stats.get("loot_chance", 0.018))
+		if gatekeeper:
 			chance = 1.0
-		if randf() < chance:
+		elif elite:
+			chance = maxf(chance, .25)
+		var rolled := randf() < chance
+		if rolled and not gatekeeper and not game.claim_random_item():
+			game.spawn_pickup({"type":"gold", "pos":global_position, "value":4})
+		elif rolled:
 			var rarity := DB.roll_rarity(GameState.rng)
-			if elite:
+			if gatekeeper:
 				rarity = maxi(rarity, 1)
+			elif GameState.location_index == 0:
+				rarity = mini(rarity, 1)
 			game.spawn_pickup({
 				"type": "item",
 				"pos": global_position + Vector2(randf_range(-10, 10), -26),

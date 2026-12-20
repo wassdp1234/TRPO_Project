@@ -26,7 +26,6 @@ var _tab := "characters"
 var _tab_buttons := {}
 var _content: VBoxContainer
 var _scroll: ScrollContainer
-var _back_button: Button
 
 
 func _ready() -> void:
@@ -36,67 +35,28 @@ func _ready() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("pause"):
+	if event.is_action_pressed("pause") or event.is_action_pressed("ui_cancel"):
 		_back()
 
 
 func _build() -> void:
-	_add_gradient()
-	var backdrop := Control.new()
-	backdrop.set_script(load("res://scripts/menu_backdrop.gd"))
-	UIKit.set_full_rect(backdrop)
-	backdrop.modulate = Color(0.7, 0.7, 0.85, 0.45)
-	add_child(backdrop)
-
-	var margin := MarginContainer.new()
-	UIKit.set_full_rect(margin)
-	margin.add_theme_constant_override("margin_left", 28)
-	margin.add_theme_constant_override("margin_right", 28)
-	margin.add_theme_constant_override("margin_top", 14)
-	margin.add_theme_constant_override("margin_bottom", 14)
-	add_child(margin)
-
-	var v := UIKit.vbox(8)
-	margin.add_child(v)
-
-	var top := UIKit.hbox(10)
-	v.add_child(top)
-	_back_button = UIKit.button("← В МЕНЮ", 13, UIKit.MUTED, Vector2(150, 36))
-	_back_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_back_button.pressed.connect(_back)
-	top.add_child(_back_button)
-	var spacer := Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top.add_child(spacer)
-	var records_label := UIKit.label("РЕКОРДЫ · ЗАБЕГОВ: %d · ПОБЕД: %d" % [int(Records.data.get("runs", 0)), int(Records.data.get("wins", 0))], 12, UIKit.MUTED)
-	records_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	records_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	top.add_child(records_label)
-
-	v.add_child(UIKit.title("КОДЕКС ПЕПЕЛЬНОГО ОБЕТА", 34, UIKit.ACCENT))
-
-	var tabs_row := UIKit.hbox(8)
-	tabs_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	v.add_child(tabs_row)
+	var records := UIKit.label("Забегов %d  ·  Побед %d" % [Records.data.get("runs", 0), Records.data.get("wins", 0)], 14, UIKit.GOLD)
+	var v := PaperUI.page(self, "Кодекс", records, PaperUI.menu_button(_back))
+	var width := 146
+	var tabs := UIKit.hbox(6)
+	tabs.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_child(tabs)
 	for tab in TABS:
-		var btn := UIKit.button(str(tab["name"]), 12, UIKit.MUTED, Vector2(148, 38))
-		btn.pressed.connect(_select_tab.bind(str(tab["id"])))
-		tabs_row.add_child(btn)
-		_tab_buttons[str(tab["id"])] = btn
-
-	var panel := UIKit.panel(Color(0.07, 0.06, 0.095, 0.94), Color(0.27, 0.23, 0.34), 8, 1)
-	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	v.add_child(panel)
-	_scroll = ScrollContainer.new()
-	_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	panel.add_child(_scroll)
+		var btn := PaperUI.tab(tab.name, 174 if tab.id == "places" else width)
+		btn.pressed.connect(_select_tab.bind(tab.id))
+		tabs.add_child(btn)
+		_tab_buttons[tab.id] = btn
+	v.add_child(UIKit.spacer(4))
+	_scroll = PaperUI.entries()
+	v.add_child(_scroll)
 	_content = UIKit.vbox(8)
 	_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_scroll.add_child(_content)
-
-	v.add_child(UIKit.label("ESC — назад · Рекорды и справка доступны из главного меню и кодекса", 11, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 	_select_tab(_tab)
 
 
@@ -105,7 +65,7 @@ func _select_tab(tab_id: String) -> void:
 	Audio.click()
 	for id in _tab_buttons.keys():
 		var btn: Button = _tab_buttons[id]
-		btn.add_theme_color_override("font_color", UIKit.ACCENT if id == tab_id else UIKit.MUTED)
+		PaperUI.select_tab(btn, id == tab_id)
 	_clear(_content)
 	match tab_id:
 		"characters":
@@ -132,14 +92,14 @@ func _clear(container: Node) -> void:
 
 
 func _text_label(text: String, font_size: int, color: Color, align: int = HORIZONTAL_ALIGNMENT_LEFT) -> Label:
-	var l := UIKit.label(text, font_size, color, align)
+	var l := UIKit.label(text, maxi(13, font_size), color, align)
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	return l
 
 
 func _row_panel() -> Array:
-	var p := UIKit.panel(Color(0.1, 0.09, 0.135, 0.9), Color(0.24, 0.21, 0.3), 6, 1)
+	var p := UIKit.panel(Color("2b222e"), Color("583e47"), 6, 1)
 	_content.add_child(p)
 	var h := UIKit.hbox(12)
 	p.add_child(h)
@@ -159,7 +119,9 @@ func _icon(path: String, size: int, modulate: Color = Color.WHITE) -> TextureRec
 
 
 func _section_title(text: String) -> void:
-	var l := UIKit.label(text, 16, UIKit.ACCENT_2, HORIZONTAL_ALIGNMENT_CENTER)
+	var l := PaperUI.caption(text, 18)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_content.add_child(l)
 
@@ -167,14 +129,13 @@ func _section_title(text: String) -> void:
 func _build_characters() -> void:
 	for id in DB.CHARACTER_ORDER:
 		var cfg: Dictionary = DB.character(str(id))
-		var accent: Color = cfg.get("color", UIKit.ACCENT)
 		var parts := _row_panel()
 		var h: HBoxContainer = parts[1]
 		h.add_child(_icon(str(cfg.get("sprite", "")), 78))
 		var box := UIKit.vbox(3)
 		box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		h.add_child(box)
-		box.add_child(UIKit.label("%s  ·  %s" % [str(cfg.get("name", "")), str(cfg.get("role", ""))], 20, accent))
+		box.add_child(PaperUI.caption("%s  ·  %s" % [cfg.name, cfg.role], 20))
 		box.add_child(_text_label(str(cfg.get("desc", "")), 13, UIKit.TEXT))
 		box.add_child(_text_label("Пассивно: %s" % str(cfg.get("passive", "")), 12, UIKit.MUTED))
 		var weapon: Dictionary = cfg.get("weapon", {})
@@ -203,7 +164,7 @@ func _build_items() -> void:
 		var box := UIKit.vbox(2)
 		box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		h.add_child(box)
-		box.add_child(UIKit.label(str(cfg.get("name", str(id))), 16, UIKit.ACCENT))
+		box.add_child(PaperUI.caption(str(cfg.get("name", id))))
 		box.add_child(_text_label("Обычный: %s  ·  Легендарный: %s" % [
 			DB.stats_description(DB.item_stats(str(id), 0)),
 			DB.stats_description(DB.item_stats(str(id), 3))], 12, UIKit.MUTED))
@@ -224,7 +185,7 @@ func _build_enemies() -> void:
 		var box := UIKit.vbox(2)
 		box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		h.add_child(box)
-		box.add_child(UIKit.label(str(cfg.get("name", type_id)), 15, UIKit.TEXT))
+		box.add_child(PaperUI.caption(str(cfg.get("name", type_id))))
 		box.add_child(_text_label(str(cfg.get("desc", "")), 12, UIKit.MUTED))
 		box.add_child(_text_label("HP %d · урон %d · опыт %d · золото %d" % [int(cfg.get("hp", 0)), int(cfg.get("damage", 0)), int(cfg.get("xp", 0)), int(cfg.get("gold", 0))], 11, UIKit.MUTED))
 
@@ -268,7 +229,7 @@ func _build_bosses() -> void:
 		var box := UIKit.vbox(3)
 		box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		h.add_child(box)
-		box.add_child(UIKit.label(str(cfg.get("name", id)), 20, cfg.get("color", UIKit.ACCENT)))
+		box.add_child(PaperUI.caption(str(cfg.get("name", id)), 20))
 		box.add_child(UIKit.label(str(cfg.get("subtitle", "")), 12, UIKit.MUTED))
 		box.add_child(_text_label(str(cfg.get("lore", "")), 13, UIKit.TEXT))
 		var attack_names: Array[String] = []
@@ -387,7 +348,7 @@ func _build_records() -> void:
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	parts[1].add_child(grid)
 	for row_data in rows:
-		var k := UIKit.label(str(row_data[0]), 13, UIKit.MUTED)
+		var k := UIKit.label(str(row_data[0]), 14, UIKit.TEXT)
 		k.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var val := UIKit.label(str(row_data[1]), 14, UIKit.GOLD, HORIZONTAL_ALIGNMENT_RIGHT)
 		val.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -411,7 +372,7 @@ func _build_records() -> void:
 	dgrid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	dparts[1].add_child(dgrid)
 	for row_data in daily_rows:
-		var k := UIKit.label(str(row_data[0]), 13, UIKit.MUTED)
+		var k := UIKit.label(str(row_data[0]), 14, UIKit.TEXT)
 		k.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var val := UIKit.label(str(row_data[1]), 14, UIKit.GOLD, HORIZONTAL_ALIGNMENT_RIGHT)
 		val.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -441,7 +402,7 @@ func _build_records() -> void:
 		wval.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		wgrid.add_child(wk)
 		wgrid.add_child(wval)
-	_content.add_child(_text_label("Сейчас идёт %s. Рекорды сохраняются в user://records.cfg и не сбрасываются при смерти; экран итогов доступен с экранов победы и поражения." % GameState.weekly_rules_text(), 12, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	_content.add_child(_text_label("Текущая неделя · %s" % GameState.weekly_rules_text(), 12, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 
 
 func _build_achievements() -> void:
@@ -469,20 +430,12 @@ func _build_achievements() -> void:
 		box.add_child(UIKit.label("%s  ·  награда %d пепла" % [str(def.get("name", "")), int(def.get("reward", 0))], 15, name_col))
 		box.add_child(_text_label(str(def.get("desc", "")), 12, UIKit.TEXT if unlocked_a else UIKit.MUTED))
 		var cur := mini(Achievements.get_stat(str(def.get("stat", ""))), int(def.get("target", 1)))
-		box.add_child(UIKit.label(("Выполнено" if unlocked_a else "Прогресс: %d / %d" % [cur, int(def.get("target", 1))]), 11, UIKit.GOLD if unlocked_a else UIKit.MUTED))
+		box.add_child(UIKit.label(("Награда получена" if claimed_a else "Выполнено" if unlocked_a else "Прогресс: %d / %d" % [cur, int(def.get("target", 1))]), 11, UIKit.GOLD if unlocked_a else UIKit.MUTED))
 		if unlocked_a and not claimed_a:
-			var btn := UIKit.button("ЗАБРАТЬ +%d" % int(def.get("reward", 0)), 13, UIKit.GOLD, Vector2(150, 36))
+			var btn := PaperUI.tab("Забрать", 150)
+			btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			btn.pressed.connect(_claim_achievement.bind(id))
 			row.add_child(btn)
-		elif unlocked_a and claimed_a:
-			var got := UIKit.button("ПОЛУЧЕНО", 12, Color(0.55, 0.8, 0.58), Vector2(150, 36))
-			got.disabled = true
-			row.add_child(got)
-		else:
-			var wait := UIKit.button("В ПРОЦЕССЕ", 12, UIKit.MUTED, Vector2(150, 36))
-			wait.disabled = true
-			row.add_child(wait)
-	_content.add_child(_text_label("Достижения и статистика профиля хранятся в user://achievements.cfg.", 11, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 
 
 func _claim_achievement(id: String) -> void:
@@ -497,22 +450,3 @@ func _claim_achievement(id: String) -> void:
 func _back() -> void:
 	Audio.click()
 	get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
-
-
-func _add_gradient() -> void:
-	var grad := Gradient.new()
-	grad.offsets = PackedFloat32Array([0.0, 0.6, 1.0])
-	grad.colors = PackedColorArray([Color(0.03, 0.027, 0.045), Color(0.07, 0.05, 0.09), Color(0.15, 0.07, 0.07)])
-	var tex := GradientTexture2D.new()
-	tex.gradient = grad
-	tex.width = 16
-	tex.height = 256
-	tex.fill_from = Vector2(0, 0)
-	tex.fill_to = Vector2(0, 1)
-	var rect := TextureRect.new()
-	rect.texture = tex
-	rect.stretch_mode = TextureRect.STRETCH_SCALE
-	rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	UIKit.set_full_rect(rect)
-	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(rect)

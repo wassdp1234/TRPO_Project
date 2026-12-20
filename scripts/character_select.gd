@@ -12,31 +12,31 @@ func _ready() -> void:
 	Audio.play_music("menu", 0.6)
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	var bg := TextureRect.new()
-	bg.texture = preload("res://art/vampire_castle.png")
+	bg.texture = preload("res://art/menu/graveyard.svg")
+	bg.material = preload("res://art/menu/paper_background.tres")
+	bg.modulate = Color(.55,.55,.65)
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	UIKit.set_full_rect(bg)
 	add_child(bg)
-	var storm := Control.new()
-	storm.set_script(preload("res://scripts/castle_storm.gd"))
-	UIKit.set_full_rect(storm)
-	add_child(storm)
 	var center := CenterContainer.new()
 	UIKit.set_full_rect(center)
 	add_child(center)
-	var panel := UIKit.panel()
-	panel.add_theme_stylebox_override("panel", PaperUI.card(Color("201d2b"), Color("9b7b76")))
+	var panel := PaperUI.campaign_panel(Color("222431"), Color("ad9290"),18)
 	center.add_child(panel)
 	var root := UIKit.vbox(14)
 	panel.add_child(root)
 	var top := UIKit.hbox(16)
 	root.add_child(top)
-	var back := UIKit.button("← НАЗАД", 15, UIKit.GOLD, Vector2(150, 42))
-	PaperUI.button(back)
+	var back := PaperUI.campaign_button("← Назад", 15, false, 42)
+	back.custom_minimum_size.x=150
+	back.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
 	back.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/main_menu.tscn"))
 	top.add_child(back)
 	var title := UIKit.title("ПРОБУЖДЕНИЕ ВАМПИРА", 36, Color("f2ddaf"))
 	PaperUI.title(title)
+	title.add_theme_constant_override("outline_size",3)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(title)
 	var row := UIKit.hbox(24)
@@ -83,7 +83,7 @@ func _ready() -> void:
 	stage.custom_minimum_size = Vector2(300, 330)
 	pedestal.add_child(stage)
 	var circle := TextureRect.new()
-	circle.texture = preload("res://art/oath_crest.svg")
+	circle.texture = preload("res://art/paper_vampire_stage.svg")
 	circle.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	circle.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	UIKit.set_full_rect(circle)
@@ -108,8 +108,7 @@ func _ready() -> void:
 	description.custom_minimum_size.x = 320
 	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	right.add_child(description)
-	var start := UIKit.button("ПРОБУДИТЬСЯ  →", 20, UIKit.GOLD, Vector2(0, 52))
-	PaperUI.button(start, true)
+	var start := PaperUI.campaign_button("ПРОБУДИТЬСЯ  →", 20, true, 52)
 	start.pressed.connect(func(): GameState.start_run(class_id, appearance); get_tree().change_scene_to_file("res://scenes/location_select.tscn"))
 	root.add_child(start)
 	_refresh()

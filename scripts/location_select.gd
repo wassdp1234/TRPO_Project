@@ -1,8 +1,10 @@
 extends Control
-## Экран выбора локации: путь из трёх локаций, текущая цель, договор сложности,
+## Экран маршрута из четырёх локаций, текущая цель, договор сложности,
 ## погода и контракт локации, выбор стартовой реликвии (1 из 3).
 
 var _pact_label: Label
+var _pact_minus: Button
+var _pact_plus: Button
 var _cond_label: Label
 var _relic_row: HBoxContainer
 
@@ -22,127 +24,186 @@ func _ready() -> void:
 	_build()
 
 
-func _compact_panel(bg: Color, border: Color, mx: int = 12, my: int = 6) -> PanelContainer:
-	var p := PanelContainer.new()
-	var sb := UIKit.stylebox(bg, border, 6, 1)
-	sb.content_margin_left = mx
-	sb.content_margin_right = mx
-	sb.content_margin_top = my
-	sb.content_margin_bottom = my
-	p.add_theme_stylebox_override("panel", sb)
-	return p
-
-
 func _build() -> void:
-	_add_gradient()
-	var backdrop := Control.new()
-	backdrop.set_script(load("res://scripts/menu_backdrop.gd"))
-	UIKit.set_full_rect(backdrop)
-	backdrop.modulate = Color(0.7, 0.7, 0.85, 0.5)
-	add_child(backdrop)
-
-	var margin := MarginContainer.new()
+	var background:=TextureRect.new()
+	background.texture=preload("res://art/menu/graveyard.svg")
+	background.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+	background.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	background.modulate=Color(.31,.32,.40)
+	background.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	UIKit.set_full_rect(background)
+	add_child(background)
+	var margin:=MarginContainer.new()
 	UIKit.set_full_rect(margin)
-	margin.add_theme_constant_override("margin_left", 30)
-	margin.add_theme_constant_override("margin_right", 30)
-	margin.add_theme_constant_override("margin_top", 10)
-	margin.add_theme_constant_override("margin_bottom", 8)
+	for edge in ["left","right"]:
+		margin.add_theme_constant_override("margin_"+edge,30)
+	margin.add_theme_constant_override("margin_top",14)
+	margin.add_theme_constant_override("margin_bottom",14)
 	add_child(margin)
-
-	var v := UIKit.vbox(6)
+	var v:=UIKit.vbox(9)
 	margin.add_child(v)
 
-	var top := UIKit.hbox(10)
+	var top:=UIKit.hbox(12)
 	v.add_child(top)
-	var back := UIKit.button("← В МЕНЮ", 13, UIKit.MUTED, Vector2(150, 34))
-	back.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var back:=PaperUI.campaign_button("← В меню",14,false,36)
+	back.custom_minimum_size.x=142
+	back.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
 	back.pressed.connect(_back)
 	top.add_child(back)
-	var spacer := Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top.add_child(spacer)
-	var char_cfg := GameState.get_character()
-	var meta := UIKit.label("%s  ·  УР. %d  ·  ЗОЛОТО %d  ·  ПРЕДМЕТЫ %d/%d" % [
-		str(char_cfg.get("name", "")), GameState.level, GameState.gold,
-		GameState.items.size(), GameState.MAX_ITEMS], 12, UIKit.MUTED)
-	meta.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	meta.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var heading:=UIKit.label("ПУТЬ К БАШНЕ",28,PaperUI.PAPER)
+	PaperUI.title(heading)
+	heading.add_theme_constant_override("outline_size",3)
+	heading.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	heading.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	top.add_child(heading)
+	var char_cfg:=GameState.get_character()
+	var meta:=UIKit.label("%s · ур. %d · золото %d" % [str(char_cfg.get("name","")),GameState.level,GameState.gold],13,Color("d2c2b6"),HORIZONTAL_ALIGNMENT_RIGHT)
+	meta.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 	top.add_child(meta)
 
-	v.add_child(UIKit.title("ПУТЬ К БАШНЕ", 32, UIKit.ACCENT))
-	v.add_child(UIKit.label("Четыре локации, четыре хранителя. Каждая следующая — злее предыдущей.", 12, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	var row:=UIKit.hbox(10)
+	v.add_child(row)
+	for i in DB.LOCATIONS.size():
+		row.add_child(_make_card(i))
 
-	# Договор сложности (в духе Pact of Punishment из Hades).
-	var pact_panel := UIKit.panel(Color(0.07, 0.06, 0.1, 0.9), Color(0.3, 0.26, 0.38), 6, 1)
-	var psb := UIKit.stylebox(Color(0.07, 0.06, 0.1, 0.9), Color(0.3, 0.26, 0.38), 6, 1)
-	psb.content_margin_top = 4
-	psb.content_margin_bottom = 4
-	pact_panel.add_theme_stylebox_override("panel", psb)
-	v.add_child(pact_panel)
-	var pact_row := UIKit.hbox(10)
-	pact_panel.add_child(pact_row)
-	var minus := UIKit.button("−", 18, UIKit.MUTED, Vector2(44, 30))
-	minus.pressed.connect(func(): _change_ascension(-1))
+	var current:Dictionary=GameState.get_location()
+	var boss_cfg:=DB.boss(str(current.get("boss","colossus")))
+	var details:=UIKit.hbox(10)
+	details.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	v.add_child(details)
+	var mission:=PaperUI.campaign_panel(Color(.13,.135,.19,.98),Color("b29b8c"),12)
+	mission.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	mission.size_flags_stretch_ratio=1.0
+	details.add_child(mission)
+	var mission_v:=UIKit.vbox(8)
+	mission.add_child(mission_v)
+	var title:=UIKit.label("ТЕКУЩАЯ ЛОКАЦИЯ",12,Color("d6b890"))
+	PaperUI.label(title)
+	mission_v.add_child(title)
+	var name:=UIKit.label(str(current.get("name","")),22,PaperUI.PAPER)
+	PaperUI.label(name)
+	name.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	mission_v.add_child(name)
+	var narrative:=UIKit.label(str(current.get("story","")),15,Color("ddd0c2"))
+	narrative.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	mission_v.add_child(narrative)
+	var goal:=UIKit.label("Цель · %s"%str(current.get("goal_text","")),14,Color("e1bb91"))
+	goal.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	mission_v.add_child(goal)
+	var boss_row:=UIKit.hbox(12)
+	boss_row.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	boss_row.alignment=BoxContainer.ALIGNMENT_CENTER
+	mission_v.add_child(boss_row)
+	var boss_info:=UIKit.vbox(4)
+	boss_info.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	boss_info.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	boss_row.add_child(boss_info)
+	var guardian:=UIKit.label("ХРАНИТЕЛЬ",12,Color("d4b68f"))
+	PaperUI.label(guardian)
+	boss_info.add_child(guardian)
+	var boss:=UIKit.label(str(boss_cfg.get("name","")),18,PaperUI.PAPER)
+	PaperUI.label(boss)
+	boss.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	boss_info.add_child(boss)
+	var modifier:=UIKit.label(str(current.get("modifier_text","")),13,Color("bfb4ab"))
+	modifier.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	boss_info.add_child(modifier)
+	boss_row.add_child(_guardian_portrait(str(current.get("boss","colossus"))))
+
+	var conditions:=PaperUI.campaign_panel(Color(.13,.135,.19,.98),Color("797986"),12)
+	conditions.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	details.add_child(conditions)
+	var conditions_v:=UIKit.vbox(9)
+	conditions.add_child(conditions_v)
+	var cond_title:=UIKit.label("УСЛОВИЯ ПОХОДА",12,Color("d6b890"))
+	PaperUI.label(cond_title)
+	conditions_v.add_child(cond_title)
+	var wcfg:=DB.weather(GameState.weather_id)
+	var ccfg:=DB.contract(GameState.contract_id)
+	var cond_parts:Array[String]=[]
+	if not wcfg.is_empty():
+		cond_parts.append("ПОГОДА  ·  %s\n%s"%[str(wcfg.get("name","")),str(wcfg.get("short",""))])
+	if not ccfg.is_empty():
+		cond_parts.append("КОНТРАКТ  ·  %s\n%s  ·  +%d золота, +%d пепла"%[str(ccfg.get("name","")),str(ccfg.get("short","")),int(ccfg.get("gold",0)),int(ccfg.get("ash",0))])
+	_cond_label=UIKit.label("\n".join(cond_parts),14,Color("e2d4c7"))
+	_cond_label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	conditions_v.add_child(_cond_label)
+	var gap:=Control.new()
+	gap.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	conditions_v.add_child(gap)
+	var separator:=ColorRect.new()
+	separator.color=Color("615c70")
+	separator.custom_minimum_size.y=1
+	conditions_v.add_child(separator)
+	var pact_row:=UIKit.hbox(7)
+	conditions_v.add_child(pact_row)
+	var minus:=PaperUI.campaign_button("−",19,false,36)
+	minus.custom_minimum_size.x=40
+	minus.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
+	minus.disabled=GameState.daily_run or GameState.weekly_run
+	_pact_minus=minus
+	minus.pressed.connect(func():_change_ascension(-1))
 	pact_row.add_child(minus)
-	_pact_label = UIKit.label("", 13, UIKit.ACCENT, HORIZONTAL_ALIGNMENT_CENTER)
-	_pact_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_pact_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_pact_label=UIKit.label("",13,UIKit.TEXT,HORIZONTAL_ALIGNMENT_CENTER)
+	_pact_label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	_pact_label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	_pact_label.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 	pact_row.add_child(_pact_label)
-	var plus := UIKit.button("+", 18, UIKit.MUTED, Vector2(44, 30))
-	plus.pressed.connect(func(): _change_ascension(1))
+	var plus:=PaperUI.campaign_button("+",19,false,36)
+	plus.custom_minimum_size.x=40
+	plus.size_flags_horizontal=Control.SIZE_SHRINK_END
+	plus.disabled=minus.disabled
+	_pact_plus=plus
+	plus.pressed.connect(func():_change_ascension(1))
 	pact_row.add_child(plus)
 	_refresh_pact()
 
-	# Погода и контракт текущей локации.
-	var wcfg := DB.weather(GameState.weather_id)
-	var ccfg := DB.contract(GameState.contract_id)
-	var cond_parts: Array[String] = []
-	if not wcfg.is_empty():
-		cond_parts.append("ПОГОДА: %s — %s" % [str(wcfg.get("name", "")), str(wcfg.get("short", ""))])
-	if not ccfg.is_empty():
-		cond_parts.append("КОНТРАКТ: %s — %s (награда %d ◈ + %d пепла)" % [
-			str(ccfg.get("name", "")), str(ccfg.get("short", "")), int(ccfg.get("gold", 0)), int(ccfg.get("ash", 0))])
-	_cond_label = UIKit.label("     ·     ".join(cond_parts), 11, UIKit.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
-	_cond_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	v.add_child(_cond_label)
-
-	var loc_count := DB.LOCATIONS.size()
-	var row := UIKit.hbox(12 if loc_count > 3 else 16)
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	v.add_child(row)
-	var card_w := 286.0 if loc_count > 3 else 360.0
-	for i in loc_count:
-		row.add_child(_make_card(i, card_w))
-
-	# Стартовая реликвия локации: выбор 1 из 3 (Hades-стиль).
-	var relic_panel := _compact_panel(Color(0.07, 0.06, 0.1, 0.92), Color(0.3, 0.26, 0.38), 12, 5)
+	var relic_panel:=PaperUI.campaign_panel(Color(.11,.12,.17,.98),Color("8a7b86"),10)
 	v.add_child(relic_panel)
-	var relic_outer := UIKit.hbox(12)
-	relic_panel.add_child(relic_outer)
-	var relic_title_box := UIKit.vbox(0)
-	relic_title_box.custom_minimum_size = Vector2(190, 0)
-	relic_title_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	relic_outer.add_child(relic_title_box)
-	relic_title_box.add_child(UIKit.label("СТАРТОВАЯ РЕЛИКВИЯ", 12, UIKit.ACCENT))
-	var relic_sub := UIKit.label("одна на локацию · выбери до входа", 10, UIKit.MUTED)
-	relic_title_box.add_child(relic_sub)
-	_relic_row = UIKit.hbox(8)
-	_relic_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	relic_outer.add_child(_relic_row)
+	var relic_v:=UIKit.vbox(7)
+	relic_panel.add_child(relic_v)
+	var relic_label:=UIKit.label("СТАРТОВАЯ РЕЛИКВИЯ · выбери одну перед входом",13,Color("d6b890"))
+	PaperUI.label(relic_label)
+	relic_v.add_child(relic_label)
+	_relic_row=UIKit.hbox(8)
+	relic_v.add_child(_relic_row)
 	_refresh_relics()
 
-	var current: Dictionary = GameState.get_location()
-	var start := UIKit.button("ВОЙТИ: %s" % str(current.get("name", "")), 16, UIKit.ACCENT, Vector2(430, 46))
+	var footer:=UIKit.hbox(14)
+	v.add_child(footer)
+	var footer_info:=UIKit.label("Предметы %d/%d · Прогресс %d/%d"%[GameState.items.size(),GameState.MAX_ITEMS,GameState.location_index+1,DB.LOCATIONS.size()],13,Color("bbaeaa"))
+	footer_info.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+	footer_info.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	footer.add_child(footer_info)
+	var start:=PaperUI.campaign_button("ВОЙТИ  →",20,true,49)
+	start.custom_minimum_size.x=280
+	start.size_flags_horizontal=Control.SIZE_SHRINK_END
+	start.tooltip_text=str(current.get("name",""))
 	start.pressed.connect(_start)
-	var start_row := UIKit.hbox(0)
-	start_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	start_row.add_child(start)
-	v.add_child(start_row)
-	v.add_child(UIKit.label("Цель: %s" % str(current.get("goal_text", "")), 11, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	footer.add_child(start)
 	if not Input.get_connected_joypads().is_empty():
 		start.grab_focus()
 
+func _guardian_portrait(id:String)->TextureRect:
+	var portrait:=TextureRect.new()
+	portrait.custom_minimum_size=Vector2(116,102)
+	portrait.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+	portrait.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	portrait.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	var view:=SubViewport.new()
+	view.size=Vector2i(180,150)
+	view.transparent_bg=true
+	view.disable_3d=true
+	view.render_target_update_mode=SubViewport.UPDATE_ONCE
+	portrait.add_child(view)
+	var pivot:=Sprite2D.new()
+	pivot.position=Vector2(88,78)
+	pivot.scale=Vector2.ONE*1.10
+	view.add_child(pivot)
+	var paper:=preload("res://scripts/paper_foe.gd").new()
+	paper.build(pivot,id,true)
+	portrait.texture=view.get_texture()
+	return portrait
 
 func _on_relic_pressed(relic_id: String) -> void:
 	if GameState.select_relic(relic_id):
@@ -151,140 +212,60 @@ func _on_relic_pressed(relic_id: String) -> void:
 
 
 func _refresh_relics() -> void:
-	if _relic_row == null:
+	if _relic_row==null:
 		return
+	var restore_focus:=false
 	for child in _relic_row.get_children():
+		if child is Button and child.has_focus():
+			restore_focus=true
 		_relic_row.remove_child(child)
 		child.queue_free()
 	for raw_id in GameState.relic_choices:
-		var relic_id := str(raw_id)
-		var cfg: Dictionary = DB.relic(relic_id)
-		var chosen := GameState.relic_id == relic_id
-		var col: Color = cfg.get("color", UIKit.ACCENT)
-		var btn := UIKit.button("%s — %s" % [str(cfg.get("name", relic_id)), str(cfg.get("desc", ""))], 11, col, Vector2(0, 38))
-		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		btn.focus_mode = Control.FOCUS_NONE
-		btn.clip_text = true
-		btn.tooltip_text = "%s: %s" % [str(cfg.get("name", "")), str(cfg.get("desc", ""))]
-		var sb := UIKit.stylebox(Color(0.16, 0.12, 0.2, 0.98) if chosen else Color(0.09, 0.08, 0.12, 0.95), col if chosen else Color(0.25, 0.22, 0.31), 6, 2 if chosen else 1)
-		sb.content_margin_left = 10
-		sb.content_margin_right = 10
-		sb.content_margin_top = 4
-		sb.content_margin_bottom = 4
-		btn.add_theme_stylebox_override("normal", sb)
-		btn.add_theme_stylebox_override("hover", UIKit.stylebox(Color(0.16, 0.12, 0.2, 0.98), col, 6, 2))
-		btn.add_theme_stylebox_override("pressed", UIKit.stylebox(Color(0.12, 0.09, 0.16, 0.98), col, 6, 2))
-		btn.add_theme_color_override("font_color", UIKit.TEXT if chosen else UIKit.MUTED)
+		var relic_id:=str(raw_id)
+		var cfg:Dictionary=DB.relic(relic_id)
+		var chosen:=GameState.relic_id==relic_id
+		var name:=str(cfg.get("name",relic_id))
+		var description:=str(cfg.get("desc",""))
+		var btn:=PaperUI.campaign_button(("%s  %s\n%s"%["✓" if chosen else "○",name,description]),14,chosen,65)
+		btn.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
+		btn.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		btn.tooltip_text="%s — %s"%[name,description]
 		btn.pressed.connect(_on_relic_pressed.bind(relic_id))
 		_relic_row.add_child(btn)
+		if chosen and restore_focus:
+			btn.grab_focus()
 
 
-func _make_card(index: int, card_w: float = 360.0) -> Control:
-	var compact := card_w < 330.0
-	var loc := DB.location(index)
-	var current_index := GameState.location_index
-	var state := "current"
-	if GameState.endless_mode:
-		state = "current" if index == current_index else "locked"
-	elif index < current_index:
-		state = "done"
-	elif index > current_index:
-		state = "locked"
-
-	var accent: Color = loc.get("palette", {}).get("accent", UIKit.ACCENT) if state != "locked" else Color(0.35, 0.33, 0.4)
-	var bg := Color(0.08, 0.07, 0.11, 0.95) if state != "locked" else Color(0.055, 0.05, 0.07, 0.9)
-
-	var card := PanelContainer.new()
-	var csb := UIKit.stylebox(bg, accent if state != "locked" else Color(0.2, 0.19, 0.24), 8, 2 if state == "current" else 1)
-	csb.content_margin_left = 12
-	csb.content_margin_right = 12
-	csb.content_margin_top = 8
-	csb.content_margin_bottom = 8
-	card.add_theme_stylebox_override("panel", csb)
-	card.custom_minimum_size = Vector2(card_w, 318)
-	card.size_flags_vertical = Control.SIZE_EXPAND_FILL
-
-	var content := UIKit.vbox(4 if compact else 5)
+func _make_card(index: int) -> Control:
+	var loc:=DB.location(index)
+	var current:=index==GameState.location_index
+	var completed:=not GameState.endless_mode and index<GameState.location_index
+	var locked:=not current and not completed
+	var edge:=Color("d6b58c") if current else (Color("849a8d") if completed else Color("706c7e"))
+	var card:=PaperUI.campaign_panel(Color(.12,.13,.18,.97),edge,8)
+	card.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	card.custom_minimum_size.x=210
+	var content:=UIKit.vbox(5)
 	card.add_child(content)
-
-	var strip := ColorRect.new()
-	strip.color = accent
-	strip.custom_minimum_size = Vector2(0, 3)
-	content.add_child(strip)
-
-	var tag_text := str(loc.get("tag", ""))
-	if state == "done":
-		tag_text += "  ·  ПЕЧАТЬ СНЯТА"
-	elif state == "locked":
-		tag_text += "  ·  ЗАКРЫТО"
-	elif state == "current":
-		tag_text += "  ·  ТЕКУЩАЯ"
-	content.add_child(UIKit.label(tag_text, 10 if compact else 11, accent, HORIZONTAL_ALIGNMENT_CENTER))
-	content.add_child(UIKit.label(str(loc.get("name", "")), 20 if compact else 24, accent, HORIZONTAL_ALIGNMENT_CENTER))
-
-	var mini := _make_location_preview(loc, state != "locked", 60.0 if compact else 68.0)
+	var status:=UIKit.label("%s  ·  %s"%[["I","II","III","IV"][index],"ТЕКУЩАЯ" if current else ("ПРОЙДЕНА" if completed else "ЗАКРЫТА")],12,edge,HORIZONTAL_ALIGNMENT_CENTER)
+	PaperUI.label(status)
+	content.add_child(status)
+	var images: Array[Texture2D]=[preload("res://art/menu/cemetery_card.svg"),preload("res://art/menu/mines.svg"),preload("res://art/menu/wastes.svg"),preload("res://art/menu/tower.svg")]
+	var mini:=TextureRect.new()
+	mini.texture=images[index]
+	mini.custom_minimum_size.y=112
+	mini.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+	mini.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	mini.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	mini.modulate=Color(.76,.76,.81) if locked else Color.WHITE
 	content.add_child(mini)
-
-	var story := UIKit.label(str(loc.get("story", "")), 10 if compact else 11, UIKit.TEXT)
-	story.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	content.add_child(story)
-
-	var mod_text := "%s%s" % ["МОД.: " if compact else "МОДИФИКАТОР: ", str(loc.get("modifier_text", ""))]
-	var mod_label := UIKit.label(mod_text, 10 if compact else 11, UIKit.ACCENT if state != "locked" else UIKit.MUTED)
-	mod_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	content.add_child(mod_label)
-
-	var spacer := Control.new()
-	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	content.add_child(spacer)
-
-	var boss_cfg := DB.boss(str(loc.get("boss", "colossus")))
-	var boss_row := UIKit.hbox(6 if compact else 8)
-	content.add_child(boss_row)
-	var boss_tex := TextureRect.new()
-	if ResourceLoader.exists(str(boss_cfg.get("sprite", ""))):
-		boss_tex.texture = load(str(boss_cfg.get("sprite", "")))
-	boss_tex.custom_minimum_size = Vector2(40, 40) if compact else Vector2(46, 46)
-	boss_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	boss_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	boss_tex.modulate = Color(1, 1, 1, 1) if state != "locked" else Color(0.4, 0.4, 0.45, 0.8)
-	boss_row.add_child(boss_tex)
-	var boss_v := UIKit.vbox(0 if compact else 1)
-	boss_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	boss_row.add_child(boss_v)
-	boss_v.add_child(UIKit.label("ХРАНИТЕЛЬ", 9 if compact else 10, UIKit.MUTED))
-	var boss_l := UIKit.label(str(boss_cfg.get("name", "")), 11 if compact else 13, boss_cfg.get("color", UIKit.ACCENT))
-	boss_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	boss_v.add_child(boss_l)
-
-	var goal_panel := UIKit.panel(Color(0.05, 0.045, 0.07, 0.8), Color(0.24, 0.21, 0.3), 5)
-	var gsb := UIKit.stylebox(Color(0.05, 0.045, 0.07, 0.8), Color(0.24, 0.21, 0.3), 5, 1)
-	gsb.content_margin_left = 8 if compact else 10
-	gsb.content_margin_right = 8 if compact else 10
-	gsb.content_margin_top = 4 if compact else 5
-	gsb.content_margin_bottom = 4 if compact else 5
-	goal_panel.add_theme_stylebox_override("panel", gsb)
-	content.add_child(goal_panel)
-	var goal_text := UIKit.label("ЦЕЛЬ: %s" % str(loc.get("goal_text", "")), 9 if compact else 10, UIKit.MUTED)
-	goal_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	goal_panel.add_child(goal_text)
+	var title:=UIKit.label(str(loc.get("name","")),16,PaperUI.PAPER if current else Color("c2babb"),HORIZONTAL_ALIGNMENT_CENTER)
+	PaperUI.label(title)
+	title.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	title.custom_minimum_size.y=42
+	title.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+	content.add_child(title)
 	return card
-
-
-func _make_location_preview(loc: Dictionary, active: bool, height: float = 68.0) -> Control:
-	var rect := Control.new()
-	rect.custom_minimum_size = Vector2(0, height)
-	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var painter := Control.new()
-	painter.set_script(load("res://scripts/location_preview.gd"))
-	UIKit.set_full_rect(painter)
-	painter.set("palette", loc.get("palette", {}))
-	painter.set("props", loc.get("props", []))
-	painter.set("seed_value", hash(str(loc.get("id", "loc"))))
-	painter.modulate = Color(1, 1, 1, 1) if active else Color(0.5, 0.5, 0.55, 1)
-	rect.add_child(painter)
-	return rect
-
 
 func _change_ascension(delta: int) -> void:
 	if GameState.daily_run or GameState.weekly_run:
@@ -297,6 +278,10 @@ func _change_ascension(delta: int) -> void:
 func _refresh_pact() -> void:
 	if _pact_label == null:
 		return
+	var locked_difficulty:=GameState.daily_run or GameState.weekly_run
+	var current_difficulty:=GameState.ascension_level()
+	_pact_minus.disabled=locked_difficulty or current_difficulty<=0
+	_pact_plus.disabled=locked_difficulty or current_difficulty>=DB.ASCENSION_MAX
 	if GameState.daily_run:
 		_pact_label.text = "ЕЖЕДНЕВНЫЙ ЗАБЕГ  ·  СИД %d  ·  договор 0  ·  одинаковые враги, лавка и награды для всех" % GameState.run_seed
 		_pact_label.add_theme_color_override("font_color", UIKit.ACCENT_2)
@@ -323,22 +308,3 @@ func _start() -> void:
 func _back() -> void:
 	Audio.click()
 	get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
-
-
-func _add_gradient() -> void:
-	var grad := Gradient.new()
-	grad.offsets = PackedFloat32Array([0.0, 0.6, 1.0])
-	grad.colors = PackedColorArray([Color(0.03, 0.027, 0.045), Color(0.07, 0.05, 0.09), Color(0.15, 0.07, 0.07)])
-	var tex := GradientTexture2D.new()
-	tex.gradient = grad
-	tex.width = 16
-	tex.height = 256
-	tex.fill_from = Vector2(0, 0)
-	tex.fill_to = Vector2(0, 1)
-	var rect := TextureRect.new()
-	rect.texture = tex
-	rect.stretch_mode = TextureRect.STRETCH_SCALE
-	rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	UIKit.set_full_rect(rect)
-	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(rect)

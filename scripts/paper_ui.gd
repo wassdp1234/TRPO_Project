@@ -43,3 +43,41 @@ static func button(control: BaseButton, prominent: bool = false) -> void:
 
 static func label(control: Label) -> void:
 	control.add_theme_font_override("font", font())
+
+# Shared styling for the campaign screens. Straight paper panels remain readable
+# at small window sizes and clear focus borders work with keyboard and gamepad.
+static func campaign_panel(fill: Color = Color("252a39"), edge: Color = Color("877e85"), padding: int = 14) -> PanelContainer:
+	var panel := PanelContainer.new()
+	var box := UIKit.stylebox(fill, edge, 6, 2)
+	box.shadow_color = Color(.05,.04,.08,.56)
+	box.shadow_size = 6
+	box.shadow_offset = Vector2(3,5)
+	box.content_margin_left = padding
+	box.content_margin_right = padding
+	box.content_margin_top = padding
+	box.content_margin_bottom = padding
+	panel.add_theme_stylebox_override("panel",box)
+	return panel
+
+static func campaign_button(text_value: String, point_size: int = 16, prominent := false, height := 42.0) -> Button:
+	var btn := UIKit.button(text_value,point_size,PAPER,Vector2(0,height))
+	btn.add_theme_font_override("font",font())
+	var normal := Color("983c50") if prominent else Color("343344")
+	var border := Color("ddbd94") if prominent else Color("827481")
+	for state in ["normal","hover","pressed","disabled"]:
+		var fill := normal
+		match state:
+			"hover": fill=normal.lightened(.11)
+			"pressed": fill=normal.darkened(.16)
+			"disabled": fill=Color("2b2c37")
+		var style := UIKit.stylebox(fill,border if state!="disabled" else Color("565664"),5,2)
+		style.content_margin_top=7
+		style.content_margin_bottom=7
+		style.content_margin_left=12
+		style.content_margin_right=12
+		btn.add_theme_stylebox_override(state,style)
+	btn.add_theme_stylebox_override("focus",UIKit.stylebox(Color.TRANSPARENT,Color("f1d59d"),5,2))
+	btn.add_theme_color_override("font_color",PAPER)
+	btn.add_theme_color_override("font_disabled_color",Color("8c8991"))
+	btn.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	return btn

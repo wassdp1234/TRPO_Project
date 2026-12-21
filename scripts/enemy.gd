@@ -201,10 +201,7 @@ func setup(cfg: Dictionary, game_ref: Node) -> void:
 	hybrid_cd = hybrid_every * randf_range(0.35, 0.7) if hybrid_every > 0.0 else 0.0
 	burst_cd = burst_every * randf_range(0.45, 0.85) if burst_every > 0.0 else 0.0
 
-	var design := str(config.get("type","slime"))
-	if design=="gatekeeper":
-		design = str(config.get("sprite","")).get_file().get_basename().trim_prefix("miniboss_")
-	paper.build(sprite,design)
+	paper.build(sprite, paper.design_id(config, false), false)
 	sprite.scale = Vector2(display_scale, display_scale)
 	if config.has("tint"):
 		sprite.modulate = config["tint"]

@@ -151,6 +151,9 @@ func _draw() -> void:
 	var alt: Color = palette.get("floor_alt", Color(0.26, 0.2, 0.16))
 	var grid: Color = palette.get("grid", Color(0.5, 0.4, 0.3, 0.1))
 	var accent: Color = palette.get("accent", Color(1, 0.6, 0.2))
+	if palette.get("tower", false):
+		_draw_tower(floor_color, alt, accent)
+		return
 	var wild := floor_color.darkened(0.5)
 	draw_rect(Rect2(Vector2.ZERO, world_size), wild)
 
@@ -183,6 +186,43 @@ func _draw() -> void:
 	var inner := accent
 	inner.a = 0.1
 	draw_rect(Rect2(Vector2(34, 34), world_size - Vector2(68, 68)), inner, false, 2.0)
+
+
+# Stone paving and a woven runner follow the playable route, without colliders.
+func _draw_tower(stone: Color, tile: Color, gold: Color) -> void:
+	draw_rect(Rect2(Vector2.ZERO, world_size), stone.darkened(0.42))
+	if route.size() < 2:
+		return
+	_stroke_route(stone, corridor_half * 2.0)
+	for c in clearings:
+		draw_circle(c.pos, c.radius, stone)
+	var grout := stone.darkened(0.3)
+	for y in range(0, int(world_size.y), 100):
+		draw_line(Vector2(0, y), Vector2(world_size.x, y), grout, 3.0)
+		for x in range(80 if y % 200 else 0, int(world_size.x), 160):
+			draw_line(Vector2(x, y), Vector2(x, y + 100), grout, 3.0)
+			draw_line(Vector2(x+3, y+3), Vector2(x+157, y+3), Color(tile, 0.45), 2.0)
+	var trim := gold.darkened(0.36)
+	_stroke_route(grout, 258.0)
+	_stroke_route(trim, 239.0)
+	_stroke_route(Color("521f35"), 231.0)
+	_stroke_route(trim, 202.0)
+	_stroke_route(Color("70293d"), 196.0)
+	for d in range(210, int(route_length - arena_radius), 225):
+		var mid := _route_point_at(d)
+		var along := mid.direction_to(_route_point_at(d + 8))
+		var across := along.orthogonal()
+		for sign_x in [-1, 1]:
+			var foot: Vector2 = mid + across * (sign_x * 86.0)
+			draw_polyline(PackedVector2Array([foot-along*16,foot+across*sign_x*7,foot+along*16,foot-across*sign_x*7,foot-along*16]), trim, 2.0, true)
+		draw_polyline(PackedVector2Array([mid-along*15+across*23,mid+along*12,mid-along*15-across*23]), Color(gold,0.42),3.0,true)
+	_draw_spawn(tile, gold)
+	_draw_arena(stone, tile, gold)
+	var center := route[route.size()-1]
+	for i in 12:
+		var angle := TAU*i/12.0
+		draw_arc(center, arena_radius-24, angle+0.02, angle+TAU/12-0.02, 16, trim, 6.0, true)
+		draw_circle(center+Vector2.RIGHT.rotated(angle)*(arena_radius-24), 6, gold)
 
 
 func _stroke_route(color: Color, width: float) -> void:

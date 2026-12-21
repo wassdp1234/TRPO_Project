@@ -3,7 +3,7 @@ extends Node
 ## Запуск: godot --path . res://scenes/dev_capture.tscn
 ## Скриншоты кладутся в <project>/screenshots.
 
-const OUT_DIR := "C:/Users/Lenovo/Documents/trpo-project/screenshots"
+const OUT_DIR := "res://screenshots"
 
 var _current: Node
 
@@ -158,6 +158,9 @@ func _capture_codex() -> void:
 	codex.call("_select_tab", "enemies")
 	await get_tree().create_timer(0.3).timeout
 	await _shot("29c_codex_enemies.png")
+	codex.call("_select_tab", "bosses")
+	await get_tree().create_timer(0.3).timeout
+	await _shot("29e_codex_bosses.png")
 	codex.call("_select_tab", "achievements")
 	await get_tree().create_timer(0.3).timeout
 	await _shot("29d_codex_achievements.png")

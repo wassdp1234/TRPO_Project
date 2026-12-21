@@ -13,13 +13,16 @@ const TABS := [
 ]
 
 const ATTACK_NAMES := {
-	"radial": "Веер снарядов",
-	"slam": "Слэм по площади",
+	"radial": "Круговой залп",
+	"slam": "Удар по земле",
 	"summon": "Призыв свиты",
-	"charge": "Таран-рывок",
+	"charge": "Таран",
 	"spiral": "Спиральный обстрел",
 	"cross": "Крестовой залп",
 	"pillars": "Столбы обета",
+	"fault": "Разлом",
+	"pistons": "Шахтный пресс",
+	"cage": "Кольцо с разрывом",
 }
 
 var _tab := "characters"
@@ -108,7 +111,7 @@ func _row_panel() -> Array:
 
 func _icon(path: String, size: int, modulate: Color = Color.WHITE) -> TextureRect:
 	var tex := TextureRect.new()
-	if ResourceLoader.exists(path):
+	if not path.is_empty() and ResourceLoader.exists(path):
 		tex.texture = load(path)
 	tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -116,6 +119,23 @@ func _icon(path: String, size: int, modulate: Color = Color.WHITE) -> TextureRec
 	tex.modulate = modulate
 	tex.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	return tex
+
+
+func _portrait(cfg: Dictionary, size: int, large := false) -> Control:
+	var frame := Control.new()
+	frame.custom_minimum_size = Vector2(size, size)
+	frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var holder := Sprite2D.new()
+	frame.add_child(holder)
+	holder.position = Vector2(size * 0.47, size * 0.54)
+	holder.scale = Vector2.ONE * size / (178.0 if large else 79.0)
+	holder.modulate = cfg.get("tint", Color.WHITE)
+	var model := preload("res://scripts/paper_foe.gd").new()
+	model.build(holder, model.design_id(cfg, large), large)
+	model.time = 0.0
+	model.animate(0.0, Vector2.ZERO, false, 0, 0, false)
+	return frame
 
 
 func _section_title(text: String) -> void:
@@ -131,7 +151,14 @@ func _build_characters() -> void:
 		var cfg: Dictionary = DB.character(str(id))
 		var parts := _row_panel()
 		var h: HBoxContainer = parts[1]
-		h.add_child(_icon(str(cfg.get("sprite", "")), 78))
+		var icon := _icon("", 96)
+		h.add_child(icon)
+		var rig := preload("res://scripts/paper_rig.gd").new()
+		icon.add_child(rig)
+		rig.build(str(id), {"hair":0, "hair_color":0, "color":0, "eyes":0}, icon, true)
+		icon.texture = rig.get_texture()
+		rig.set_process(false)
+		rig.render_target_update_mode = SubViewport.UPDATE_ONCE
 		var box := UIKit.vbox(3)
 		box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		h.add_child(box)
@@ -181,7 +208,7 @@ func _build_enemies() -> void:
 		var cfg: Dictionary = DB.ENEMIES[type_id]
 		var parts := _row_panel()
 		var h: HBoxContainer = parts[1]
-		h.add_child(_icon(str(cfg.get("sprite", "")), 58))
+		h.add_child(_portrait(cfg, 72))
 		var box := UIKit.vbox(2)
 		box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		h.add_child(box)
@@ -211,7 +238,7 @@ func _build_enemies() -> void:
 		var gk: Dictionary = DB.miniboss(str(loc.get("id", "")))
 		var gk_parts := _row_panel()
 		var gk_h: HBoxContainer = gk_parts[1]
-		gk_h.add_child(_icon(str(gk.get("sprite", "")), 64, gk.get("tint", Color.WHITE)))
+		gk_h.add_child(_portrait(gk, 74))
 		var gk_box := UIKit.vbox(2)
 		gk_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		gk_h.add_child(gk_box)
@@ -225,7 +252,7 @@ func _build_bosses() -> void:
 		var cfg: Dictionary = DB.BOSSES[id]
 		var parts := _row_panel()
 		var h: HBoxContainer = parts[1]
-		h.add_child(_icon(str(cfg.get("sprite", "")), 86))
+		h.add_child(_portrait(cfg, 108, true))
 		var box := UIKit.vbox(3)
 		box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		h.add_child(box)
@@ -234,9 +261,11 @@ func _build_bosses() -> void:
 		box.add_child(_text_label(str(cfg.get("lore", "")), 13, UIKit.TEXT))
 		var attack_names: Array[String] = []
 		for attack_id in cfg.get("attacks", []):
+			if str(ATTACK_NAMES.get(str(attack_id), str(attack_id))) in attack_names:
+				continue
 			attack_names.append(str(ATTACK_NAMES.get(str(attack_id), str(attack_id))))
 		box.add_child(_text_label("Атаки: %s" % ", ".join(attack_names), 12, UIKit.GOLD))
-		box.add_child(_text_label("HP %d · на половине здоровья входит во вторую фазу: атаки чаще и плотнее." % int(cfg.get("hp", 0)), 11, UIKit.MUTED))
+		box.add_child(_text_label("Базовое здоровье %d. Во второй фазе атаки учащаются." % int(cfg.get("hp", 0)), 11, UIKit.MUTED))
 
 
 func _build_places() -> void:

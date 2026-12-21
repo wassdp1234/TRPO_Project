@@ -299,6 +299,14 @@ func piece(key: String, alias := "") -> void:
 	add_child(item)
 	parts[alias if alias else key] = item
 
+func design_id(cfg: Dictionary, large: bool) -> String:
+	var kind_id := str(cfg.get("type", "slime"))
+	if large or kind_id == "gatekeeper":
+		var file := str(cfg.get("sprite", "boss_colossus.svg")).get_file().get_basename()
+		return file.trim_prefix("boss_" if large else "miniboss_")
+	return kind_id
+
+
 func build(parent_sprite: Sprite2D, id: String, large := false) -> void:
 	kind=id
 	boss=large
@@ -318,6 +326,21 @@ func build(parent_sprite: Sprite2D, id: String, large := false) -> void:
 	else:
 		piece("head")
 		piece("eyes")
+	# Keep combat and codex silhouettes identical. The hitbox stays on the parent.
+	if large:
+		match kind:
+			"colossus":
+				parts.body.scale = Vector2(.31, .26)
+				parts.gear.scale = Vector2.ONE * .30
+			"engine":
+				parts.back.scale = Vector2(.34, .27)
+				parts.body.scale = Vector2(.32, .25)
+				parts.gear.scale = Vector2.ONE * .30
+			"keeper":
+				parts.back.scale = Vector2(.29, .33)
+				parts.gear.scale = Vector2(.23, .32)
+			"architect":
+				parts.back.scale = Vector2(.32, .29)
 	animate(0,Vector2.ZERO,false,0,0,false)
 
 func animate(dt: float, movement: Vector2, left: bool, attack: float, wind: float, rush: bool) -> void:

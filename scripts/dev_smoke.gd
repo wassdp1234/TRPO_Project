@@ -1472,6 +1472,20 @@ func _test_tower_and_minibosses() -> void:
 			node.queue_free()
 	await get_tree().process_frame
 
+	# Проверяем реальный первый приём и число предупреждений в обеих фазах.
+	for sample in [["colossus", 7, 9], ["engine", 6, 10], ["keeper", 8, 10]]:
+		var guardian: Node = load("res://scenes/boss.tscn").instantiate()
+		game.add_child(guardian)
+		guardian.setup(DB.boss(sample[0]).duplicate(true), game)
+		guardian.global_position = hero.global_position + Vector2(220, 0)
+		for stage in [1, 2]:
+			guardian.phase = stage
+			var previous := _count_fx_with_style(game, "boss")
+			guardian._perform_attack(0)
+			var marks := _count_fx_with_style(game, "boss") - previous
+			_check(marks == sample[stage], "%s, фаза %d: зон атаки %d" % [sample[0], stage, marks])
+		guardian.queue_free()
+
 	# --- Архитектор Обета: «Столбы обета» в первой и второй фазе ---
 	var boss: Node = load("res://scenes/boss.tscn").instantiate()
 	game.add_child(boss)

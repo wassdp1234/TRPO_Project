@@ -64,8 +64,7 @@ func setup(cfg: Dictionary, game_ref: Node) -> void:
 	radius = float(config.get("radius", 46.0))
 	display_scale = float(config.get("scale", 1.6))
 	color = config.get("color", Color(1, 0.5, 0.2))
-	var design := str(config.get("sprite","boss_colossus.svg")).get_file().get_basename().trim_prefix("boss_")
-	paper.build(sprite,design,true)
+	paper.build(sprite, paper.design_id(config, true), true)
 	sprite.scale = Vector2(display_scale * 0.25, display_scale * 0.25)
 	sprite.modulate = config.get("tint", Color.WHITE)
 	var circle := CircleShape2D.new()
@@ -282,6 +281,8 @@ func _perform_attack(index: int) -> void:
 	if attacks.is_empty():
 		return
 	match str(attacks[clampi(index, 0, attacks.size() - 1)]):
+		"fault", "pistons", "cage":
+			_attack_pattern(str(attacks[clampi(index, 0, attacks.size() - 1)]))
 		"radial":
 			_attack_radial()
 		"slam":
@@ -298,6 +299,38 @@ func _perform_attack(index: int) -> void:
 			_attack_pillars()
 		_:
 			_attack_radial()
+
+
+# Snapshot the target before the first warning. Moving after the cast is safe.
+func _attack_pattern(pattern: String) -> void:
+	if not is_instance_valid(game.player):
+		return
+	var target: Vector2 = game.player.global_position
+	var axis := global_position.direction_to(target)
+	if axis.is_zero_approx():
+		axis = Vector2.RIGHT
+	var side := axis.orthogonal()
+	var damage := float(config.get("slam_damage", 20.0))
+	_play_cast(axis, 0.3)
+	Audio.sfx("roar", -12.0, 1.1, 0.04)
+	match pattern:
+		"fault":
+			var count := 9 if phase == 2 else 7
+			for i in count:
+				var pos := global_position + axis * (radius + 40 + i * 87)
+				game.spawn_telegraph(pos, 68.0, damage, 0.64 + i * 0.085, _vis_color(), "boss")
+		"pistons":
+			var extent := 2 if phase == 2 else 1
+			for sign_x in [-1, 1]:
+				for i in range(-extent, extent + 1):
+					var pos: Vector2 = target + side * (sign_x * 135.0) + axis * (i * 112.0)
+					game.spawn_telegraph(pos, 76.0, damage, 0.8 if sign_x < 0 else 1.12, _vis_color(), "boss")
+		"cage":
+			var count := 10 if phase == 2 else 8
+			for i in range(1, count):
+				var pos := target + axis.rotated(TAU * i / count) * 158.0
+				game.spawn_telegraph(pos, 64.0, damage, 1.05, _vis_color(), "boss")
+			game.spawn_telegraph(target, 78.0, damage, 1.12, _vis_color(), "boss")
 
 
 func _fire_ring(count: int, speed_p: float, dmg: float, offset: float, radius_p: float = 12.0) -> void:

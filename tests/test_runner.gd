@@ -50,6 +50,16 @@ func _run_all() -> void:
 	_run("Режимы и рекорды: ежедневный сид, бесконечность, итоги", test_records_and_modes)
 	_run("Глубина билдов: сеты, реликвии, эволюции, погода, контракты, события", test_build_depth_content)
 	_run("Мета-прогрессия: наследия, слоты, неделя, достижения", test_meta_progression_block)
+	_run("DB: целостность контента, спрайтов, аудио и ссылок", test_db_content_integrity)
+	_run("DB: цены, цвета и легендарные эффекты предметов", test_db_item_prices_and_legendary_effects)
+	_run("DB: благословения обелисков и дуо-синергии", test_db_blessings_and_duos)
+	_run("Рекорды: формат времени и правила дневного/недельного режимов", test_records_format_and_mode_rules)
+	_run("Забег: модификаторы локации для золота, опыта и HP", test_game_state_location_stat_modifiers)
+	_run("Забег: повторы даров, неизвестные темы и однократность дуо", test_game_state_blessings_duplicates_and_duo_once)
+	_run("Забег: приоритет заточки предметов", test_game_state_sharpen_priority)
+	_run("Забег: уровни договора сложности и множители", test_game_state_ascension_scaling)
+	_run("Забег: сохранение легендарного ранга и очистка повреждённой загрузки", test_game_state_save_keeps_legendary_and_sanitizes_load)
+	_run("Достижения: границы порогов, прогресс и победа в бесконечности", test_achievements_progress_and_boundaries)
 
 
 ## ---------------------------------------------------------------------------
@@ -76,6 +86,7 @@ func _reset_state() -> void:
 	Meta.ranks = {}
 	Meta.unlocks = {}
 	Meta.active_slot = 1
+	Records.reset_memory()
 	Achievements.reset_memory()
 	GameState.recalc_stats()
 
@@ -367,7 +378,7 @@ func test_game_state_character_item_rules() -> void:
 	_eq(int(legend.get("rarity", -1)), 3, "Два эпических предмета крафтятся в легендарный")
 	GameState.gold = 0
 	GameState.items = [{"id": "fang", "rarity": 3}]
-	_eq(GameState.sell_item(0), 100, "Продажа легендарного предмета даёт 80 золота с бонусом локации")
+	_eq(GameState.sell_item(0), 100, "Продажа легендарного предмета даёт 100 золота (80 × 1.25 бонус Кладбища)")
 	_eq(GameState.items.size(), 0, "Проданный предмет исчезает из инвентаря")
 	GameState.items = [{"id": "fang", "rarity": 2}]
 	_ok(not GameState.has_legendary("fang"), "Эпический предмет не даёт легендарного эффекта")
@@ -552,8 +563,8 @@ func test_build_depth_content() -> void:
 			if not (opt is Dictionary) or str(opt.get("action", "")) == "" or str(opt.get("title", "")) == "":
 				opts_ok = false
 		_ok(opts_ok, "Событие %s содержит 2–4 корректных варианта выбора" % eid)
-		_ok(not bool((DB.LOCATIONS[0].get("pois", []) as Array).filter(func(p): return str(p.get("kind", "")) == "event").is_empty()), "В первой локации есть POI-событие")
-		break
+	for loc in DB.LOCATIONS:
+		_ok(not (loc.get("pois", []) as Array).filter(func(p): return str(p.get("kind", "")) == "event").is_empty(), "В локации %s есть POI-событие" % str(loc.get("id", "")))
 
 	# --- Сет-бонусы: 2 предмета не активируют сет, 3-й включает ---
 	GameState.start_run("knight")
@@ -727,7 +738,7 @@ func test_meta_progression_block() -> void:
 	var wkey := GameState.current_weekly_key()
 	_ok(wkey.length() == 8 and wkey.contains("-W"), "Текущая ISO-неделя имеет формат ГГГГ-Www")
 	_eq(GameState.weekly_seed(), int(wkey.replace("-W", "")), "Сид недели строится из ISO-недели")
-	_ok(DB.CHARACTER_ORDER.has(GameState.weekly_character_id()), "Герой недели выбран из четырёх персонажей")
+	_ok(DB.CHARACTER_ORDER.has(GameState.weekly_character_id()), "Герой недели выбран из пяти персонажей")
 	GameState.next_run_mode = "weekly"
 	GameState.start_run(GameState.weekly_character_id())
 	_ok(GameState.weekly_run and GameState.weekly_key == wkey and GameState.run_seed == GameState.weekly_seed(), "Еженедельный челлендж стартует с сидом и ключом недели")
@@ -758,7 +769,8 @@ func test_meta_progression_block() -> void:
 	# --- Достижения и награды ---
 	Achievements.reset_memory()
 	Meta.ash = 0
-	_ok(Achievements.LIST.size() >= 12 and Achievements.unlocked_count() == 0, "Список достижений пуст у нового охотника")
+	_eq(Achievements.LIST.size(), 14, "В списке достижений 14 записей")
+	_eq(Achievements.unlocked_count(), 0, "У нового охотника нет открытых достижений")
 	for i in 100:
 		Achievements.event_kill(i % 5 == 0)
 	_ok(Achievements.is_unlocked("kills_100"), "100 убийств открывают достижение «Пепельный жнец»")
@@ -845,3 +857,334 @@ func test_seal_and_loot() -> void:
 	_approx(base,.018,"Шанс предмета с обычного врага")
 	GameState.start_location(1)
 	_approx(GameState.stats.loot_chance,base*1.35,"Шахты усиливают шанс относительно базового")
+
+
+func test_db_content_integrity() -> void:
+	for cid in DB.CHARACTER_ORDER:
+		var ch: Dictionary = DB.CHARACTERS.get(cid, {})
+		_ok(not ch.is_empty() and str(ch.get("id", "")) == cid, "Персонаж %s описан и имеет совпадающий id" % cid)
+		_ok(ResourceLoader.exists(str(ch.get("sprite", ""))), "Спрайт персонажа %s импортирован" % cid)
+		_ok(not (ch.get("weapon", {}) as Dictionary).is_empty() and not (ch.get("skill", {}) as Dictionary).is_empty(), "У персонажа %s есть оружие и умение" % cid)
+		_ok(not DB.evolution(cid).is_empty(), "У персонажа %s описана эволюция приёма" % cid)
+	for bid in DB.BOSSES:
+		var boss_cfg: Dictionary = DB.BOSSES[bid]
+		_ok(float(boss_cfg.get("hp", 0.0)) > 0.0 and float(boss_cfg.get("cycle", 0.0)) > 0.0 and not (boss_cfg.get("attacks", []) as Array).is_empty(), "Босс %s имеет HP, цикл атак и список атак" % bid)
+		_ok(ResourceLoader.exists(str(boss_cfg.get("sprite", ""))), "Спрайт босса %s импортирован" % bid)
+		for summon_type in boss_cfg.get("summon_types", []):
+			_ok(DB.ENEMIES.has(str(summon_type)), "Босс %s призывает существующего врага %s" % [bid, str(summon_type)])
+	for type_id in DB.ENEMIES:
+		var enemy_cfg: Dictionary = DB.ENEMIES[type_id]
+		_ok(str(enemy_cfg.get("type", "")) == type_id and float(enemy_cfg.get("hp", 0.0)) > 0.0 and ResourceLoader.exists(str(enemy_cfg.get("sprite", ""))), "Враг %s описан и его спрайт импортирован" % type_id)
+	var poi_kinds := ["obelisk", "fork", "chest", "camp", "altar", "spring", "event"]
+	for loc in DB.LOCATIONS:
+		var loc_id := str(loc.get("id", ""))
+		_ok(DB.BOSSES.has(str(loc.get("boss", ""))), "У локации %s существует босс" % loc_id)
+		_ok(Audio.MUSIC.has(str(loc.get("music", ""))), "У локации %s есть трек в Audio.MUSIC" % loc_id)
+		_ok(ResourceLoader.exists(str(DB.miniboss(loc_id).get("sprite", ""))) and bool(DB.miniboss(loc_id).get("gatekeeper", false)), "Мини-босс врат локации %s готов" % loc_id)
+		for entry in loc.get("enemy_pool", []):
+			_ok(DB.ENEMIES.has(str(entry.get("type", ""))), "Пул врагов локации %s ссылается на существующего врага %s" % [loc_id, str(entry.get("type", ""))])
+		for poi in loc.get("pois", []):
+			_ok(poi_kinds.has(str(poi.get("kind", ""))), "POI локации %s имеет известный тип %s" % [loc_id, str(poi.get("kind", ""))])
+	for item_id in DB.ITEMS:
+		var item_cfg: Dictionary = DB.ITEMS[item_id]
+		_ok(DB.RARITY_FORMS.has(str(item_cfg.get("gender", ""))), "Предмет %s имеет корректный род" % item_id)
+		_ok(not (item_cfg.get("stats", {}) as Dictionary).is_empty() and not DB.legendary_effect(item_id).is_empty(), "У предмета %s есть статы и легендарный эффект" % item_id)
+		_ok(ResourceLoader.exists(DB.item_icon_path(item_id)), "Иконка предмета %s импортирована" % item_id)
+	for rid in DB.RELIC_UNLOCK_ORDER:
+		_ok(DB.RELICS.has(rid) and not DB.RELIC_ORDER.has(rid), "Наследуемая реликвия %s существует и не входит в базовый пул" % rid)
+	_ok(DB.RELIC_ORDER.size() == 6 and DB.RELIC_UNLOCK_ORDER.size() == 4, "Базовых реликвий 6, наследуемых 4")
+	_ok(DB.RARITY_NAMES.size() == DB.RARITY_MULT.size() and DB.RARITY_NAMES.size() == DB.RARITY_PRICE.size() and DB.RARITY_NAMES.size() == DB.RARITY_SELL.size(), "Таблицы редкостей согласованы по размеру")
+
+
+func test_db_item_prices_and_legendary_effects() -> void:
+	_eq(DB.item_price(-5), 30, "Отрицательная редкость цены считается обычной")
+	_eq(DB.item_price(0), 30, "Обычный предмет стоит 30")
+	_eq(DB.item_price(1), 55, "Редкий предмет стоит 55")
+	_eq(DB.item_price(2), 90, "Эпический предмет стоит 90")
+	_eq(DB.item_price(3), 150, "Легендарный предмет стоит 150")
+	_eq(DB.item_price(99), 150, "Слишком высокая редкость цены ограничивается легендарной")
+	_eq(DB.item_sell_price(-2), 12, "Отрицательная редкость продажи считается обычной")
+	_eq(DB.item_sell_price(0), 12, "Обычный предмет продаётся за 12")
+	_eq(DB.item_sell_price(1), 25, "Редкий предмет продаётся за 25")
+	_eq(DB.item_sell_price(2), 45, "Эпический предмет продаётся за 45")
+	_eq(DB.item_sell_price(3), 80, "Легендарный предмет продаётся за 80")
+	_eq(DB.item_sell_price(99), 80, "Слишком высокая редкость продажи ограничивается легендарной")
+	var base_color: Color = DB.ITEMS["fang"]["color"]
+	var epic_expected := base_color.lerp(DB.RARITY_COLORS[2], 0.35)
+	_ok(DB.item_color("fang", 2).is_equal_approx(epic_expected), "Цвет предмета смешивается с цветом редкости")
+	_ok(DB.item_color("fang", 99).is_equal_approx(DB.item_color("fang", 3)), "Цвет редкости ограничивается легендарным")
+	_ok(DB.item_color("fang", -4).is_equal_approx(DB.item_color("fang", 0)), "Цвет редкости ограничивается обычным")
+	_eq(DB.legendary_effect("heart").get("name", ""), "Второе сердце", "Легендарный эффект Сердца найден")
+	_ok(DB.item_description("fang", 3).contains("Кровопийца"), "Легендарное описание содержит имя эффекта")
+	_ok(not DB.item_description("fang", 2).contains("Кровопийца"), "Эпическое описание не содержит легендарный эффект")
+	_eq(DB.item("ghost").get("id"), "fang", "Неизвестный предмет заменяется Клыком")
+	_eq(DB.item_icon_path("ghost"), "res://art/pickup_item.svg", "Неизвестный предмет получает запасную иконку")
+
+
+func test_db_blessings_and_duos() -> void:
+	_eq(DB.BLESSING_ORDER.size(), 5, "Определено 5 тем благословений")
+	for theme in DB.BLESSING_ORDER:
+		var cfg: Dictionary = DB.BLESSINGS.get(theme, {})
+		var values: Array = cfg.get("values", [])
+		_ok(not cfg.is_empty() and values.size() == 3, "Благословение %s имеет три ранга" % theme)
+		var base_stat := DB.blessing_stat(theme, 0)
+		_eq(DB.blessing_stat(theme, -3), base_stat, "Отрицательная редкость дара считается обычной")
+		_eq(DB.blessing_stat(theme, 9), DB.blessing_stat(theme, 2), "Слишком высокая редкость дара считается эпической")
+		_ok(base_stat.size() == 1 and is_equal_approx(float(base_stat.get(str(cfg.get("stat", "")), 0.0)), float(values[0])), "Характеристика дара %s соответствует обычному рангу" % theme)
+		_ok(not DB.blessing_stat_text(theme, 1).is_empty(), "Текст дара %s формируется" % theme)
+	_eq(DB.blessing_stat("ghost", 0), {}, "Неизвестная тема дара возвращает пустые статы")
+	_eq(DB.blessing_stat_text("war", 0), "+8% урона", "Текст Войны обычного ранга")
+	_eq(DB.blessing_stat_text("focus", 0), "+3.5% крита", "Точность переводит крит в проценты")
+	_eq(DB.blessing_stat_text("vigor", 0), "+14 макс. HP", "Стойкость выводит целое HP")
+	_eq(DB.blessing_stat_text("blood", 0), "+0.8 вампиризма", "Кровь выводит вампиризм с одним знаком")
+	_eq(DB.duo_id("ghost", "war"), "war+ghost", "Неизвестная тема не ломает сортировку duo_id")
+	_eq(DB.duo_id("swift", "war"), DB.duo_id("war", "swift"), "duo_id не зависит от порядка тем")
+	var pairs := 0
+	for i in DB.BLESSING_ORDER.size():
+		for j in range(i + 1, DB.BLESSING_ORDER.size()):
+			var a := str(DB.BLESSING_ORDER[i])
+			var b := str(DB.BLESSING_ORDER[j])
+			var pair_id: String = DB.duo_id(a, b)
+			pairs += 1
+			_ok(DB.DUOS.has(pair_id) and not str(DB.DUOS.get(pair_id, {}).get("desc", "")).is_empty(), "Дуо для пары %s+%s описано" % [a, b])
+			_ok(not (DB.DUOS.get(pair_id, {}).get("stats", {}) as Dictionary).is_empty(), "Дуо %s даёт бонусы к статам" % pair_id)
+	_eq(pairs, 10, "Пять тем образуют 10 уникальных пар")
+	_eq(DB.DUOS.size(), 10, "В таблице ровно 10 дуо-синергий")
+
+
+func test_records_format_and_mode_rules() -> void:
+	_eq(Records.format_time(-5.0), "00:00", "Отрицательное время форматируется как 00:00")
+	_eq(Records.format_time(0.0), "00:00", "Нулевое время форматируется как 00:00")
+	_eq(Records.format_time(59.6), "01:00", "Секунды округляются при форматировании")
+	_eq(Records.format_time(95.0), "01:35", "Время 95 секунд — 01:35")
+	_eq(Records.format_time(3599.4), "59:59", "Полный час без округления — 59:59")
+	Records.reset_memory()
+	var loss_flags := Records.submit_run({"gold": 30, "kills": 5, "time": 25.0, "ascension": 0, "daily": true, "daily_date": "2026-12-21"}, false)
+	_ok(loss_flags.has("Лучшее золото: 30") and loss_flags.has("Рекорд дня по золоту: 30"), "Поражение в ежедневном забеге обновляет рекорд золота")
+	_eq(int(Records.data.get("daily_wins", -1)), 0, "Поражение не увеличивает победы дня")
+	_eq(int(Records.data.get("wins", -1)), 0, "Ежедневный забег не смешивается с обычными победами")
+	_approx(float(Records.data.get("daily_fastest", -1.0)), 0.0, "Поражение не записывает время победы дня")
+	var win_flags := Records.submit_run({"gold": 20, "kills": 2, "time": 50.0, "ascension": 0, "daily": true, "daily_date": "2026-12-21"}, true)
+	_ok(win_flags.has("Лучшее время дня: 00:50"), "Победа дня записывает лучшее время")
+	_eq(int(Records.data.get("daily_wins", 0)), 1, "Победа дня увеличивает счётчик побед дня")
+	_approx(float(Records.data.get("daily_fastest", 0.0)), 50.0, "Время победы дня сохранено")
+	_eq(int(Records.data.get("wins", -1)), 0, "Победа дня не увеличивает обычные победы")
+	Records.reset_memory()
+	var weekly_loss := Records.submit_run({"gold": 45, "kills": 3, "time": 20.0, "weekly": true, "weekly_key": "2026-W51"}, false)
+	_eq(int(Records.data.get("weekly_best_gold", 0)), 45, "Недельный рекорд золота пишется и при поражении")
+	_eq(int(Records.data.get("weekly_wins", -1)), 0, "Поражение не увеличивает победы недели")
+	_eq(str(Records.data.get("weekly_key", "")), "2026-W51", "Ключ недели сохранён")
+	_ok(not weekly_loss.has("Лучшее время недели: 00:20"), "Поражение не ставит рекорд времени недели")
+	Records.submit_run({"gold": 10, "kills": 1, "time": 40.0, "weekly": true, "weekly_key": "2026-W51"}, true)
+	_eq(int(Records.data.get("weekly_wins", 0)), 1, "Победа в недельном челлендже считается отдельно")
+	_approx(float(Records.data.get("weekly_fastest", 0.0)), 40.0, "Время победы недели записано")
+	_eq(int(Records.data.get("wins", -1)), 0, "Недельная победа не смешивается с обычными победами")
+
+
+func test_game_state_location_stat_modifiers() -> void:
+	GameState.start_run("knight")
+	GameState.start_location(0)
+	_approx(float(GameState.stats.get("max_hp", 0.0)), 145.0, "Рыцарь на старте имеет 145 максимального HP")
+	_approx(float(GameState.stats.get("gold_mult", 0.0)), 1.25, "Кладбище усиливает золото на 25%")
+	GameState.add_gold(100.0)
+	_eq(GameState.gold, 125, "Множитель золота Кладбища применяется к начислению")
+	_eq(GameState.total_earned_gold, 125, "Заработанное золото учитывает множитель")
+	GameState.start_location(1)
+	_approx(float(GameState.stats.get("max_hp", 0.0)), 123.0, "Ржавые шахты снижают максимальное HP на 15%")
+	_ok(not is_equal_approx(float(GameState.stats.get("max_hp", 0.0)), 145.0), "Модификатор шахт действительно меняет HP")
+	GameState.start_location(2)
+	_approx(float(GameState.stats.get("xp_mult", 0.0)), 1.3, "Пустошь Обетов усиливает опыт на 30%")
+	GameState.add_xp(100.0)
+	_eq(GameState.total_xp, 130, "Множитель опыта применяется к начислению")
+	_eq(GameState.level, 6, "130 опыта с множителем поднимают Рыцаря до 6 уровня")
+	_eq(GameState.pending_levelups, 5, "Пять повышений уровня накоплены")
+	GameState.start_location(3)
+	_approx(float(GameState.stats.get("xp_mult", 0.0)), 1.45, "Башня Обета усиливает опыт на 45%")
+
+
+func test_game_state_blessings_duplicates_and_duo_once() -> void:
+	GameState.start_run("knight")
+	GameState.start_location(0)
+	var base_damage := float(GameState.stats.get("damage_pct", 0.0))
+	var base_crit := float(GameState.stats.get("crit", 0.0))
+	_ok(GameState.add_blessing("ghost", 0).is_empty(), "Неизвестная тема дара отклоняется")
+	_eq(GameState.blessings.size(), 0, "Неизвестный дар не попадает в список")
+	_approx(GameState.stat("gifts"), 0.0, "Неизвестный дар не учитывается в статистике")
+	_ok(not GameState.add_blessing("war", 0).is_empty(), "Первый дар Войны выдаётся")
+	var second := GameState.add_blessing("war", 0)
+	_ok((second.get("duo", {}) as Dictionary).is_empty(), "Повтор темы не создаёт дуо с самой собой")
+	_eq(GameState.blessings.size(), 2, "Оба дара Войны записаны")
+	_eq(GameState.duos.size(), 0, "Дуо после повтора темы не появилось")
+	_approx(float(GameState.stats.get("damage_pct", 0.0)), base_damage + 16.0, "Два дара Войны складывают по +8% урона")
+	_approx(GameState.stat("gifts"), 2.0, "Каждый дар учитывается в статистике")
+	var third := GameState.add_blessing("focus", 2)
+	_eq(str((third.get("duo", {}) as Dictionary).get("id", "")), "war+focus", "Война и Точность образуют дуо «Казнь»")
+	_eq(GameState.duos.size(), 1, "Дуо «Казнь» записано один раз")
+	_approx(float(GameState.stats.get("damage_pct", 0.0)), base_damage + 24.0, "Эпическая Точность с дуо добавляют +8% урона")
+	_approx(float(GameState.stats.get("crit", 0.0)), base_crit + 0.085 + 0.05, "Эпическая Точность и дуо добавляют крит")
+	_approx(GameState.stat("duos"), 1.0, "Сработавшее дуо учитывается в статистике")
+	var fourth := GameState.add_blessing("war", 0)
+	_ok((fourth.get("duo", {}) as Dictionary).is_empty(), "Уже открытое дуо не срабатывает повторно")
+	_eq(GameState.duos.size(), 1, "Повторное дуо не дублируется")
+	_approx(float(GameState.stats.get("damage_pct", 0.0)), base_damage + 32.0, "Новый дар Войны добавляет только свой бонус")
+	_approx(GameState.stat("gifts"), 4.0, "Все четыре дара учтены")
+
+
+func test_game_state_sharpen_priority() -> void:
+	GameState.start_run("knight")
+	GameState.items = [
+		{"id": "fang", "rarity": 0},
+		{"id": "heart", "rarity": 1},
+		{"id": "glove", "rarity": 2},
+		{"id": "eye", "rarity": 3},
+	]
+	GameState.recalc_stats()
+	_eq(GameState.sharpen_candidate(), 2, "Заточка выбирает самый редкий улучшаемый предмет — эпическую перчатку")
+	var sharp := GameState.sharpen_item()
+	_ok(not sharp.is_empty(), "Заточка эпического предмета проходит")
+	_eq(int(sharp.get("rarity", -1)), 3, "Результат заточки имеет легендарный ранг")
+	_eq(str(sharp.get("name", "")), "Легендарная Перчатка ярости", "Название результата согласовано по роду")
+	_eq(int(GameState.items[2].get("rarity", -1)), 3, "Ранг перчатки повышен до легендарного")
+	_eq(GameState.items.size(), 4, "Заточка не меняет число предметов")
+	_eq(GameState.sharpen_candidate(), 1, "Следующей выбирается редкая Сердце голема")
+	var second := GameState.sharpen_item()
+	_eq(int(second.get("rarity", -1)), 2, "Второе сердечко становится эпическим")
+	_eq(int(GameState.items[1].get("rarity", -1)), 2, "Ранг сердца повышен до эпического")
+	GameState.items = [{"id": "fang", "rarity": 3}, {"id": "heart", "rarity": 3}]
+	GameState.recalc_stats()
+	_eq(GameState.sharpen_candidate(), -1, "Легендарные предметы больше не затачиваются")
+	_eq(GameState.sharpen_item(), {}, "Без кандидатов заточка возвращает пустую запись")
+
+
+func test_game_state_ascension_scaling() -> void:
+	GameState.start_run("knight")
+	_eq(GameState.ascension_level(), 0, "Забег начинается с нулевым договором")
+	_approx(GameState.ascension_price_mult(), 1.0, "На договоре 0 цены базовые")
+	_eq(GameState.ascension_reroll_cost(), DB.REROLL_COST, "На договоре 0 обновление базовое")
+	_approx(GameState.ascension_reward_mult(), 1.0, "На договоре 0 награда базовая")
+	GameState.set_ascension(3)
+	_eq(GameState.ascension, 3, "Договор 3 устанавливается")
+	_approx(GameState.ascension_price_mult(), 1.0, "До договора 4 цены не растут")
+	_eq(GameState.ascension_reroll_cost(), DB.REROLL_COST, "До договора 4 обновление не дорожает")
+	_approx(GameState.ascension_reward_mult(), 1.9, "Договор 3 даёт +90% награды")
+	GameState.set_ascension(4)
+	_approx(GameState.ascension_price_mult(), 1.25, "Договор 4 повышает цены на 25%")
+	_eq(GameState.ascension_reroll_cost(), DB.REROLL_COST + 4, "Договор 4 удорожает обновление на 4")
+	_approx(GameState.ascension_reward_mult(), 2.2, "Договор 4 даёт +120% награды")
+	GameState.set_ascension(99)
+	_eq(GameState.ascension, DB.ASCENSION_MAX, "Договор ограничивается максимумом")
+	_approx(GameState.ascension_reward_mult(), 2.5, "Договор 5 даёт +150% награды")
+	GameState.set_ascension(-7)
+	_eq(GameState.ascension, 0, "Отрицательный договор сбрасывается в 0")
+	GameState.set_ascension(5)
+	_eq(int(GameState.build_summary(false).get("ascension", -1)), 5, "Сводка забега содержит уровень договора")
+
+
+func test_game_state_save_keeps_legendary_and_sanitizes_load() -> void:
+	var path := "user://test_run_legendary.cfg"
+	GameState.start_run("knight")
+	GameState.start_location(0)
+	_eq(GameState.add_item("fang", 3, "drop"), 1, "Легендарный Клык добавлен в инвентарь")
+	_eq(GameState.add_item("heart", 3, "craft"), 1, "Легендарное Сердце добавлено в инвентарь")
+	GameState.note_stat("gatekeepers", 1.0)
+	_ok(GameState.has_evolution(), "До сохранения два легендарных предмета и Стражник врат открывают эволюцию")
+	_ok(GameState.save_run(path), "Забег с легендарными предметами сохраняется")
+	GameState.start_run("ranger")
+	_ok(GameState.load_run(path), "Забег с легендарными предметами загружается")
+	_eq(GameState.character_id, "knight", "Персонаж восстановлен")
+	_eq(GameState.items.size(), 2, "Оба предмета восстановлены")
+	_eq(int(GameState.items[0].get("rarity", -1)), 3, "Легендарный ранг Клыка сохраняется после загрузки")
+	_eq(int(GameState.items[1].get("rarity", -1)), 3, "Легендарный ранг Сердца сохраняется после загрузки")
+	_ok(GameState.has_legendary("fang") and GameState.has_legendary("heart"), "Легендарные эффекты не теряются после загрузки")
+	_ok(GameState.has_evolution(), "Эволюция остаётся доступной после загрузки")
+	GameState.clear_saved_run(path)
+	_ok(not FileAccess.file_exists(path), "Файл легендарного сохранения удалён")
+
+	var bad_path := "user://test_run_sanitize.cfg"
+	var cfg := ConfigFile.new()
+	cfg.set_value("run", "version", 1)
+	cfg.set_value("run", "character_id", "knight")
+	cfg.set_value("run", "level", -3)
+	cfg.set_value("run", "gold", -50)
+	cfg.set_value("run", "location_index", 99)
+	cfg.set_value("run", "ascension", 99)
+	cfg.set_value("run", "run_seed", -4)
+	cfg.set_value("run", "event_id", "ghost_event")
+	cfg.set_value("run", "weather_id", "ghost_weather")
+	cfg.set_value("run", "contract_id", "ghost_contract")
+	var raw_items: Array = [
+		{"id": "ghost_item", "rarity": 0},
+		{"id": "fang", "rarity": 9},
+		{"id": "heart", "rarity": -2},
+	]
+	for i in 12:
+		raw_items.append({"id": "heart", "rarity": 0})
+	cfg.set_value("run", "items", raw_items)
+	cfg.set_value("run", "relic_choices", ["ghost_relic", "oath_blade", "oath_blade", "ember"])
+	cfg.set_value("run", "relic_id", "ghost_relic")
+	cfg.set_value("run", "endless_cycle", -2)
+	cfg.set_value("run", "endless_depth", -5)
+	cfg.set_value("run", "pending_levelups", -1)
+	cfg.set_value("run", "total_kills", -10)
+	cfg.set_value("run", "total_damage", -5.0)
+	_ok(cfg.save(bad_path) == OK, "Файл повреждённого сохранения записан")
+	_ok(GameState.load_run(bad_path), "Повреждённое сохранение с валидным героем загружается")
+	_eq(GameState.character_id, "knight", "Персонаж повреждённого сохранения прочитан")
+	_eq(GameState.level, 1, "Отрицательный уровень поднимается до первого")
+	_eq(GameState.gold, 0, "Отрицательное золото обнуляется")
+	_eq(GameState.location_index, DB.LOCATIONS.size() - 1, "Индекс локации ограничивается последней")
+	_eq(GameState.ascension, DB.ASCENSION_MAX, "Договор ограничивается максимумом")
+	_eq(GameState.run_seed, 0, "Отрицательный сид обнуляется")
+	_eq(GameState.event_id, "", "Неизвестное событие отбрасывается")
+	_eq(GameState.weather_id, "", "Неизвестная погода отбрасывается")
+	_eq(GameState.contract_id, "", "Неизвестный контракт отбрасывается")
+	_eq(GameState.items.size(), GameState.MAX_ITEMS, "Список предметов обрезается до лимита инвентаря")
+	_eq(str(GameState.items[0].get("id", "")), "fang", "Неизвестный предмет пропускается, первый валидный остаётся")
+	_eq(int(GameState.items[0].get("rarity", -1)), 3, "Слишком высокая редкость ограничивается легендарной")
+	_eq(int(GameState.items[1].get("rarity", -1)), 0, "Отрицательная редкость ограничивается обычной")
+	_ok(GameState.relic_choices.size() == 2 and GameState.relic_choices.has("oath_blade") and GameState.relic_choices.has("ember") and not GameState.relic_choices.has("ghost_relic"), "В выборе реликвий остаются только валидные уникальные")
+	_eq(GameState.relic_id, "", "Реликвия вне списка выбора сбрасывается")
+	_eq(GameState.endless_cycle, 0, "Отрицательный цикл бесконечности обнуляется")
+	_eq(GameState.endless_depth, 0, "Отрицательная глубина бесконечности обнуляется")
+	_eq(GameState.pending_levelups, 0, "Отрицательные накопленные повышения обнуляются")
+	_eq(GameState.total_kills, 0, "Отрицательные убийства обнуляются")
+	_approx(GameState.total_damage, 0.0, "Отрицательный суммарный урон обнуляется")
+	GameState.clear_saved_run(bad_path)
+	_ok(not FileAccess.file_exists(bad_path), "Файл повреждённого сохранения удалён")
+
+
+func test_achievements_progress_and_boundaries() -> void:
+	Achievements.reset_memory()
+	Meta.ash = 0
+	_eq(Achievements.get_def("ghost"), {}, "Неизвестное достижение не имеет определения")
+	_approx(Achievements.progress("ghost"), 0.0, "Прогресс неизвестного достижения равен нулю")
+	_eq(Achievements.claim("kills_100"), 0, "Награду неоткрытого достижения забрать нельзя")
+	_eq(Achievements.claim("ghost"), 0, "Неизвестное достижение не выдаёт награду")
+	for i in 99:
+		Achievements.event_kill(false)
+	_ok(not Achievements.is_unlocked("kills_100") and Achievements.get_stat("kills") == 99, "На 99 убийствах достижение ещё закрыто")
+	_approx(Achievements.progress("kills_100"), 0.99, "Прогресс достижения равен 99/100")
+	var unlocked_ids := Achievements.event_kill(false)
+	_ok(unlocked_ids.has("kills_100"), "Сотое убийство возвращает id открытого достижения")
+	_eq(Achievements.get_stat("kills"), 100, "Счётчик убийств достиг 100")
+	_ok(Achievements.is_unlocked("kills_100"), "Достижение «Пепельный жнец» открыто на 100 убийствах")
+	_approx(Achievements.progress("kills_100"), 1.0, "Прогресс достижения ограничен единицей")
+	_eq(Achievements.unclaimed_count(), 1, "Открытая награда ждёт получения")
+	_eq(Achievements.claim("kills_100"), 30, "Награда за 100 убийств равна 30 пепла")
+	_eq(Meta.ash, 30, "Пепел начислен при получении награды")
+	_eq(Achievements.unclaimed_count(), 0, "После получения наград не осталось")
+	_eq(Achievements.claim("kills_100"), 0, "Повторно награда не выдаётся")
+	for i in 14:
+		Achievements.event_kill(true)
+	_ok(not Achievements.is_unlocked("elites_15"), "На 14 элитных врагах достижение ещё закрыто")
+	var elite_ids := Achievements.event_kill(true)
+	_ok(elite_ids.has("elites_15"), "15-й элитный враг открывает «Охоту на элиту»")
+	_approx(Achievements.progress("elites_15"), 1.0, "Прогресс элитной охоты достигает единицы")
+	Achievements.reset_memory()
+	Meta.ash = 0
+	var endless_ids := Achievements.event_run({"character": "bellringer", "gold": 350, "ascension": 5, "stats": {"items_bought": 1.0}, "endless": true}, true)
+	_ok(not Achievements.is_unlocked("first_win") and not Achievements.is_unlocked("ascension_5"), "Победа в бесконечности не открывает обычные победы и договор 5")
+	_ok(Achievements.is_unlocked("rich_300") and endless_ids.has("rich_300"), "350 золота в бесконечности открывают «Золотую жилу»")
+	_eq(Achievements.get_stat("runs_bellringer"), 1, "Забег за Хранителя склепа учтён")
+	_eq(Achievements.get_stat("wins_bellringer"), 0, "Победа в бесконечности не увеличивает счётчик побед героя")
+	_eq(Achievements.unclaimed_count(), 1, "Награда за «Золотую жилу» ждёт получения")

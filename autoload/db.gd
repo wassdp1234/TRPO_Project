@@ -1282,6 +1282,8 @@ func random_item_id(rng: RandomNumberGenerator) -> String:
 
 func blessing_stat(theme: String, rarity: int) -> Dictionary:
 	var cfg: Dictionary = BLESSINGS.get(theme, {})
+	if cfg.is_empty():
+		return {}
 	var values: Array = cfg.get("values", [0.0])
 	return {str(cfg.get("stat", "damage_pct")): float(values[clampi(rarity, 0, values.size() - 1)])}
 

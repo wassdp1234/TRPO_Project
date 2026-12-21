@@ -617,7 +617,7 @@ func load_run(path: String = "") -> bool:
 			var item_id := str(entry.get("id", ""))
 			if not DB.ITEMS.has(item_id):
 				continue
-			items.append({"id": item_id, "rarity": clampi(int(entry.get("rarity", 0)), 0, 2)})
+			items.append({"id": item_id, "rarity": clampi(int(entry.get("rarity", 0)), 0, DB.RARITY_NAMES.size() - 1)})
 			if items.size() >= MAX_ITEMS:
 				break
 

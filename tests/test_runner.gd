@@ -51,6 +51,7 @@ func _run_all() -> void:
 	_run("Глубина билдов: сеты, реликвии, эволюции, погода, контракты, события", test_build_depth_content)
 	_run("Мета-прогрессия: наследия, слоты, неделя, достижения", test_meta_progression_block)
 	_run("DB: целостность контента, спрайтов, аудио и ссылок", test_db_content_integrity)
+	_run("Кодекс: бумажные модели героев и противников", test_codex_paper_models)
 	_run("DB: цены, цвета и легендарные эффекты предметов", test_db_item_prices_and_legendary_effects)
 	_run("DB: благословения обелисков и дуо-синергии", test_db_blessings_and_duos)
 	_run("Рекорды: формат времени и правила дневного/недельного режимов", test_records_format_and_mode_rules)
@@ -894,6 +895,43 @@ func test_db_content_integrity() -> void:
 		_ok(DB.RELICS.has(rid) and not DB.RELIC_ORDER.has(rid), "Наследуемая реликвия %s существует и не входит в базовый пул" % rid)
 	_ok(DB.RELIC_ORDER.size() == 6 and DB.RELIC_UNLOCK_ORDER.size() == 4, "Базовых реликвий 6, наследуемых 4")
 	_ok(DB.RARITY_NAMES.size() == DB.RARITY_MULT.size() and DB.RARITY_NAMES.size() == DB.RARITY_PRICE.size() and DB.RARITY_NAMES.size() == DB.RARITY_SELL.size(), "Таблицы редкостей согласованы по размеру")
+
+
+func test_codex_paper_models() -> void:
+	const FOE_REGIONS := preload("res://scripts/paper_foe_atlas.gd").REGIONS
+	for design in ["slime", "slimelet", "runner", "skeleton", "bomber", "brute", "shaman", "bulwark", "mortar", "elite", "gear", "executioner", "warden", "enemy_elite", "colossus", "engine", "keeper", "architect"]:
+		_ok(FOE_REGIONS.has(design), "В атласе PaperFoe есть детали модели «%s»" % design)
+	var codex: Node = load("res://scenes/codex.tscn").instantiate()
+	add_child(codex)
+	var hero_models := get_tree().get_nodes_in_group("codex_hero_model")
+	var heroes_ok := hero_models.size() == DB.CHARACTER_ORDER.size()
+	for model in hero_models:
+		if not (model is TextureRect) or not (model.texture is ViewportTexture) or not DB.CHARACTERS.has(str(model.get_meta("model_id", ""))):
+			heroes_ok = false
+	_ok(heroes_ok, "Вкладка персонажей собирает бумажные модели всех %d героев через PaperRig" % DB.CHARACTER_ORDER.size())
+	for bid in DB.BOSSES:
+		var design := str(codex.call("_foe_design", str(DB.BOSSES[bid].get("sprite", ""))))
+		_ok(FOE_REGIONS.has(design), "Босс %s в кодексе рисуется моделью PaperFoe «%s»" % [bid, design])
+	codex.call("_select_tab", "enemies")
+	var enemy_models := get_tree().get_nodes_in_group("codex_foe_model")
+	var enemy_ids := {}
+	var enemies_ok := enemy_models.size() == 14
+	for model in enemy_models:
+		if not (model is TextureRect) or not (model.texture is ViewportTexture):
+			enemies_ok = false
+		enemy_ids[str(model.get_meta("model_id", ""))] = true
+	_ok(enemies_ok and enemy_ids.has("slime") and enemy_ids.has("elite") and enemy_ids.has("gear") and enemy_ids.has("executioner") and enemy_ids.has("warden") and enemy_ids.has("enemy_elite"), "Вкладка врагов показывает 10 бумажных врагов и 4 уникальных мини-боссов")
+	codex.call("_select_tab", "bosses")
+	var boss_models := get_tree().get_nodes_in_group("codex_foe_model")
+	var boss_ids := {}
+	var bosses_ok := boss_models.size() == DB.BOSSES.size()
+	for model in boss_models:
+		if not (model is TextureRect) or not (model.texture is ViewportTexture):
+			bosses_ok = false
+		boss_ids[str(model.get_meta("model_id", ""))] = true
+	_ok(bosses_ok and boss_ids.has("colossus") and boss_ids.has("engine") and boss_ids.has("keeper") and boss_ids.has("architect"), "Вкладка боссов показывает бумажные модели всех %d Хранителей" % DB.BOSSES.size())
+	remove_child(codex)
+	codex.free()
 
 
 func test_db_item_prices_and_legendary_effects() -> void:

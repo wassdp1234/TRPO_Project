@@ -702,6 +702,34 @@ func _test_modes_codex_summary() -> void:
 		codex.call("_select_tab", tab)
 		await get_tree().process_frame
 	_check(codex.get_child_count() > 1, "Вкладки кодекса переключаются без ошибок")
+	codex.call("_select_tab", "characters")
+	await get_tree().process_frame
+	var codex_heroes := get_tree().get_nodes_in_group("codex_hero_model")
+	var codex_heroes_ok := codex_heroes.size() == DB.CHARACTER_ORDER.size()
+	for model in codex_heroes:
+		if not (model is TextureRect) or not (model.texture is ViewportTexture):
+			codex_heroes_ok = false
+	_check(codex_heroes_ok, "Кодекс показывает бумажные модели всех героев (%d)" % codex_heroes.size())
+	codex.call("_select_tab", "enemies")
+	await get_tree().process_frame
+	var codex_enemies := get_tree().get_nodes_in_group("codex_foe_model")
+	var codex_enemy_ids := {}
+	var codex_enemies_ok := codex_enemies.size() == 14
+	for model in codex_enemies:
+		if not (model is TextureRect) or not (model.texture is ViewportTexture):
+			codex_enemies_ok = false
+		codex_enemy_ids[str(model.get_meta("model_id", ""))] = true
+	_check(codex_enemies_ok and codex_enemy_ids.has("slime") and codex_enemy_ids.has("gear") and codex_enemy_ids.has("enemy_elite"), "Кодекс показывает бумажных врагов и мини-боссов врат (%d)" % codex_enemies.size())
+	codex.call("_select_tab", "bosses")
+	await get_tree().process_frame
+	var codex_bosses := get_tree().get_nodes_in_group("codex_foe_model")
+	var codex_boss_ids := {}
+	var codex_bosses_ok := codex_bosses.size() == DB.BOSSES.size()
+	for model in codex_bosses:
+		if not (model is TextureRect) or not (model.texture is ViewportTexture):
+			codex_bosses_ok = false
+		codex_boss_ids[str(model.get_meta("model_id", ""))] = true
+	_check(codex_bosses_ok and codex_boss_ids.has("colossus") and codex_boss_ids.has("engine") and codex_boss_ids.has("keeper") and codex_boss_ids.has("architect"), "Кодекс показывает бумажные модели всех Хранителей (%d)" % codex_bosses.size())
 	codex.queue_free()
 	await get_tree().process_frame
 	# Главное меню: новые кнопки.

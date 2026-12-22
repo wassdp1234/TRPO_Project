@@ -22,6 +22,9 @@ const ATTACK_NAMES := {
 	"pillars": "Столбы обета",
 }
 
+const MODEL_LOOK := {"hair": 0, "hair_color": 0, "color": 0, "eyes": 0}
+const FOE_REGIONS := preload("res://scripts/paper_foe_atlas.gd").REGIONS
+
 var _tab := "characters"
 var _tab_buttons := {}
 var _content: VBoxContainer
@@ -118,6 +121,91 @@ func _icon(path: String, size: int, modulate: Color = Color.WHITE) -> TextureRec
 	return tex
 
 
+func _model_box(size: int) -> TextureRect:
+	var box := TextureRect.new()
+	box.custom_minimum_size = Vector2(size, size)
+	box.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	box.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	box.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	return box
+
+
+## Портрет героя собирается тем же бумажным манекеном, что и в бою (PaperRig).
+func _hero_model(hero_id: String, size: int) -> TextureRect:
+	var box := _model_box(size)
+	var rig: SubViewport = preload("res://scripts/paper_rig.gd").new()
+	box.add_child(rig)
+	rig.build(hero_id, MODEL_LOOK, box, false)
+	rig.root_joint.scale = Vector2.ONE * 2.9
+	rig.root_joint.position = Vector2(224, 224) - Vector2(58, 76) * 2.9
+	rig.render_target_update_mode = SubViewport.UPDATE_ONCE
+	box.texture = rig.get_texture()
+	box.add_to_group("codex_hero_model")
+	box.set_meta("model_id", hero_id)
+	return box
+
+
+## Модель противника, мини-босса или Хранителя рисуется из общего атласа PaperFoe.
+func _foe_model(design: String, size: int, large: bool, tint: Color = Color.WHITE) -> TextureRect:
+	if not FOE_REGIONS.has(design):
+		design = "slime"
+	var box := _model_box(size)
+	var view := SubViewport.new()
+	view.size = Vector2i(size * 2, size * 2)
+	view.transparent_bg = true
+	view.disable_3d = true
+	view.render_target_update_mode = SubViewport.UPDATE_ONCE
+	box.add_child(view)
+	var pivot := Sprite2D.new()
+	pivot.modulate = tint
+	view.add_child(pivot)
+	var paper: Node2D = preload("res://scripts/paper_foe.gd").new()
+	paper.build(pivot, design, large)
+	var bounds := _paper_bounds(paper)
+	var extent := bounds.size * paper.scale
+	if extent.x > 0.001 and extent.y > 0.001:
+		var room := float(size * 2) * 0.84
+		var fit := minf(room / extent.x, room / extent.y)
+		pivot.scale = Vector2.ONE * fit
+		pivot.position = Vector2(view.size) * 0.5 - bounds.get_center() * paper.scale * fit
+	box.texture = view.get_texture()
+	box.add_to_group("codex_foe_model")
+	box.set_meta("model_id", design)
+	return box
+
+
+func _paper_bounds(paper: Node2D) -> Rect2:
+	var bounds := Rect2()
+	var found := false
+	for key in paper.parts:
+		var part: Sprite2D = paper.parts[key]
+		if not part.visible or part.texture == null:
+			continue
+		var tex_size := part.texture.get_size()
+		var top_left := part.offset - tex_size * 0.5 if part.centered else part.offset
+		var rect := Rect2(top_left, tex_size)
+		var xform := Transform2D(part.rotation, part.scale, 0.0, part.position)
+		for corner in [rect.position, Vector2(rect.end.x, rect.position.y), rect.end, Vector2(rect.position.x, rect.end.y)]:
+			var point: Vector2 = xform * corner
+			if found:
+				bounds = bounds.expand(point)
+			else:
+				bounds = Rect2(point, Vector2.ZERO)
+				found = true
+	return bounds
+
+
+func _foe_design(sprite_path: String) -> String:
+	var base := sprite_path.get_file().get_basename()
+	if base.begins_with("miniboss_"):
+		return base.trim_prefix("miniboss_")
+	if base.begins_with("boss_"):
+		return base.trim_prefix("boss_")
+	return base
+
+
 func _section_title(text: String) -> void:
 	var l := PaperUI.caption(text, 18)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -131,7 +219,7 @@ func _build_characters() -> void:
 		var cfg: Dictionary = DB.character(str(id))
 		var parts := _row_panel()
 		var h: HBoxContainer = parts[1]
-		h.add_child(_icon(str(cfg.get("sprite", "")), 78))
+		h.add_child(_hero_model(str(id), 96))
 		var box := UIKit.vbox(3)
 		box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		h.add_child(box)
@@ -181,7 +269,7 @@ func _build_enemies() -> void:
 		var cfg: Dictionary = DB.ENEMIES[type_id]
 		var parts := _row_panel()
 		var h: HBoxContainer = parts[1]
-		h.add_child(_icon(str(cfg.get("sprite", "")), 58))
+		h.add_child(_foe_model(str(cfg.get("type", type_id)), 72, false))
 		var box := UIKit.vbox(2)
 		box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		h.add_child(box)
@@ -211,7 +299,7 @@ func _build_enemies() -> void:
 		var gk: Dictionary = DB.miniboss(str(loc.get("id", "")))
 		var gk_parts := _row_panel()
 		var gk_h: HBoxContainer = gk_parts[1]
-		gk_h.add_child(_icon(str(gk.get("sprite", "")), 64, gk.get("tint", Color.WHITE)))
+		gk_h.add_child(_foe_model(_foe_design(str(gk.get("sprite", ""))), 78, false, gk.get("tint", Color.WHITE)))
 		var gk_box := UIKit.vbox(2)
 		gk_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		gk_h.add_child(gk_box)
@@ -225,7 +313,7 @@ func _build_bosses() -> void:
 		var cfg: Dictionary = DB.BOSSES[id]
 		var parts := _row_panel()
 		var h: HBoxContainer = parts[1]
-		h.add_child(_icon(str(cfg.get("sprite", "")), 86))
+		h.add_child(_foe_model(_foe_design(str(cfg.get("sprite", ""))), 112, true, cfg.get("tint", Color.WHITE)))
 		var box := UIKit.vbox(3)
 		box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		h.add_child(box)

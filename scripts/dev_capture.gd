@@ -158,6 +158,14 @@ func _capture_codex() -> void:
 	codex.call("_select_tab", "enemies")
 	await get_tree().create_timer(0.3).timeout
 	await _shot("29c_codex_enemies.png")
+	var scroll: ScrollContainer = codex.get("_scroll")
+	if scroll != null:
+		scroll.scroll_vertical = 100000
+		await get_tree().create_timer(0.3).timeout
+		await _shot("29f_codex_minibosses.png")
+	codex.call("_select_tab", "bosses")
+	await get_tree().create_timer(0.3).timeout
+	await _shot("29e_codex_bosses.png")
 	codex.call("_select_tab", "achievements")
 	await get_tree().create_timer(0.3).timeout
 	await _shot("29d_codex_achievements.png")
